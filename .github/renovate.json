@@ -67,6 +67,11 @@
       "groupName": "hk",
       "separateMajorMinor": false,
       "matchDepNames": ["hk"]
+    },
+    {
+      "description": "Stable, maintained tools with infrequent releases are not abandoned.",
+      "matchDepNames": ["shellcheck"],
+      "abandonmentThreshold": null
     }
   ]
 }
