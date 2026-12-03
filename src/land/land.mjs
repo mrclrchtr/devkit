@@ -20,6 +20,10 @@
  *
  * `--each` and `--failure-pattern` default to `each` and `failure-pattern` in
  * the `[land]` table of the repository's `devkit.toml`.
+ *
+ * After the fast-forward it prints the `gh` commands that close the issues the
+ * closing keywords of the landed messages name, removing the labels of
+ * `remove-labels` in the `[land]` table; it does not run them.
  */
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
@@ -30,6 +34,7 @@ import { rejectedMessages } from "../commits/check.mjs";
 import { CONFIG_FILE, loadConfig } from "../config.mjs";
 import { git, runGit, worktreeOf } from "../git.mjs";
 import { indent, plural, tail } from "../text.mjs";
+import { closeCommand, closedIssues, issueName } from "./closing-refs.mjs";
 import { undoneBaseCommits } from "./revert-guard.mjs";
 
 const MAIN = "main";
@@ -245,6 +250,9 @@ export async function land(argv, log = console.log) {
     throw new Error(`HEAD moved during the check; ${MAIN} unchanged. Run land again.`);
   }
   assertClean("after the check");
+  // Read before the fast-forward, which empties the range.
+  const messages = git(["log", "-z", "--reverse", "--format=%B", `${MAIN}..${checked}`]);
+  const issues = closedIssues(messages.split("\0"));
 
   log(`→ fast-forward ${MAIN} in ${target}`);
   const merge = runGit(["-C", target, "merge", "--ff-only", checked]);
@@ -254,4 +262,13 @@ export async function land(argv, log = console.log) {
     );
   }
   log(`✓ ${MAIN} is at ${git(["rev-parse", "--short", MAIN])}`);
+  if (issues.length > 0) {
+    const labels = defaults["remove-labels"] ?? [];
+    log(
+      [
+        `→ landed commits close ${issues.map(issueName).join(", ")}; close them now:`,
+        ...issues.map((issue) => `  ${closeCommand(issue, labels)}`),
+      ].join("\n"),
+    );
+  }
 }

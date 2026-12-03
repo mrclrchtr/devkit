@@ -10,7 +10,7 @@ export const CONFIG_FILE = "devkit.toml";
 // Every table and key the file may contain. An unknown name is an error, so a
 // typo does not silently fall back to the default.
 export const SCHEMA = {
-  land: { each: "string", "failure-pattern": "string" },
+  land: { each: "string", "failure-pattern": "string", "remove-labels": "strings" },
   worktree: { setup: "strings", teardown: "strings" },
   docs: { ignore: "strings", "absent-paths": "strings" },
 };

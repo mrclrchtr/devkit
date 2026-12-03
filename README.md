@@ -22,6 +22,8 @@ error.
 each = "pnpm typecheck"
 # Default for --failure-pattern.
 failure-pattern = '^(verify: FAIL|Full log:)'
+# Labels the printed commands remove from the issues the landed commits close.
+remove-labels = ["claimed"]
 
 [worktree]
 # Shell commands that run in a new worktree after the dependency install.
@@ -80,6 +82,7 @@ flowchart TD
   P --> F["Run the check on the rebased tip"]
   F --> G["HEAD and worktree unchanged?"]
   G --> H["Fast-forward main to the checked commit in its worktree"]
+  H --> I["Print the commands that close the issues the landed commits close"]
 ```
 
 Every step must pass; any failure leaves `main` unchanged.
@@ -115,6 +118,14 @@ Every step must pass; any failure leaves `main` unchanged.
   change.
 - **Fast-forward.** `main` moves to the exact commit that was checked, in the
   worktree that has `main` checked out.
+- **Closed issues.** GitHub closes an issue that a closing keyword names
+  (`Closes #8`, `fixes: owner/repo#8`, `Resolves https://github.com/owner/repo/issues/8`)
+  only when the commit is pushed. After the fast-forward, land prints a
+  `gh issue close` command for each issue the landed messages close; with
+  `remove-labels` in `devkit.toml`, each is followed by
+  `gh issue edit --remove-label` for those labels.
+  It does not run them, so it needs neither `gh` nor the network. Without
+  closing keywords it prints nothing more.
 
 Examples:
 
