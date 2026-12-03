@@ -57,3 +57,10 @@ jobs:
         env:
           MISE_EXEC_AUTO_INSTALL: "false"
         run: mise exec -- hk check --all
+      # hk runs zizmor offline. The online audits (impostor commits, vulnerable
+      # actions, ref confusion) need a token; only this step receives it.
+      - name: Audit workflows online
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MISE_EXEC_AUTO_INSTALL: "false"
+        run: mise exec -- zizmor --no-progress .github/workflows

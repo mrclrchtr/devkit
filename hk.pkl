@@ -18,13 +18,28 @@ local precommit = new Mapping<String, Step> {
   ["detect-private-key"] = Builtins.detect_private_key
   ["check-added-large-files"] = Builtins.check_added_large_files
   ["trailing-whitespace"] = Builtins.trailing_whitespace
+  ["check-case-conflict"] = Builtins.check_case_conflict
+  ["check-executables-have-shebangs"] = Builtins.check_executables_have_shebangs
+  ["check-symlinks"] = Builtins.check_symlinks
+  ["newlines"] = Builtins.newlines
+  // The builtin glob misses .mjs.
+  ["biome"] = (Builtins.biome) {
+    glob = List("**/*.{js,mjs,cjs,json,jsonc}")
+  }
   ["terraform-fmt"] = Builtins.terraform
+  ["tflint"] {
+    glob = List("infra/**/*.tf", "infra/.tflint.hcl")
+    check = "tflint --chdir=infra --recursive --config=\"$PWD/infra/.tflint.hcl\""
+    stomp = true
+  }
   // jactionlint checks every workflow and runs ShellCheck on their run steps.
   ["workflow-lint"] {
     glob = List(".github/workflows/*.{yml,yaml}")
     check = "jactionlint"
     stomp = true
   }
+  // Offline audits; online audits would need a GitHub token in every hk step.
+  ["zizmor"] = Builtins.zizmor
 }
 
 local commitmsg = new Mapping<String, Step> {
@@ -36,6 +51,15 @@ local checks = new Mapping<String, Step> {
   ...precommit
   ["test"] {
     check = "npm test --silent"
+    stomp = true
+  }
+  // The oldest Node.js version in package.json engines, and Bun, which the README supports.
+  ["test-node22"] {
+    check = "mise exec node@22 -- node --test"
+    stomp = true
+  }
+  ["test-bun"] {
+    check = "bun test"
     stomp = true
   }
   ["terraform"] {

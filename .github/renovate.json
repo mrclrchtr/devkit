@@ -5,6 +5,7 @@
     "helpers:pinGitHubActionDigestsToSemver",
     ":automergeDigest",
     ":automergeMinor",
+    "customManagers:biomeVersions",
     ":semanticCommits",
     "security:openssf-scorecard"
   ],
@@ -67,6 +68,12 @@
       "groupName": "hk",
       "separateMajorMinor": false,
       "matchDepNames": ["hk"]
+    },
+    {
+      "description": "Keep the mise Biome binary and the biome.json schema version in sync.",
+      "groupName": "biome",
+      "separateMajorMinor": false,
+      "matchDepNames": ["biome", "@biomejs/biome"]
     },
     {
       "description": "Stable, maintained tools with infrequent releases are not abandoned.",
