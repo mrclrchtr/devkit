@@ -55,3 +55,14 @@ run "repository_allows_only_rebase_merges" {
     error_message = "The public repository merges by rebase only and archives instead of deleting."
   }
 }
+
+run "claimed_label_exists" {
+  command = apply
+  module {
+    source = "../../modules/github"
+  }
+  assert {
+    condition     = github_issue_label.claimed.repository == var.repository && github_issue_label.claimed.name == "claimed"
+    error_message = "The claimed label must exist, because devkit land's close commands remove it."
+  }
+}

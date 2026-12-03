@@ -1,8 +1,8 @@
 # Infrastructure
 
 Terraform owns the GitHub repository `mrclrchtr/devkit`: its settings, Dependabot
-alerts, and the `main` ruleset. One root in `env/prod`, one module per provider
-in `modules/`.
+alerts, the `main` ruleset, and the `claimed` issue label. One root in
+`env/prod`, one module per provider in `modules/`.
 
 ## Layout
 
@@ -13,7 +13,7 @@ in `modules/`.
 - `env/prod/main.tf`: connects the `github` module.
 - `modules/github/`: the repository (created by Terraform, public, rebase-only
   merges, secret scanning with push protection, archived instead of deleted),
-  Dependabot alerts, and the `main` ruleset.
+  Dependabot alerts, the `main` ruleset, and the `claimed` issue label.
 - `env/prod/tests/`: native `.tftest.hcl` tests with a mocked provider; no
   credentials or state.
 
@@ -23,7 +23,7 @@ pull requests. The Admin role bypasses it, because the maintainer pushes `main`
 directly after `devkit land`.
 
 Outside Terraform: npm publishing and its trusted-publisher setup, the HCP
-project and workspace, and issue labels (GitHub defaults).
+project and workspace, and the other issue labels (GitHub defaults).
 
 ## Checks
 
