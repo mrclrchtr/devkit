@@ -4,6 +4,8 @@ import "package://github.com/jdx/hk/releases/download/v2.14.0/hk@2.14.0#/Builtin
 default_branch = "main"
 fail_fast = true
 
+// Keep the files other tools write in step with `ignorePatterns` in bunfig.toml,
+// which `bun fmt` and `bun lint` read when they run without hk.
 exclude =
   List(
     "node_modules",

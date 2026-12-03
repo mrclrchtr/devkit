@@ -4,6 +4,7 @@
 printWidth = 100
 sortImports = true
 # Files that other tools write: skills (`.agents/`, `skills-lock.json`) and pi (`.pi/`).
+# Keep them in step with `exclude` in hk.pkl and the [lint] list below.
 ignorePatterns = [".agents/", ".pi/", "skills-lock.json"]
 
 [lint]
