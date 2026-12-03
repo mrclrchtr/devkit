@@ -1,3 +1,9 @@
 [tools]
 node = "26.14.0"
 terraform = "1.17.2"
+hk = "2.14.0"
+pkl = "0.33.1"
+
+[tasks.hooks]
+description = "Install git hooks (via hk, using mise)"
+run = "hk install --mise"
