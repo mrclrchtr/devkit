@@ -1,0 +1,18 @@
+{
+  "packages": [
+    "npm:@mrclrchtr/supi-agent",
+    "npm:@mrclrchtr/supi-ask-user",
+    "npm:@mrclrchtr/supi-code-intelligence",
+    "npm:@mrclrchtr/supi-consulting",
+    "npm:@mrclrchtr/supi-debug",
+    "npm:@mrclrchtr/supi-extras",
+    "npm:@mrclrchtr/supi-insights",
+    "npm:@mrclrchtr/supi-pi-patches",
+    "npm:@mrclrchtr/supi-prompt-improver",
+    "npm:@mrclrchtr/supi-prompt-suggestions",
+    "npm:@mrclrchtr/supi-review",
+    "npm:@mrclrchtr/supi-settings",
+    "npm:@mrclrchtr/supi-skills",
+    "npm:@mrclrchtr/supi-web"
+  ]
+}
