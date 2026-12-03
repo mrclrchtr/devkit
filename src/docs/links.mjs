@@ -11,6 +11,7 @@
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { parseArgs } from "node:util";
+
 import { loadConfig } from "../config.mjs";
 import { git } from "../git.mjs";
 
@@ -141,7 +142,7 @@ export function docsLinks(argv, log = console.log) {
   try {
     named = parseArgs({ args: argv, allowPositionals: true }).positionals;
   } catch (error) {
-    throw new Error(`${error.message}\n${USAGE}`);
+    throw new Error(`${error.message}\n${USAGE}`, { cause: error });
   }
   const root = git(["rev-parse", "--show-toplevel"]);
   const config = loadConfig(root).docs;

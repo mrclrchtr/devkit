@@ -1,6 +1,8 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+
 import { parse } from "smol-toml";
+
 import { git } from "./git.mjs";
 
 export const CONFIG_FILE = "devkit.toml";
@@ -47,7 +49,7 @@ export function loadConfig(root = git(["rev-parse", "--show-toplevel"])) {
   try {
     parsed = parse(readFileSync(file, "utf8"));
   } catch (error) {
-    throw new Error(`${CONFIG_FILE}: ${error.message}`);
+    throw new Error(`${CONFIG_FILE}: ${error.message}`, { cause: error });
   }
   for (const [table, values] of Object.entries(parsed)) {
     if (!SCHEMA[table]) {

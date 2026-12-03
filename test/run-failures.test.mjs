@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+
 import { clean, excerpt, newestFailedRun } from "../src/github/run-failures.mjs";
 
 describe("run failures", () => {

@@ -25,6 +25,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
+
 import { rejectedMessages } from "../commits/check.mjs";
 import { CONFIG_FILE, loadConfig } from "../config.mjs";
 import { git, runGit, worktreeOf } from "../git.mjs";
@@ -54,7 +55,7 @@ function parse(argv) {
       allowPositionals: false,
     }));
   } catch (error) {
-    throw new Error(`${error.message}\n${USAGE}`);
+    throw new Error(`${error.message}\n${USAGE}`, { cause: error });
   }
   if (values.expect !== undefined && !/^[1-9]\d*$/.test(values.expect)) {
     throw new Error(`--expect needs a positive number.\n${USAGE}`);
@@ -76,7 +77,9 @@ function toPattern(source, name) {
   try {
     return new RegExp(source, "u");
   } catch (error) {
-    throw new Error(`${name} is not a valid regular expression: ${error.message}`);
+    throw new Error(`${name} is not a valid regular expression: ${error.message}`, {
+      cause: error,
+    });
   }
 }
 
@@ -172,7 +175,7 @@ async function runCheck(check, failurePattern) {
     throw new Error(`Check could not start: ${error.message}; ${MAIN} unchanged.`);
   }
   if (status !== 0) {
-    // biome-ignore lint/suspicious/noControlCharactersInRegex: strips ANSI color codes.
+    // eslint-disable-next-line no-control-regex -- strips ANSI color codes.
     const summary = failureSummary(output.replace(/\x1b\[[0-9;]*m/g, ""), failurePattern);
     throw new Error(
       [`Check failed (exit ${status ?? signal}); ${MAIN} unchanged.`, ...summary].join("\n  "),

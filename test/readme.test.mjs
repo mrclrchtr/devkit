@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { it } from "node:test";
 import { fileURLToPath } from "node:url";
+
 import { CONFIG_FILE, loadConfig, SCHEMA } from "../src/config.mjs";
 
 it("documents every devkit.toml key in the README example, and the example is valid", () => {

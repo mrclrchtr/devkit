@@ -1,0 +1,10 @@
+# Biome's former settings: its line width, its import order check, and the
+# files it skipped.
+[fmt]
+printWidth = 100
+sortImports = true
+# Files that other tools write: skills (`.agents/`, `skills-lock.json`) and pi (`.pi/`).
+ignorePatterns = [".agents/", ".pi/", "skills-lock.json"]
+
+[lint]
+ignorePatterns = [".agents/", ".pi/"]

@@ -1,8 +1,8 @@
 #!/usr/bin/env node
-import { USAGE as COMMITS_CHECK_USAGE, commitsCheck } from "../src/commits/check.mjs";
-import { USAGE as DOCS_LINKS_USAGE, docsLinks } from "../src/docs/links.mjs";
-import { USAGE as RUN_FAILURES_USAGE, runFailures } from "../src/github/run-failures.mjs";
-import { USAGE as LAND_USAGE, land } from "../src/land/land.mjs";
+import { commitsCheck, USAGE as COMMITS_CHECK_USAGE } from "../src/commits/check.mjs";
+import { docsLinks, USAGE as DOCS_LINKS_USAGE } from "../src/docs/links.mjs";
+import { runFailures, USAGE as RUN_FAILURES_USAGE } from "../src/github/run-failures.mjs";
+import { land, USAGE as LAND_USAGE } from "../src/land/land.mjs";
 import { ADD_USAGE, addWorktree, REMOVE_USAGE, removeWorktree } from "../src/worktree/worktree.mjs";
 
 // Command path → [run, usage]. The longest path that starts the arguments wins.

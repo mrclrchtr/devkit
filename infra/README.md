@@ -28,8 +28,8 @@ project and workspace, and issue labels (GitHub defaults).
 ## Checks
 
 ```sh
-npm run terraform:check   # fmt, validate, test; no credentials
-npm run terraform:lock    # after a provider version change
+bun run terraform:check   # fmt, validate, test; no credentials
+bun run terraform:lock    # after a provider version change
 ```
 
 ## Plan and apply

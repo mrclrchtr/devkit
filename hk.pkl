@@ -22,9 +22,18 @@ local precommit = new Mapping<String, Step> {
   ["check-executables-have-shebangs"] = Builtins.check_executables_have_shebangs
   ["check-symlinks"] = Builtins.check_symlinks
   ["newlines"] = Builtins.newlines
-  // The builtin glob misses .mjs.
-  ["biome"] = (Builtins.biome) {
+  // bunfig.toml configures both. Formatting waits for linting, so it formats
+  // what `bun lint --fix` wrote, and the fixers never write a file at once.
+  ["bun-fmt"] {
     glob = List("**/*.{js,mjs,cjs,json,jsonc}")
+    depends = List("bun-lint")
+    check = "bun fmt --no-script --check {{files}}"
+    fix = "bun fmt --no-script {{files}}"
+  }
+  ["bun-lint"] {
+    glob = List("**/*.{js,mjs,cjs}")
+    check = "bun lint --no-script --max-warnings 0 {{files}}"
+    fix = "bun lint --no-script --max-warnings 0 --fix {{files}}"
   }
   ["terraform-fmt"] = Builtins.terraform
   ["tflint"] {
@@ -39,11 +48,11 @@ local precommit = new Mapping<String, Step> {
     stomp = true
   }
   // The preset every repository extends, and this repository's own configuration.
-  // Renovate is an npm devDependency, not a mise tool: mise locks an npm tool
+  // Renovate is a devDependency, not a mise tool: mise locks an npm tool
   // differently per machine setting (npm.package_manager), and CI rejected that lock.
   ["renovate-config"] {
     glob = List("default.json", ".github/renovate.json")
-    check = "npx --no-install renovate-config-validator --strict --no-global {{files}}"
+    check = "bun x --no-install renovate-config-validator --strict --no-global {{files}}"
     stomp = true
   }
   // Offline audits; online audits would need a GitHub token in every hk step.
@@ -58,10 +67,11 @@ local commitmsg = new Mapping<String, Step> {
 local checks = new Mapping<String, Step> {
   ...precommit
   ["test"] {
-    check = "npm test --silent"
+    check = "bun run --silent test"
     stomp = true
   }
-  // The oldest Node.js version in package.json engines, and Bun, which the README supports.
+  // The oldest Node.js version in package.json engines, and Bun, which the README
+  // supports: the canary from mise.toml until a stable release has `bun lint`.
   ["test-node22"] {
     check = "mise exec node@22 -- node --test"
     stomp = true
@@ -75,7 +85,7 @@ local checks = new Mapping<String, Step> {
     stomp = true
   }
   ["terraform"] {
-    check = "npm run --silent terraform:check"
+    check = "bun run --silent terraform:check"
     stomp = true
   }
 }

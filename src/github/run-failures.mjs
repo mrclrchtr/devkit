@@ -11,6 +11,7 @@
  */
 import { execFileSync } from "node:child_process";
 import { parseArgs } from "node:util";
+
 import { git } from "../git.mjs";
 
 export const USAGE = "Usage: devkit github run failures [<run-id>] [--attempt <n>]";
@@ -89,7 +90,7 @@ function parse(argv) {
       allowPositionals: true,
     });
   } catch (error) {
-    throw new Error(`${error.message}\n${USAGE}`);
+    throw new Error(`${error.message}\n${USAGE}`, { cause: error });
   }
   const { values, positionals } = parsed;
   const valid =

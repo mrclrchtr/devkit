@@ -9,14 +9,17 @@ minimum_release_age = "7d"
 # The first Node.js version is the default; Node.js 22 and Bun cover the
 # runtimes package.json and the README promise (hk check `test-node22`, `test-bun`).
 node = ["26.14.0", "22"]
-bun = "1.4.5"
+# Bun also installs the dependencies, lints, and formats. `bun lint` ships only
+# in canary builds so far, and mise pins no Bun canary: this takes one canary
+# from npm, at least as old as `minimum_release_age`. Return to
+# `bun = "<version>"` with the first stable release that has `bun lint`.
+"http:bun" = { version = "1.4.5-canary.20261126.1", url = 'https://registry.npmjs.org/@oven/bun-{{ os(macos="darwin") }}-{{ arch(arm64="aarch64") }}/-/bun-{{ os(macos="darwin") }}-{{ arch(arm64="aarch64") }}-{{ version }}.tgz' }
 terraform = "1.17.2"
 tflint = "0.66.0"
 # The release after 2.15.0 reads HK_QUIET and `git config hk.quiet` (jdx/hk#1985):
 # then quiet the Git hooks for agents, whose commits print every passing step.
 hk = "2.14.0"
 pkl = "0.33.1"
-biome = "2.6.9"
 jactionlint = "2.6.0"
 shellcheck = "0.11.0"
 zizmor = "1.33.1"

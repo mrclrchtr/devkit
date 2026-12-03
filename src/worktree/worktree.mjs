@@ -16,6 +16,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, realpathSync } from "node:fs";
 import { basename, dirname, join, sep } from "node:path";
 import { parseArgs } from "node:util";
+
 import { loadConfig } from "../config.mjs";
 import { git, listWorktrees, runGit } from "../git.mjs";
 
@@ -42,7 +43,7 @@ function options(argv, config, usage) {
   try {
     return parseArgs({ args: argv, ...config });
   } catch (error) {
-    throw new Error(`${error.message}\n${usage}`);
+    throw new Error(`${error.message}\n${usage}`, { cause: error });
   }
 }
 
@@ -119,7 +120,7 @@ export function addWorktree(argv, log = console.log) {
       runIn(root, command, hookEnvironment(mainRoot, number));
     }
   } catch (error) {
-    throw new Error(`${error.message}\n${rest}`);
+    throw new Error(`${error.message}\n${rest}`, { cause: error });
   }
   log(`✓ Created ${root} on branch ${name} (from ${values.base})`);
 }

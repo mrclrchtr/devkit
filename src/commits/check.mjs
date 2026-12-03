@@ -12,6 +12,7 @@ import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
+
 import { git, runGit } from "../git.mjs";
 import { indent, plural, tail } from "../text.mjs";
 
@@ -60,7 +61,7 @@ export function commitsCheck(argv, log = console.log) {
       options: { from: { type: "string" }, to: { type: "string", default: "HEAD" } },
     }));
   } catch (error) {
-    throw new Error(`${error.message}\n${USAGE}`);
+    throw new Error(`${error.message}\n${USAGE}`, { cause: error });
   }
   if (values.from === undefined) throw new Error(USAGE);
   if (!isCommit(values.to)) throw new Error(`Unknown commit: ${values.to}`);

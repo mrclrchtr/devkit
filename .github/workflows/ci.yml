@@ -35,7 +35,7 @@ jobs:
       - name: Install dependencies
         env:
           MISE_EXEC_AUTO_INSTALL: "false"
-        run: mise exec -- npm ci
+        run: mise exec -- bun install --frozen-lockfile
       # The local commit-msg hook only covers commits made with hk installed.
       # A new branch push has no previous tip; then only its tip is checked.
       - name: Check commit messages

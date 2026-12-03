@@ -220,11 +220,11 @@ after the preset's and override them.
 ## Development
 
 ```sh
-mise install     # pinned tools from mise.toml
-npm ci           # dependencies
-mise run hooks   # install the hk Git hooks
-node --test      # or: bun test
-hk check --all   # all CI checks except commit messages and the online workflow audit
+mise install                   # pinned tools from mise.toml
+bun install --frozen-lockfile  # dependencies
+mise run hooks                 # install the hk Git hooks
+node --test                    # or: bun test
+hk check --all                 # all CI checks except commit messages and the online workflow audit
 ```
 
 ## Releasing
