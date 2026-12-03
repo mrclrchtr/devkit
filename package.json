@@ -28,6 +28,6 @@
     "smol-toml": "1.9.1"
   },
   "devDependencies": {
-    "renovate": "44.261.2"
+    "renovate": "44.263.6"
   }
 }
