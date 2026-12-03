@@ -1,0 +1,27 @@
+# Coding standards
+
+Rules for review that no automated check enforces. Biome, hk, and the tests cover the rest.
+
+## Commands
+
+- A command does one job of the standard stack that several repositories need. A value that differs between repositories is a key of `devkit.toml`, with a default that suits a repository without the file.
+- Every option, `devkit.toml` key, and environment variable a command reads or sets is described in `README.md` in the same commit.
+- A behavior that was not part of the task is named in the commit message, not only found in the diff.
+- A command checks everything it can before its first change, and a destructive step comes last.
+
+## Errors
+
+- An error states what failed, what is unchanged (`main unchanged`), and the next step for the reader.
+- An error that repeats tool output keeps its end, bounded to a fixed number of lines.
+
+## Tests
+
+- A test runs the command through `bin/devkit.mjs` against a real Git repository in a temporary directory, with the user's Git configuration disabled.
+- Other tools (`mise`, `hk`, `gh`) are stand-in scripts first in `PATH`; a test never needs the network or an installed tool.
+- Every refusal of a command has a test that also asserts what stayed unchanged.
+- Shared fixture code lives in one helper module, not in copies per test file.
+
+## Comments and documents
+
+- A comment states why the code is as it is; the code states what it does.
+- Documents use the terms of `GLOSSARY.md`.
