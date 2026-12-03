@@ -8,7 +8,7 @@ in `modules/`.
 
 - `env/prod/terraform.tf`: HCP Terraform workspace `devkit` (organization
   `mrclrchtr-de`, project `devkit`, Local execution) and the pinned provider version.
-  Modules declare only the provider `source`, so the lock file follows this file.
+  Modules declare only a minimum provider version, so the lock file follows this file.
 - `env/prod/config.tf`: repository name, description, homepage, and topics.
 - `env/prod/main.tf`: connects the `github` module.
 - `modules/github/`: the repository (created by Terraform, public, rebase-only
