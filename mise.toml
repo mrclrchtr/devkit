@@ -20,8 +20,6 @@ biome = "2.6.9"
 jactionlint = "2.6.0"
 shellcheck = "0.11.0"
 zizmor = "1.33.1"
-# Only for renovate-config-validator (hk check `renovate-config`).
-"npm:renovate" = "44.261.2"
 
 [tasks.hooks]
 description = "Install git hooks (via hk, using mise)"

@@ -39,9 +39,11 @@ local precommit = new Mapping<String, Step> {
     stomp = true
   }
   // The preset every repository extends, and this repository's own configuration.
+  // Renovate is an npm devDependency, not a mise tool: mise locks an npm tool
+  // differently per machine setting (npm.package_manager), and CI rejected that lock.
   ["renovate-config"] {
     glob = List("default.json", ".github/renovate.json")
-    check = "renovate-config-validator --strict --no-global {{files}}"
+    check = "npx --no-install renovate-config-validator --strict --no-global {{files}}"
     stomp = true
   }
   // Offline audits; online audits would need a GitHub token in every hk step.
