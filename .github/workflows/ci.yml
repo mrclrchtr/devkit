@@ -23,6 +23,8 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          # The commit message check needs the history of the PR or push.
+          fetch-depth: 0
           persist-credentials: false
       - name: Install pinned tools from mise.toml
         uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
@@ -30,6 +32,25 @@ jobs:
           version: 2026.11.14
           # PR caches are scoped to the PR's merge ref; only main pushes save reusable entries.
           cache_save: ${{ github.event_name != 'pull_request' }}
+      # The local commit-msg hook only covers commits made with hk installed.
+      # A new branch push has no previous tip; the ruleset keeps main's history linear.
+      - name: Check commit messages
+        if: github.event_name == 'pull_request' || github.event.before != '0000000000000000000000000000000000000000'
+        env:
+          FROM_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          TO_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          MISE_EXEC_AUTO_INSTALL: "false"
+        run: |
+          msg="$RUNNER_TEMP/commit-msg"
+          status=0
+          for sha in $(git rev-list --no-merges "$FROM_SHA..$TO_SHA"); do
+            git log -1 --format=%B "$sha" > "$msg"
+            if ! mise exec -- hk util check-conventional-commit "$msg"; then
+              echo "::error::Commit $sha does not follow Conventional Commits"
+              status=1
+            fi
+          done
+          exit "$status"
       # The hk `check` hook: the pre-commit checks on every file, workflow lint,
       # tests, and Terraform checks.
       - name: Run hk checks
