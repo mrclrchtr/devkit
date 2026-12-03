@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { USAGE as COMMITS_CHECK_USAGE, commitsCheck } from "../src/commits/check.mjs";
+import { USAGE as DOCS_LINKS_USAGE, docsLinks } from "../src/docs/links.mjs";
 import { USAGE as RUN_FAILURES_USAGE, runFailures } from "../src/github/run-failures.mjs";
 import { USAGE as LAND_USAGE, land } from "../src/land/land.mjs";
 import { ADD_USAGE, addWorktree, REMOVE_USAGE, removeWorktree } from "../src/worktree/worktree.mjs";
@@ -10,6 +11,7 @@ const COMMANDS = {
   "worktree remove": [removeWorktree, REMOVE_USAGE],
   land: [land, LAND_USAGE],
   "commits check": [commitsCheck, COMMITS_CHECK_USAGE],
+  "docs links": [docsLinks, DOCS_LINKS_USAGE],
   "github run failures": [runFailures, RUN_FAILURES_USAGE],
 };
 const USAGE = [
