@@ -1,3 +1,10 @@
+# CI reads mise.lock with the mise pinned in .github/workflows/ci.yml (jdx/mise-action `version`).
+# Write the lockfile with that mise version; newer mise writes a lockfile_version CI rejects.
+
+[settings]
+# Match Renovate's minimumReleaseAge when resolving `latest` or partial versions.
+minimum_release_age = "7d"
+
 [tools]
 # The first Node.js version is the default; Node.js 22 and Bun cover the
 # runtimes package.json and the README promise (hk check `test-node22`, `test-bun`).
