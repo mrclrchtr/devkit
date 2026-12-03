@@ -15,12 +15,16 @@
  * (`-- "a && b"`), as with `--each`; several arguments run as one program with
  * its arguments, without a shell. A failed check's error repeats the end of
  * its output, or with `--failure-pattern <regex>` only the matching lines.
+ *
+ * `--each` and `--failure-pattern` default to `each` and `failure-pattern` in
+ * the `[land]` table of the repository's `devkit.toml`.
  */
 import { spawn } from "node:child_process";
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
+import { CONFIG_FILE, loadConfig } from "../config.mjs";
 import { git, runGit, worktreeOf } from "../git.mjs";
 import { undoneBaseCommits } from "./revert-guard.mjs";
 
@@ -55,21 +59,22 @@ function parse(argv) {
   if (values.each !== undefined && !values.each.trim()) {
     throw new Error(`--each needs a command.\n${USAGE}`);
   }
-  let failurePattern;
-  if (values["failure-pattern"] !== undefined) {
-    try {
-      failurePattern = new RegExp(values["failure-pattern"], "u");
-    } catch (error) {
-      throw new Error(`--failure-pattern is not a valid regular expression: ${error.message}`);
-    }
-  }
   return {
     check,
     expect: values.expect === undefined ? undefined : Number(values.expect),
     each: values.each,
     allowUndo: values["allow-undo"],
-    failurePattern,
+    failurePattern: toPattern(values["failure-pattern"], "--failure-pattern"),
   };
+}
+
+function toPattern(source, name) {
+  if (source === undefined) return undefined;
+  try {
+    return new RegExp(source, "u");
+  } catch (error) {
+    throw new Error(`${name} is not a valid regular expression: ${error.message}`);
+  }
 }
 
 const plural = (count, word) => `${count} ${word}${count === 1 ? "" : "s"}`;
@@ -175,7 +180,13 @@ async function runCheck(check, failurePattern) {
 }
 
 export async function land(argv, log = console.log) {
-  const { check, expect, each, allowUndo, failurePattern } = parse(argv);
+  const options = parse(argv);
+  const defaults = loadConfig().land;
+  const { check, expect, allowUndo } = options;
+  const each = options.each ?? defaults.each;
+  const failurePattern =
+    options.failurePattern ??
+    toPattern(defaults["failure-pattern"], `${CONFIG_FILE} land.failure-pattern`);
   const branch = git(["branch", "--show-current"]);
   if (!branch || branch === MAIN) {
     throw new Error(

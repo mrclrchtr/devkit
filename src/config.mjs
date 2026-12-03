@@ -1,0 +1,55 @@
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { parse } from "smol-toml";
+import { git } from "./git.mjs";
+
+export const CONFIG_FILE = "devkit.toml";
+
+// Every table and key the file may contain. An unknown name is an error, so a
+// typo does not silently fall back to the default.
+const SCHEMA = {
+  land: { each: "string", "failure-pattern": "string" },
+};
+
+function check(table, keys, values) {
+  if (typeof values !== "object" || values === null || Array.isArray(values)) {
+    throw new Error(`${CONFIG_FILE}: [${table}] must be a table.`);
+  }
+  for (const [key, value] of Object.entries(values)) {
+    const type = keys[key];
+    if (!type) {
+      throw new Error(
+        `${CONFIG_FILE}: unknown key ${table}.${key}; known keys: ${Object.keys(keys).join(", ")}.`,
+      );
+    }
+    if (typeof value !== type || !value.trim()) {
+      throw new Error(`${CONFIG_FILE}: ${table}.${key} must be a non-empty ${type}.`);
+    }
+  }
+}
+
+/**
+ * The repository's optional `devkit.toml` from the root of the current
+ * worktree, with every table present. Command-line options override it.
+ */
+export function loadConfig(root = git(["rev-parse", "--show-toplevel"])) {
+  const config = Object.fromEntries(Object.keys(SCHEMA).map((table) => [table, {}]));
+  const file = join(root, CONFIG_FILE);
+  if (!existsSync(file)) return config;
+  let parsed;
+  try {
+    parsed = parse(readFileSync(file, "utf8"));
+  } catch (error) {
+    throw new Error(`${CONFIG_FILE}: ${error.message}`);
+  }
+  for (const [table, values] of Object.entries(parsed)) {
+    if (!SCHEMA[table]) {
+      throw new Error(
+        `${CONFIG_FILE}: unknown table [${table}]; known tables: ${Object.keys(SCHEMA).join(", ")}.`,
+      );
+    }
+    check(table, SCHEMA[table], values);
+    config[table] = values;
+  }
+  return config;
+}

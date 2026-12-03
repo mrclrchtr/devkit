@@ -1,10 +1,27 @@
 # devkit
 
-Repository workflow commands for trunk-based development with Git worktrees.
-Plain Node.js ESM without dependencies; runs under Node.js ≥ 22 and Bun.
+Shared tooling and standards for our repositories: workflow commands for
+trunk-based development with Git worktrees. devkit assumes the standard stack
+of mise, hk, GitHub Actions, and Conventional Commits
+([ADR 0001](docs/adr/0001-standard-stack.md)); the package manager and the
+runtime (Node.js ≥ 22 or Bun) are the repository's choice.
 
 ```sh
 pnpm add -D @mrclrchtr/devkit   # or: bun add -d @mrclrchtr/devkit
+```
+
+## Configuration
+
+A repository may override devkit's defaults in an optional `devkit.toml` at its
+root. A command-line option overrides the file. An unknown table or key is an
+error.
+
+```toml
+[land]
+# Default for --each.
+each = "pnpm typecheck"
+# Default for --failure-pattern.
+failure-pattern = '^(verify: FAIL|Full log:)'
 ```
 
 ## `devkit land`
@@ -50,6 +67,9 @@ Every step must pass; any failure leaves `main` unchanged.
   arguments run as one program without a shell. Its output streams; on failure
   the error repeats the last 20 lines, or only the lines matching
   `--failure-pattern`.
+- **Defaults.** `--each` and `--failure-pattern` default to the `[land]` table
+  of `devkit.toml`; the check is named on every call, because it depends on the
+  change.
 - **Fast-forward.** `main` moves to the exact commit that was checked, in the
   worktree that has `main` checked out.
 
@@ -64,6 +84,7 @@ devkit land -- "bun run lint && bun run test"
 
 ```sh
 mise install     # pinned tools from mise.toml
+npm ci           # dependencies
 mise run hooks   # install the hk Git hooks
 node --test      # or: bun test
 hk check --all   # all CI checks except commit messages and the online workflow audit

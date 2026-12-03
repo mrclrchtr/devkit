@@ -1,7 +1,7 @@
 {
   "name": "@mrclrchtr/devkit",
   "version": "0.1.0",
-  "description": "Repository workflow commands for trunk-based development with Git worktrees.",
+  "description": "Shared tooling and standards for our repositories: workflow commands for trunk-based development with Git worktrees.",
   "license": "MIT",
   "author": "Marcel Richter <mail@mrclrchtr.de>",
   "repository": {
@@ -23,5 +23,8 @@
     "test": "node --test",
     "terraform:check": "terraform fmt -check -recursive infra && terraform -chdir=infra/env/prod init -backend=false -lockfile=readonly -input=false >/dev/null && terraform -chdir=infra/env/prod validate -no-color && terraform -chdir=infra/env/prod test -no-color",
     "terraform:lock": "terraform -chdir=infra/env/prod providers lock -platform=linux_amd64 -platform=darwin_arm64"
+  },
+  "dependencies": {
+    "smol-toml": "1.9.1"
   }
 }

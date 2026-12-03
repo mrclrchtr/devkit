@@ -32,6 +32,10 @@ jobs:
           version: 2026.11.14
           # PR caches are scoped to the PR's merge ref; only main pushes save reusable entries.
           cache_save: ${{ github.event_name != 'pull_request' }}
+      - name: Install dependencies
+        env:
+          MISE_EXEC_AUTO_INSTALL: "false"
+        run: mise exec -- npm ci
       # The local commit-msg hook only covers commits made with hk installed.
       # A new branch push has no previous tip; the ruleset keeps main's history linear.
       - name: Check commit messages

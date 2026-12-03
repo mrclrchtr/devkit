@@ -135,6 +135,45 @@ describe("devkit land", () => {
     assert.equal(head(main), head(feature));
   });
 
+  it("takes each and failure-pattern from devkit.toml unless the command line sets them", () => {
+    const { main, feature, commit, land, head } = fixture();
+    commit(
+      feature,
+      "devkit.toml",
+      "[land]\neach = 'test ! -f bad.txt'\nfailure-pattern = '^kept'\n",
+    );
+    commit(feature, "bad.txt", "bad\n");
+    const mainBefore = head(main);
+
+    const each = land("--", "true");
+
+    assert.equal(each.status, 1);
+    assert.match(each.stderr, /`test ! -f bad\.txt` failed after/);
+
+    const pattern = land("--each", "true", "--", "echo kept; echo dropped; exit 1");
+
+    assert.equal(pattern.status, 1);
+    assert.match(pattern.stderr, /Check failed \(exit 1\); main unchanged\.\n {2}kept\n$/);
+    assert.equal(head(main), mainBefore);
+
+    const landed = land("--each", "true", "--", "true");
+
+    assert.equal(landed.status, 0, landed.stderr);
+    assert.equal(head(main), head(feature));
+  });
+
+  it("rejects a devkit.toml with an unknown key", () => {
+    const { main, feature, commit, land, head } = fixture();
+    commit(feature, "devkit.toml", "[land]\nech = 'true'\n");
+    const mainBefore = head(main);
+
+    const result = land("--", "true");
+
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /devkit\.toml: unknown key land\.ech; known keys: each, /);
+    assert.equal(head(main), mainBefore);
+  });
+
   it("refuses a branch that reverts a commit on main unless --allow-undo is given", () => {
     const { main, feature, git, commit, land, head } = fixture();
     const lines = Array.from({ length: 12 }, (_, index) => `line ${index}`).join("\n");
