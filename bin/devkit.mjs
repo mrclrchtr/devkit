@@ -1,19 +1,26 @@
 #!/usr/bin/env node
+import { USAGE as RUN_FAILURES_USAGE, runFailures } from "../src/github/run-failures.mjs";
 import { USAGE as LAND_USAGE, land } from "../src/land/land.mjs";
 
-const COMMANDS = { land };
+// Command path → [run, usage]. The longest path that starts the arguments wins.
+const COMMANDS = {
+  land: [land, LAND_USAGE],
+  "github run failures": [runFailures, RUN_FAILURES_USAGE],
+};
 const USAGE = [
   "Usage: devkit <command> [options]",
   "",
   "Commands:",
-  `  ${LAND_USAGE.replace("Usage: ", "")}`,
+  ...Object.values(COMMANDS).map(([, usage]) => `  ${usage.replace("Usage: ", "")}`),
 ].join("\n");
 
-const [command, ...args] = process.argv.slice(2);
+const argv = process.argv.slice(2);
 try {
-  const run = COMMANDS[command];
-  if (!run) throw new Error(USAGE);
-  await run(args);
+  const path = Object.keys(COMMANDS)
+    .filter((path) => `${argv.join(" ")} `.startsWith(`${path} `))
+    .sort((a, b) => b.length - a.length)[0];
+  if (!path) throw new Error(USAGE);
+  await COMMANDS[path][0](argv.slice(path.split(" ").length));
 } catch (error) {
   console.error(`✗ ${error instanceof Error ? error.message : String(error)}`);
   process.exitCode = 1;

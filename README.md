@@ -80,6 +80,23 @@ devkit land --expect 2 --each "pnpm typecheck" -- pnpm verify
 devkit land -- "bun run lint && bun run test"
 ```
 
+## `devkit github run failures`
+
+Print the failure excerpts of the failed jobs of a GitHub Actions workflow run.
+
+```sh
+devkit github run failures [<run-id>] [--attempt <n>]
+```
+
+- **Run.** Without `<run-id>` it takes the newest failed run of the current
+  `HEAD` commit; `--attempt <n>` reads an earlier attempt.
+- **Excerpt.** For every failed job it names the failed steps and prints the
+  Vitest failure section, or the lines around each error marker, at most 150
+  lines per job.
+- **Access.** It reads one job log at a time through `gh api` and retries
+  transient GitHub errors, where `gh run view --log-failed` often aborts on
+  large logs. It needs an authenticated `gh`.
+
 ## Development
 
 ```sh
