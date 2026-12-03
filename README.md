@@ -22,7 +22,38 @@ error.
 each = "pnpm typecheck"
 # Default for --failure-pattern.
 failure-pattern = '^(verify: FAIL|Full log:)'
+
+[worktree]
+# Shell commands that run in a new worktree after the dependency install.
+setup = ["cp \"$DEVKIT_MAIN_WORKTREE/.env.local\" .env.local"]
+# Shell commands that run in a worktree before its removal.
+teardown = ["docker compose down --volumes"]
 ```
+
+## `devkit worktree`
+
+Create and remove numbered worktrees: a linked worktree in the sibling
+directory `<repository>-wtN` on a branch of the same name.
+
+```sh
+devkit worktree add [--base <ref>]
+devkit worktree remove <N> [--force]
+```
+
+- **`add`** takes the next free number and branches from `main` or `--base`. It
+  creates the worktree without Git hooks, trusts its mise configuration,
+  installs the dependencies its lockfile names (`pnpm-lock.yaml`, `bun.lock`,
+  `package-lock.json`) without rewriting it, and runs the `setup` commands of
+  `devkit.toml`.
+- **`remove`** stops before it changes anything when it runs inside the
+  worktree, when a process has its working directory there, when the worktree
+  has uncommitted changes, or when its branch has commits that `main` lacks.
+  `--force` overrides the last two. It then runs the `teardown` commands and
+  deletes the worktree and its branch.
+- **Commands.** `setup` and `teardown` run through the shell in the worktree,
+  with its mise environment, `DEVKIT_MAIN_WORKTREE` (the path of the main
+  worktree), and `DEVKIT_WORKTREE_NUMBER`. A failing command stops `add` or
+  `remove`.
 
 ## `devkit land`
 

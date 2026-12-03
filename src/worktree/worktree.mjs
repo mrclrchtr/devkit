@@ -1,0 +1,198 @@
+/**
+ * Create and remove Numbered Worktrees: a linked worktree in the sibling
+ * directory `<repository>-wtN` on a branch of the same name.
+ *
+ * `add` takes the next free number, trusts the worktree's mise configuration,
+ * installs the dependencies its lockfile names, and runs the `setup` commands
+ * of the `[worktree]` table in `devkit.toml`. `remove` refuses while the
+ * worktree is in use or holds work that `main` lacks, runs the `teardown`
+ * commands, and deletes the worktree and its branch.
+ *
+ * Setup and teardown commands run through the shell in the worktree, with
+ * `DEVKIT_MAIN_WORKTREE` (path of the main worktree) and
+ * `DEVKIT_WORKTREE_NUMBER` set.
+ */
+import { spawnSync } from "node:child_process";
+import { existsSync, realpathSync } from "node:fs";
+import { basename, dirname, join, sep } from "node:path";
+import { parseArgs } from "node:util";
+import { loadConfig } from "../config.mjs";
+import { git, listWorktrees, runGit } from "../git.mjs";
+
+const MAIN = "main";
+const MISE_CONFIGS = ["mise.toml", ".mise.toml"];
+// Lockfile → the install that never rewrites it.
+const INSTALLS = [
+  ["pnpm-lock.yaml", "pnpm install --frozen-lockfile"],
+  ["bun.lock", "bun install --frozen-lockfile"],
+  ["bun.lockb", "bun install --frozen-lockfile"],
+  ["package-lock.json", "npm ci"],
+];
+
+export const ADD_USAGE = "Usage: devkit worktree add [--base <ref>]";
+export const REMOVE_USAGE = "Usage: devkit worktree remove <N> [--force]";
+
+/** The number of a `-wtN` name, or null. */
+export function worktreeNumber(name) {
+  const match = /-wt([1-9]\d*)$/.exec(name);
+  return match ? Number(match[1]) : null;
+}
+
+function options(argv, config, usage) {
+  try {
+    return parseArgs({ args: argv, ...config });
+  } catch (error) {
+    throw new Error(`${error.message}\n${usage}`);
+  }
+}
+
+function run(program, args, cwd, env = {}) {
+  const result = spawnSync(program, args, {
+    cwd,
+    stdio: "inherit",
+    env: { ...process.env, ...env },
+  });
+  if (result.error) throw new Error(`${program}: ${result.error.message}`);
+  return result.status === 0;
+}
+
+/** Run a shell command in the worktree, through mise when the worktree configures it. */
+function runIn(root, command, env) {
+  const mise = MISE_CONFIGS.some((file) => existsSync(join(root, file)));
+  const ok = mise
+    ? run("mise", ["-C", root, "exec", "--", "sh", "-c", command], root, env)
+    : run("sh", ["-c", command], root, env);
+  if (!ok) throw new Error(`\`${command}\` failed in ${root}.`);
+}
+
+const hookEnvironment = (mainRoot, number) => ({
+  DEVKIT_MAIN_WORKTREE: mainRoot,
+  DEVKIT_WORKTREE_NUMBER: String(number),
+});
+
+export function addWorktree(argv, log = console.log) {
+  const { values } = options(
+    argv,
+    { options: { base: { type: "string", default: MAIN } } },
+    ADD_USAGE,
+  );
+  const worktrees = listWorktrees();
+  const mainRoot = worktrees[0].path;
+  const prefix = basename(mainRoot);
+  if (runGit(["rev-parse", "--verify", "--quiet", `${values.base}^{commit}`]).status !== 0) {
+    throw new Error(`Unknown base commit: ${values.base}`);
+  }
+
+  const taken = new Set(worktrees.map((worktree) => worktreeNumber(basename(worktree.path))));
+  const free = (number) => {
+    const name = `${prefix}-wt${number}`;
+    return (
+      !taken.has(number) &&
+      runGit(["show-ref", "--verify", "--quiet", `refs/heads/${name}`]).status !== 0 &&
+      !existsSync(join(dirname(mainRoot), name))
+    );
+  };
+  let number = 1;
+  while (!free(number)) number += 1;
+  const name = `${prefix}-wt${number}`;
+  const path = join(dirname(mainRoot), name);
+
+  // Skip the hk hooks: a post-checkout hook would run before mise trusts the worktree.
+  git(["worktree", "add", "-b", name, path, values.base], {
+    env: { ...process.env, HK: "0" },
+  });
+  const root = realpathSync(path);
+  const rest = `${root} exists on branch ${name}; fix the cause and finish by hand, or run \`devkit worktree remove ${number} --force\`.`;
+  try {
+    for (const file of MISE_CONFIGS.filter((file) => existsSync(join(root, file)))) {
+      if (!run("mise", ["trust", join(root, file)], root)) {
+        throw new Error(`mise trust ${file} failed.`);
+      }
+    }
+    const install = INSTALLS.find(([lockfile]) => existsSync(join(root, lockfile)));
+    if (install) {
+      log(`→ ${install[1]}`);
+      runIn(root, install[1]);
+    }
+    for (const command of loadConfig(root).worktree.setup ?? []) {
+      log(`→ ${command}`);
+      runIn(root, command, hookEnvironment(mainRoot, number));
+    }
+  } catch (error) {
+    throw new Error(`${error.message}\n${rest}`);
+  }
+  log(`✓ Created ${root} on branch ${name} (from ${values.base})`);
+}
+
+/** Processes, other than this one, whose working directory is inside root. */
+function processesInside(root) {
+  const output = spawnSync("lsof", ["-w", "-d", "cwd", "-Fpcn"], { encoding: "utf8" }).stdout;
+  const found = [];
+  let current = {};
+  for (const line of (output ?? "").split("\n")) {
+    if (line.startsWith("p")) current = { pid: Number(line.slice(1)) };
+    else if (line.startsWith("c")) current.command = line.slice(1);
+    else if (line.startsWith("n")) {
+      const path = line.slice(1);
+      if (current.pid !== process.pid && (path === root || path.startsWith(`${root}${sep}`))) {
+        found.push(current);
+      }
+    }
+  }
+  return found;
+}
+
+export function removeWorktree(argv, log = console.log) {
+  const { values, positionals } = options(
+    argv,
+    { allowPositionals: true, options: { force: { type: "boolean", default: false } } },
+    REMOVE_USAGE,
+  );
+  if (positionals.length !== 1 || !/^[1-9]\d*$/.test(positionals[0])) {
+    throw new Error(REMOVE_USAGE);
+  }
+  const number = Number(positionals[0]);
+  const [main, ...linked] = listWorktrees();
+  const target = linked.find((worktree) => worktreeNumber(basename(worktree.path)) === number);
+  if (!target) throw new Error(`No linked worktree ends in -wt${number}.`);
+  const root = target.path;
+
+  // Check everything before the first destructive step.
+  const cwd = realpathSync(process.cwd());
+  if (cwd === root || cwd.startsWith(`${root}${sep}`)) {
+    throw new Error(`Run this from another worktree, not from ${root}.`);
+  }
+  const processes = processesInside(root);
+  if (processes.length > 0) {
+    throw new Error(
+      `Processes still work in ${root}; stop them first:\n${processes
+        .map((entry) => `  ${entry.pid} ${entry.command ?? ""}`)
+        .join("\n")}`,
+    );
+  }
+  if (!values.force) {
+    const changes = git(["-C", root, "status", "--porcelain"]);
+    if (changes) {
+      throw new Error(`${root} has uncommitted changes; commit them or pass --force:\n${changes}`);
+    }
+    if (
+      target.branch &&
+      runGit(["merge-base", "--is-ancestor", target.branch, MAIN]).status !== 0
+    ) {
+      throw new Error(
+        `${target.branch} has commits that ${MAIN} does not contain; land them or pass --force.`,
+      );
+    }
+  }
+
+  for (const command of loadConfig(root).worktree.teardown ?? []) {
+    log(`→ ${command}`);
+    runIn(root, command, hookEnvironment(main.path, number));
+  }
+  git(["-C", main.path, "worktree", "remove", ...(values.force ? ["--force"] : []), root]);
+  log(`✓ Removed worktree ${root}`);
+  if (target.branch) {
+    git(["-C", main.path, "branch", values.force ? "-D" : "-d", target.branch]);
+    log(`✓ Deleted branch ${target.branch}`);
+  }
+}

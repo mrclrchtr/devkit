@@ -20,12 +20,22 @@ export function git(args, options = {}) {
   return result.stdout.trim();
 }
 
+/** The worktrees as `{ path, branch }`; the main worktree comes first. */
+export function listWorktrees(options = {}) {
+  return git(["worktree", "list", "--porcelain"], options)
+    .split(/\n\n+/)
+    .filter((block) => block.startsWith("worktree "))
+    .map((block) => {
+      const lines = block.split("\n");
+      const branch = lines.find((line) => line.startsWith("branch refs/heads/"));
+      return {
+        path: lines[0].slice("worktree ".length),
+        branch: branch?.slice("branch refs/heads/".length) ?? null,
+      };
+    });
+}
+
 /** Path of the worktree that has `branch` checked out, or null. */
 export function worktreeOf(branch, options = {}) {
-  let path = null;
-  for (const line of git(["worktree", "list", "--porcelain"], options).split("\n")) {
-    if (line.startsWith("worktree ")) path = line.slice("worktree ".length);
-    if (line === `branch refs/heads/${branch}`) return path;
-  }
-  return null;
+  return listWorktrees(options).find((worktree) => worktree.branch === branch)?.path ?? null;
 }

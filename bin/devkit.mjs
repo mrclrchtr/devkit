@@ -1,9 +1,12 @@
 #!/usr/bin/env node
 import { USAGE as RUN_FAILURES_USAGE, runFailures } from "../src/github/run-failures.mjs";
 import { USAGE as LAND_USAGE, land } from "../src/land/land.mjs";
+import { ADD_USAGE, addWorktree, REMOVE_USAGE, removeWorktree } from "../src/worktree/worktree.mjs";
 
 // Command path → [run, usage]. The longest path that starts the arguments wins.
 const COMMANDS = {
+  "worktree add": [addWorktree, ADD_USAGE],
+  "worktree remove": [removeWorktree, REMOVE_USAGE],
   land: [land, LAND_USAGE],
   "github run failures": [runFailures, RUN_FAILURES_USAGE],
 };

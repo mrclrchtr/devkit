@@ -9,7 +9,10 @@ export const CONFIG_FILE = "devkit.toml";
 // typo does not silently fall back to the default.
 const SCHEMA = {
   land: { each: "string", "failure-pattern": "string" },
+  worktree: { setup: "commands", teardown: "commands" },
 };
+
+const isText = (value) => typeof value === "string" && value.trim() !== "";
 
 function check(table, keys, values) {
   if (typeof values !== "object" || values === null || Array.isArray(values)) {
@@ -22,8 +25,11 @@ function check(table, keys, values) {
         `${CONFIG_FILE}: unknown key ${table}.${key}; known keys: ${Object.keys(keys).join(", ")}.`,
       );
     }
-    if (typeof value !== type || !value.trim()) {
-      throw new Error(`${CONFIG_FILE}: ${table}.${key} must be a non-empty ${type}.`);
+    const valid = type === "commands" ? Array.isArray(value) && value.every(isText) : isText(value);
+    if (!valid) {
+      throw new Error(
+        `${CONFIG_FILE}: ${table}.${key} must be ${type === "commands" ? "a list of non-empty strings" : "a non-empty string"}.`,
+      );
     }
   }
 }
