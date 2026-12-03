@@ -12,12 +12,16 @@ node = ["26.14.0", "22"]
 bun = "1.4.5"
 terraform = "1.17.2"
 tflint = "0.66.0"
+# The release after 2.15.0 reads HK_QUIET and `git config hk.quiet` (jdx/hk#1985):
+# then quiet the Git hooks for agents, whose commits print every passing step.
 hk = "2.14.0"
 pkl = "0.33.1"
 biome = "2.6.9"
 jactionlint = "2.6.0"
 shellcheck = "0.11.0"
 zizmor = "1.33.1"
+# Only for renovate-config-validator (hk check `renovate-config`).
+"npm:renovate" = "44.261.2"
 
 [tasks.hooks]
 description = "Install git hooks (via hk, using mise)"

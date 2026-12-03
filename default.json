@@ -50,7 +50,7 @@
       "minimumReleaseAge": null
     },
     {
-      "description": "Batch routine updates into one PR; later rules keep tools that must move together on their own branch.",
+      "description": "Batch routine updates into one PR. Keep this rule before the tool groups: a later rule wins, so the groups below and the rules of the extending repository keep tools that must move together on their own branch.",
       "groupName": "routine non-major dependencies",
       "matchUpdateTypes": ["minor", "patch", "pin", "pinDigest", "digest"]
     },

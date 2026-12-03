@@ -355,6 +355,11 @@ url = "https://nodejs.org/dist/v22.23.5/node-v22.23.5-win-x64.zip"
 checksum = "sha256:4a191082e9706866830379d577d2cc8a50c776fcd9436a8d061b063ed0d9a0e3"
 url = "https://nodejs.org/dist/v22.23.5/node-v22.23.5-win-x64.zip"
 
+[[tools."npm:renovate"]]
+version = "44.261.2"
+backend = "npm:renovate"
+specifiers = ["44.261.2"]
+
 [[tools.pkl]]
 version = "0.33.1"
 backend = "aqua:apple/pkl"

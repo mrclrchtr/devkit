@@ -38,6 +38,12 @@ local precommit = new Mapping<String, Step> {
     check = "jactionlint"
     stomp = true
   }
+  // The preset every repository extends, and this repository's own configuration.
+  ["renovate-config"] {
+    glob = List("default.json", ".github/renovate.json")
+    check = "renovate-config-validator --strict --no-global {{files}}"
+    stomp = true
+  }
   // Offline audits; online audits would need a GitHub token in every hk step.
   ["zizmor"] = Builtins.zizmor
 }
