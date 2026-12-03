@@ -1,0 +1,58 @@
+# git-cliff drafts the release notes and the next version for the release
+# preparation (issue #4). The draft is editorial input: it is curated before
+# the release commit, and nothing regenerates it afterwards.
+
+[changelog]
+header = ""
+body = """
+{%- set repo = "https://github.com/mrclrchtr/devkit" -%}
+{% if version -%}
+## [{{ version | trim_start_matches(pat="v") }}]({{ repo }}/compare/{{ previous.version }}...{{ version }}) ({{ timestamp | date(format="%Y-%m-%d") }})
+{% else -%}
+## Unreleased
+{% endif %}
+{%- set breaking = commits | filter(attribute="breaking", value=true) -%}
+{% if breaking | length > 0 %}
+### ⚠ BREAKING CHANGES
+
+{% for commit in breaking -%}
+* {% if commit.scope %}**{{ commit.scope }}:** {% endif %}{{ commit.breaking_description | default(value=commit.message) }}
+{% endfor -%}
+{% endif -%}
+{% for group, group_commits in commits | group_by(attribute="group") %}
+{%- if group is starting_with("<!--") %}
+### {{ group | striptags | trim }}
+
+{% for commit in group_commits -%}
+* {% if commit.scope %}**{{ commit.scope }}:** {% endif %}{{ commit.message | split(pat="\n") | first | trim }} ([{{ commit.id | truncate(length=7, end="") }}]({{ repo }}/commit/{{ commit.id }})){% for footer in commit.footers %}{% if footer.token | lower == "closes" or footer.token | lower == "fixes" %}, closes [#{{ footer.value | trim_start_matches(pat="#") }}]({{ repo }}/issues/{{ footer.value | trim_start_matches(pat="#") }}){% endif %}{% endfor %}
+{% endfor -%}
+{% endif -%}
+{% endfor %}
+"""
+footer = ""
+trim = true
+
+[git]
+conventional_commits = true
+filter_unconventional = true
+split_commits = false
+protect_breaking_commits = true
+sort_commits = "oldest"
+tag_pattern = "^v[0-9]+\\.[0-9]+\\.[0-9]+$"
+# Only changes a user of devkit notices: features, fixes, performance, reverts,
+# and breaking changes of any type. A breaking commit of another type survives
+# the catch-all skip (protect_breaking_commits) with its type as group; the body
+# renders only the numbered groups, so it appears only under BREAKING CHANGES.
+commit_parsers = [
+  { message = "^feat", group = "<!-- 0 -->Features" },
+  { message = "^fix", group = "<!-- 1 -->Bug Fixes" },
+  { message = "^perf", group = "<!-- 2 -->Performance Improvements" },
+  { message = "^revert", group = "<!-- 3 -->Reverts" },
+  { message = ".*", skip = true },
+]
+
+[bump]
+features_always_bump_minor = true
+# A breaking change bumps the major version below 1.0.0 too: Renovate types
+# 0.x to 0.y as a minor update, which the shared preset automerges.
+breaking_always_bump_major = true
