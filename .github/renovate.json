@@ -1,0 +1,72 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": [
+    "config:best-practices",
+    "helpers:pinGitHubActionDigestsToSemver",
+    ":automergeDigest",
+    ":automergeMinor",
+    ":semanticCommits",
+    "security:openssf-scorecard"
+  ],
+  "timezone": "Europe/Berlin",
+  "internalChecksFilter": "strict",
+  "minimumReleaseAgeBehaviour": "timestamp-required",
+  "osvVulnerabilityAlerts": true,
+  "vulnerabilityAlerts": {
+    "minimumReleaseAge": null,
+    "addLabels": ["security"]
+  },
+  "assignees": ["mrclrchtr"],
+  "labels": ["dependencies"],
+  "commitBody": "{{#if isGroup}}Updated packages:\n{{#each upgrades}}- {{depName}}: {{#if currentVersion}}{{currentVersion}} → {{/if}}{{newVersion}}\n{{/each}}{{/if}}",
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": "Keep hk Pkl schema imports aligned with the mise tool",
+      "managerFilePatterns": ["/^hk\\.pkl$/"],
+      "matchStrings": [
+        "amends\\s+\\\"package://github\\.com/jdx/hk/releases/download/v(?<currentValue>[^/\\\"]+)/hk@[^#\\\"]+#/Config\\.pkl\\\"\\s+import\\s+\\\"package://github\\.com/jdx/hk/releases/download/v[^/\\\"]+/hk@[^#\\\"]+#/Builtins\\.pkl\\\""
+      ],
+      "autoReplaceStringTemplate": "amends \"package://github.com/jdx/hk/releases/download/v{{{newValue}}}/hk@{{{newValue}}}#/Config.pkl\"\nimport \"package://github.com/jdx/hk/releases/download/v{{{newValue}}}/hk@{{{newValue}}}#/Builtins.pkl\"",
+      "depNameTemplate": "hk",
+      "packageNameTemplate": "jdx/hk",
+      "datasourceTemplate": "github-releases",
+      "versioningTemplate": "semver",
+      "extractVersionTemplate": "^v(?<version>\\S+)"
+    }
+  ],
+  "packageRules": [
+    {
+      "description": "Wait one week before tool, action, and provider updates; they run in CI and manage the GitHub repository.",
+      "matchUpdateTypes": ["major", "minor", "patch"],
+      "minimumReleaseAge": "7 days"
+    },
+    {
+      "description": "Batch routine updates into one PR; later rules keep tools that must move together on their own branch.",
+      "groupName": "routine non-major dependencies",
+      "matchUpdateTypes": ["minor", "patch", "pin", "pinDigest", "digest"]
+    },
+    {
+      "matchManagers": ["github-actions"],
+      "groupName": "github actions"
+    },
+    {
+      "description": "Review GitHub Actions digest changes: a moved tag can retain its original release timestamp.",
+      "matchManagers": ["github-actions"],
+      "matchUpdateTypes": ["digest", "pinDigest"],
+      "automerge": false
+    },
+    {
+      "description": "Keep the mise Terraform CLI and the required_version pin in sync.",
+      "groupName": "terraform",
+      "separateMajorMinor": false,
+      "matchDepNames": ["terraform", "hashicorp/terraform"]
+    },
+    {
+      "description": "Keep the mise hk binary and the hk.pkl schema imports in sync.",
+      "groupName": "hk",
+      "separateMajorMinor": false,
+      "matchDepNames": ["hk"]
+    }
+  ]
+}
