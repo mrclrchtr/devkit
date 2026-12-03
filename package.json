@@ -1,0 +1,27 @@
+{
+  "name": "@mrclrchtr/devkit",
+  "version": "0.1.0",
+  "description": "Repository workflow commands for trunk-based development with Git worktrees.",
+  "license": "MIT",
+  "author": "Marcel Richter <mail@mrclrchtr.de>",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/mrclrchtr/devkit.git"
+  },
+  "type": "module",
+  "bin": {
+    "devkit": "bin/devkit.mjs"
+  },
+  "files": [
+    "bin",
+    "src"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "test": "node --test",
+    "terraform:check": "terraform fmt -check -recursive infra && terraform -chdir=infra/env/prod init -backend=false -lockfile=readonly -input=false >/dev/null && terraform -chdir=infra/env/prod validate -no-color && terraform -chdir=infra/env/prod test -no-color",
+    "terraform:lock": "terraform -chdir=infra/env/prod providers lock -platform=linux_amd64 -platform=darwin_arm64"
+  }
+}

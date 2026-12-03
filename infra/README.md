@@ -1,0 +1,52 @@
+# Infrastructure
+
+Terraform owns the GitHub repository `mrclrchtr/devkit`: its settings, Dependabot
+alerts, and the `main` ruleset. One root in `env/prod`, one module per provider
+in `modules/`.
+
+## Layout
+
+- `env/prod/terraform.tf`: HCP Terraform workspace `devkit` (organization
+  `mrclrchtr-de`, project `devkit`, Local execution) and the pinned provider version.
+  Modules declare only the provider `source`, so the lock file follows this file.
+- `env/prod/config.tf`: repository name, description, homepage, and topics.
+- `env/prod/main.tf`: connects the `github` module.
+- `modules/github/`: the repository (created by Terraform, public, rebase-only
+  merges, secret scanning with push protection, archived instead of deleted),
+  Dependabot alerts, and the `main` ruleset.
+- `env/prod/tests/`: native `.tftest.hcl` tests with a mocked provider; no
+  credentials or state.
+
+The `main` ruleset blocks deletion and force pushes and requires linear
+history. The Admin role bypasses it, because the maintainer pushes `main`
+directly after `devkit land`. It has no required status checks until the
+repository has CI.
+
+Outside Terraform: npm publishing and its trusted-publisher setup, the HCP
+project and workspace, and issue labels (GitHub defaults).
+
+## Checks
+
+```sh
+npm run terraform:check   # fmt, validate, test; no credentials
+npm run terraform:lock    # after a provider version change
+```
+
+## Plan and apply
+
+The operator supplies `GITHUB_TOKEN` with repository administration rights for
+`mrclrchtr`, for example from the GitHub CLI:
+
+```sh
+cd infra/env/prod
+terraform init
+mkdir -p .plans
+GITHUB_TOKEN=$(gh auth token) terraform plan -out=.plans/change.tfplan
+# Review the plan.
+GITHUB_TOKEN=$(gh auth token) terraform apply .plans/change.tfplan
+rm .plans/change.tfplan
+```
+
+Keep plans under the ignored `.plans/` and delete them after use. Never use
+`terraform destroy` or `-target` shortcuts; `prevent_destroy` protects the
+repository.

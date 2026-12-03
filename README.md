@@ -1,0 +1,78 @@
+# devkit
+
+Repository workflow commands for trunk-based development with Git worktrees.
+Plain Node.js ESM without dependencies; runs under Node.js ≥ 22 and Bun.
+
+```sh
+pnpm add -D @mrclrchtr/devkit   # or: bun add -d @mrclrchtr/devkit
+```
+
+## `devkit land`
+
+Land the current worktree branch on local `main`, so that `main` only receives
+commits that passed the checks in their final form.
+
+```sh
+devkit land [--expect <n>] [--each "<command>"] [--allow-undo] [--failure-pattern <regex>] -- <check command...>
+```
+
+```mermaid
+flowchart TD
+  A["Clean worktree on a branch other than main"] --> B["List commits; --expect must match"]
+  B --> C["Run the repository's commit-msg hook on every message"]
+  C --> D["Rebase onto main (--each runs after every commit)"]
+  D --> E["Refuse reverts of recent main commits (unless --allow-undo)"]
+  E --> F["Run the check on the rebased tip"]
+  F --> G["HEAD and worktree unchanged?"]
+  G --> H["Fast-forward main to the checked commit in its worktree"]
+```
+
+Every step must pass; any failure leaves `main` unchanged.
+
+- **Clean worktree.** Uncommitted and untracked files block landing, so a check
+  cannot pass on files that are not part of the landed commits.
+- **`--expect <n>`** stops unless exactly `n` commits are ahead of `main`, so
+  unrelated work on the branch never lands by accident.
+- **Commit messages.** Each message runs through
+  `git hook run --ignore-missing commit-msg`, so commits made with
+  `--no-verify` meet the repository's own rules (hk, commitlint, …).
+- **Rebase.** A conflict or a failing `--each` command aborts the rebase and
+  leaves the branch as it was; the error names the conflicting files or the
+  failing commit.
+- **`--each "<command>"`** runs a fast check after every rebased commit
+  (`git rebase --exec`), so every landed commit passes it, not only the tip.
+- **Revert guard.** A branch built on a `main` that moved (for example squashed
+  with `git reset --soft main`) carries the reverse of `main`'s new commits. If
+  the branch deletes at least 80 % of the lines (at least 10) that one of the
+  last 30 `main` commits added, land stops. `--allow-undo` permits an intended
+  revert.
+- **Check.** A single argument runs through the shell (`-- "a && b"`); several
+  arguments run as one program without a shell. Its output streams; on failure
+  the error repeats the last 20 lines, or only the lines matching
+  `--failure-pattern`.
+- **Fast-forward.** `main` moves to the exact commit that was checked, in the
+  worktree that has `main` checked out.
+
+Examples:
+
+```sh
+devkit land --expect 2 --each "pnpm typecheck" -- pnpm verify
+devkit land -- "bun run lint && bun run test"
+```
+
+## Development
+
+```sh
+node --test   # or: bun test
+```
+
+## Releasing
+
+1. Commit the change on `main` with a Conventional Commit; `node --test` passes.
+2. `npm version <patch|minor|major>`: a breaking change to a command's options
+   or output is major. This commits the version and tags it.
+3. `git push --follow-tags`, then the maintainer runs `npm publish --access public`.
+4. Update each consuming repository in its own workflow, together with any
+   wrapper change the new version needs (`pnpm add -D @mrclrchtr/devkit@<version>`
+   or `bun add -d --exact @mrclrchtr/devkit@<version>`). Renovate proposes the
+   same update otherwise.

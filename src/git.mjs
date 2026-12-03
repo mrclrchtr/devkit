@@ -1,0 +1,31 @@
+import { spawnSync } from "node:child_process";
+
+/** Run git and return the full result without throwing. */
+export function runGit(args, options = {}) {
+  return spawnSync("git", args, {
+    encoding: "utf8",
+    maxBuffer: 256 * 1024 * 1024,
+    stdio: ["ignore", "pipe", "pipe"],
+    ...options,
+  });
+}
+
+/** Run git and return trimmed stdout; throw with its output on failure. */
+export function git(args, options = {}) {
+  const result = runGit(args, options);
+  if (result.error) throw new Error(`git: ${result.error.message}`);
+  if (result.status !== 0) {
+    throw new Error(`git ${args.join(" ")} failed:\n${(result.stderr || result.stdout).trim()}`);
+  }
+  return result.stdout.trim();
+}
+
+/** Path of the worktree that has `branch` checked out, or null. */
+export function worktreeOf(branch, options = {}) {
+  let path = null;
+  for (const line of git(["worktree", "list", "--porcelain"], options).split("\n")) {
+    if (line.startsWith("worktree ")) path = line.slice("worktree ".length);
+    if (line === `branch refs/heads/${branch}`) return path;
+  }
+  return null;
+}

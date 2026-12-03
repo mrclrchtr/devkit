@@ -1,0 +1,216 @@
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, describe, it } from "node:test";
+import { fileURLToPath } from "node:url";
+import { failureSummary } from "../src/land/land.mjs";
+
+const bin = fileURLToPath(new URL("../bin/devkit.mjs", import.meta.url));
+const directories = [];
+
+afterEach(() => {
+  for (const directory of directories.splice(0)) {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+/** A repository with `main` checked out and a linked worktree on `feature`, one commit ahead. */
+function fixture() {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "devkit-land-test-")));
+  directories.push(root);
+  const main = join(root, "main");
+  const feature = join(root, "feature");
+  const env = {
+    ...Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith("GIT_"))),
+    GIT_CONFIG_NOSYSTEM: "1",
+    GIT_CONFIG_GLOBAL: "/dev/null",
+    LC_ALL: "C",
+  };
+  const git = (cwd, ...args) => {
+    const result = spawnSync("git", args, { cwd, env, encoding: "utf8" });
+    assert.equal(result.status, 0, result.stderr);
+    return result.stdout.trim();
+  };
+  const commit = (cwd, file, content, message = `feat: change ${file}`) => {
+    writeFileSync(join(cwd, file), content);
+    git(cwd, "add", file);
+    git(cwd, "commit", "-q", "--no-verify", "-m", message);
+  };
+  git(root, "init", "-q", "-b", "main", main);
+  git(main, "config", "user.name", "Land test");
+  git(main, "config", "user.email", "land@example.invalid");
+  commit(main, "a.txt", "base\n");
+  git(main, "worktree", "add", "-q", "-b", "feature", feature);
+  commit(feature, "a.txt", "feature\n");
+  const land = (...args) =>
+    spawnSync(process.execPath, [bin, "land", ...args], { cwd: feature, env, encoding: "utf8" });
+  const head = (cwd) => git(cwd, "rev-parse", "HEAD");
+  return { main, feature, git, commit, land, head };
+}
+
+describe("devkit land", () => {
+  it("lands checked commits by fast-forwarding main in its worktree", () => {
+    const { main, feature, commit, land, head } = fixture();
+    commit(main, "b.txt", "b\n");
+
+    const result = land("--expect", "1", "--", "test -f b.txt");
+
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stdout, /land 1 commit:\n {2}\w+ feat: change a\.txt/);
+    assert.match(result.stdout, /\(1 new commit on main\)/);
+    assert.equal(head(main), head(feature));
+  });
+
+  it("refuses an empty branch, a wrong --expect, and untracked files", () => {
+    const { main, feature, git, land, head } = fixture();
+    const mainBefore = head(main);
+
+    const expect = land("--expect", "2", "--", "true");
+    assert.equal(expect.status, 1);
+    assert.match(expect.stderr, /Expected 2 commits, found 1; main unchanged/);
+
+    writeFileSync(join(feature, "stray.txt"), "stray\n");
+    const untracked = land("--", "true");
+    assert.equal(untracked.status, 1);
+    assert.match(untracked.stderr, /uncommitted or untracked files before landing/);
+    rmSync(join(feature, "stray.txt"));
+
+    git(feature, "reset", "-q", "--hard", "main");
+    const empty = land("--", "true");
+    assert.equal(empty.status, 1);
+    assert.match(empty.stderr, /feature has no commits ahead of main/);
+    assert.equal(head(main), mainBefore);
+  });
+
+  it("rejects messages the repository's commit-msg hook rejects", () => {
+    const { main, feature, git, commit, land, head } = fixture();
+    git(main, "config", "hook.conventional.event", "commit-msg");
+    const hook = join(main, "..", "commit-msg.sh");
+    writeFileSync(hook, 'grep -q "^feat" "$1" || { echo "not feat"; exit 1; }\n');
+    git(main, "config", "hook.conventional.command", `sh ${hook}`);
+    commit(feature, "c.txt", "c\n", "wip");
+    const mainBefore = head(main);
+
+    const result = land("--", "true");
+
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /commit-msg hook rejects these messages/);
+    assert.match(result.stderr, /\w+ wip\n {2}not feat/);
+    assert.doesNotMatch(result.stderr, /change a\.txt/);
+    assert.equal(head(main), mainBefore);
+  });
+
+  it("aborts a conflicting rebase, names the files, and leaves both branches unchanged", () => {
+    const { main, feature, git, commit, land, head } = fixture();
+    commit(main, "a.txt", "main\n");
+    const before = head(feature);
+
+    const result = land("--", "true");
+
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /Rebase onto main aborted/);
+    assert.match(result.stderr, /conflicts in:\n {2}a\.txt/);
+    assert.equal(head(feature), before);
+    assert.equal(git(feature, "status", "--porcelain"), "");
+  });
+
+  it("runs --each after every commit and stops at the first commit that fails it", () => {
+    const { main, feature, git, commit, land, head } = fixture();
+    commit(feature, "bad.txt", "bad\n");
+    commit(feature, "c.txt", "c\n");
+    const mainBefore = head(main);
+
+    const failed = land("--each", "test ! -f bad.txt", "--", "true");
+
+    assert.equal(failed.status, 1);
+    assert.match(failed.stderr, /`test ! -f bad\.txt` failed after \w+ feat: change bad\.txt/);
+    assert.equal(head(main), mainBefore);
+    assert.equal(git(feature, "status", "--porcelain"), "");
+
+    const landed = land("--expect", "3", "--each", "test -f a.txt", "--", "true");
+
+    assert.equal(landed.status, 0, landed.stderr);
+    assert.equal(head(main), head(feature));
+  });
+
+  it("refuses a branch that reverts a commit on main unless --allow-undo is given", () => {
+    const { main, feature, git, commit, land, head } = fixture();
+    const lines = Array.from({ length: 12 }, (_, index) => `line ${index}`).join("\n");
+    commit(main, "big.txt", `${lines}\n`);
+    // A squash onto the old base: the branch tree lacks big.txt, so after the
+    // rebase it deletes what main added.
+    git(feature, "rebase", "-q", "main");
+    git(feature, "rm", "-q", "big.txt");
+    git(feature, "commit", "-q", "--amend", "--no-edit");
+    const mainBefore = head(main);
+
+    const refused = land("--", "true");
+
+    assert.equal(refused.status, 1);
+    assert.match(refused.stderr, /reverts most of these commits on main/);
+    assert.match(refused.stderr, /feat: change big\.txt/);
+    assert.equal(head(main), mainBefore);
+
+    const allowed = land("--allow-undo", "--", "true");
+    assert.equal(allowed.status, 0, allowed.stderr);
+    assert.equal(head(main), head(feature));
+  });
+
+  it("runs a single-argument check through the shell and reports a check that cannot start", () => {
+    const { main, feature, land, head } = fixture();
+    const mainBefore = head(main);
+
+    const missing = land("--", "devkit-test-missing-command", "arg");
+    assert.equal(missing.status, 1);
+    assert.match(missing.stderr, /Check could not start: .*devkit-test-missing-command/);
+    assert.equal(head(main), mainBefore);
+
+    const failed = land("--", "echo first; echo 'verify: FAIL (lint)'; false");
+    assert.equal(failed.status, 1);
+    assert.match(failed.stdout, /verify: FAIL \(lint\)/);
+    assert.match(failed.stderr, /Check failed \(exit 1\); main unchanged\.\n {2}first\n {2}verify: FAIL \(lint\)/);
+    assert.equal(head(main), mainBefore);
+
+    const landed = land("--", "test -f a.txt && true");
+    assert.equal(landed.status, 0, landed.stderr);
+    assert.equal(head(main), head(feature));
+  });
+
+  it("refuses to land main itself", () => {
+    const { main } = fixture();
+    const result = spawnSync(process.execPath, [bin, "land", "--", "true"], {
+      cwd: main,
+      encoding: "utf8",
+    });
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /Run land on a worktree branch other than main, not main/);
+  });
+});
+
+describe("failureSummary", () => {
+  const output = [
+    "$ bun scripts/test/run-quiet.mjs scripts",
+    "(fail) architecture configuration contracts > adapter rules [5023.27ms]",
+    "test:scripts: 309 passed, 1 failed, 0 skipped",
+    "Full log: /repo/.cache/quiet-tests/scripts.log",
+    "verify: FAIL (test:scripts)",
+  ].join("\n");
+
+  it("keeps only the lines matching the pattern", () => {
+    const pattern = /^(verify: FAIL|[\w:-]+: \d+ passed, [1-9]\d* failed|Full log:)/u;
+    assert.deepEqual(failureSummary(output, pattern), [
+      "test:scripts: 309 passed, 1 failed, 0 skipped",
+      "Full log: /repo/.cache/quiet-tests/scripts.log",
+      "verify: FAIL (test:scripts)",
+    ]);
+  });
+
+  it("keeps the last 20 non-empty lines without a pattern", () => {
+    const long = Array.from({ length: 30 }, (_, index) => `line ${index}`).join("\n");
+    const summary = failureSummary(`${long}\n\n`);
+    assert.equal(summary.length, 20);
+    assert.equal(summary.at(-1), "line 29");
+  });
+});

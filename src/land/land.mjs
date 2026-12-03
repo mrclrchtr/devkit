@@ -1,0 +1,234 @@
+/**
+ * Land the current worktree branch on `main`: rebase onto local `main`, run the
+ * given check on the rebased commits, then fast-forward `main` in the worktree
+ * that has it checked out. Every step must pass, so `main` only receives
+ * checked commits.
+ *
+ * Before the rebase it lists the commits to land, stops on `--expect <n>`
+ * mismatches, and runs the repository's own `commit-msg` hook on every message
+ * (commits made with `--no-verify` skipped it). A failed rebase (a conflict or
+ * a failed `--each` command) is aborted, so the branch is left as it was. After
+ * the rebase it refuses a branch that reverts recent commits on `main` unless
+ * `--allow-undo` is given.
+ *
+ * The check runs as a shell command when it is a single argument
+ * (`-- "a && b"`), as with `--each`; several arguments run as one program with
+ * its arguments, without a shell. A failed check's error repeats the end of
+ * its output, or with `--failure-pattern <regex>` only the matching lines.
+ */
+import { spawn } from "node:child_process";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { parseArgs } from "node:util";
+import { git, runGit, worktreeOf } from "../git.mjs";
+import { undoneBaseCommits } from "./revert-guard.mjs";
+
+const MAIN = "main";
+
+export const USAGE =
+  'Usage: devkit land [--expect <n>] [--each "<command>"] [--allow-undo] [--failure-pattern <regex>] -- <check command...>';
+
+function parse(argv) {
+  const separator = argv.indexOf("--");
+  const check = separator === -1 ? [] : argv.slice(separator + 1);
+  if (check.length === 0) throw new Error(USAGE);
+  let values;
+  try {
+    ({ values } = parseArgs({
+      args: argv.slice(0, separator),
+      options: {
+        expect: { type: "string" },
+        each: { type: "string" },
+        "allow-undo": { type: "boolean", default: false },
+        "failure-pattern": { type: "string" },
+      },
+      strict: true,
+      allowPositionals: false,
+    }));
+  } catch (error) {
+    throw new Error(`${error.message}\n${USAGE}`);
+  }
+  if (values.expect !== undefined && !/^[1-9]\d*$/.test(values.expect)) {
+    throw new Error(`--expect needs a positive number.\n${USAGE}`);
+  }
+  if (values.each !== undefined && !values.each.trim()) {
+    throw new Error(`--each needs a command.\n${USAGE}`);
+  }
+  let failurePattern;
+  if (values["failure-pattern"] !== undefined) {
+    try {
+      failurePattern = new RegExp(values["failure-pattern"], "u");
+    } catch (error) {
+      throw new Error(`--failure-pattern is not a valid regular expression: ${error.message}`);
+    }
+  }
+  return {
+    check,
+    expect: values.expect === undefined ? undefined : Number(values.expect),
+    each: values.each,
+    allowUndo: values["allow-undo"],
+    failurePattern,
+  };
+}
+
+const plural = (count, word) => `${count} ${word}${count === 1 ? "" : "s"}`;
+const indent = (text) => text.replace(/^/gm, "  ");
+const tail = (text, lines) => text.trim().split("\n").slice(-lines).join("\n");
+
+function assertClean(when) {
+  if (git(["status", "--porcelain"])) {
+    throw new Error(
+      `The worktree has uncommitted or untracked files ${when}; commit or remove them first (see git status). ${MAIN} unchanged.`,
+    );
+  }
+}
+
+/** Commits whose message the repository's `commit-msg` hook rejects. */
+function rejectedMessages(range) {
+  const shas = git(["rev-list", "--reverse", range]).split("\n").filter(Boolean);
+  const directory = mkdtempSync(join(tmpdir(), "devkit-land-"));
+  try {
+    return shas.flatMap((sha) => {
+      const file = join(directory, sha);
+      writeFileSync(file, git(["log", "-1", "--format=%B", sha]));
+      const result = runGit(["hook", "run", "--ignore-missing", "commit-msg", "--", file]);
+      if (result.status === 0) return [];
+      const subject = git(["log", "-1", "--format=%h %s", sha]);
+      return [`${subject}\n${indent(tail(`${result.stdout}\n${result.stderr}`, 15))}`];
+    });
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+}
+
+/** Whether a rebase is stopped in this worktree. */
+function rebaseInProgress() {
+  return ["rebase-merge", "rebase-apply"].some((name) =>
+    existsSync(git(["rev-parse", "--path-format=absolute", "--git-path", name])),
+  );
+}
+
+/** Rebase onto `main`; on failure abort the rebase and throw what stopped it. */
+function rebase(each) {
+  const args = ["rebase", MAIN, ...(each ? ["--exec", each] : [])];
+  const result = runGit(args);
+  if (result.status === 0) return;
+  const output = `${result.stdout}\n${result.stderr}`;
+  if (!rebaseInProgress()) throw new Error(`git ${args.join(" ")} failed:\n${output.trim()}`);
+  const conflicts = git(["diff", "--name-only", "--diff-filter=U"]);
+  const stoppedAt = git(["log", "-1", "--format=%h %s"]);
+  git(["rebase", "--abort"]);
+  const cause = conflicts
+    ? `conflicts in:\n${indent(conflicts)}\nRebase onto ${MAIN} by hand, resolve them, and run land again.`
+    : `\`${each}\` failed after ${stoppedAt}:\n${tail(output, 40)}`;
+  throw new Error(`Rebase onto ${MAIN} aborted; ${MAIN} and this branch unchanged. Cause: ${cause}`);
+}
+
+/**
+ * The lines of a failed check's output to repeat in the error, because they
+ * scrolled past: the lines matching `pattern`, or the last lines without one.
+ */
+export function failureSummary(output, pattern) {
+  const lines = output.split("\n").map((line) => line.trimEnd());
+  if (!pattern) return tail(lines.join("\n"), 20).split("\n").filter(Boolean);
+  return lines.map((line) => line.trim()).filter((line) => pattern.test(line));
+}
+
+// Streams the check's output and keeps its end, so the error can repeat what
+// failed. The pipes hide the terminal from the check, so a terminal run keeps
+// its colors through FORCE_COLOR.
+async function runCheck(check, failurePattern) {
+  const options = {
+    stdio: ["inherit", "pipe", "pipe"],
+    env: process.stdout.isTTY ? { ...process.env, FORCE_COLOR: "1" } : process.env,
+  };
+  const child =
+    check.length === 1
+      ? spawn(check[0], { ...options, shell: true })
+      : spawn(check[0], check.slice(1), options);
+  child.stdout.setEncoding("utf8");
+  child.stderr.setEncoding("utf8");
+  let output = "";
+  const tee = (target) => (chunk) => {
+    target.write(chunk);
+    output = (output + chunk).slice(-20_000);
+  };
+  child.stdout.on("data", tee(process.stdout));
+  child.stderr.on("data", tee(process.stderr));
+  const { status, signal, error } = await new Promise((resolve) => {
+    child.on("error", (error) => resolve({ error }));
+    child.on("close", (status, signal) => resolve({ status, signal }));
+  });
+  if (error) {
+    throw new Error(`Check could not start: ${error.message}; ${MAIN} unchanged.`);
+  }
+  if (status !== 0) {
+    const summary = failureSummary(output.replace(/\x1b\[[0-9;]*m/g, ""), failurePattern);
+    throw new Error(
+      [`Check failed (exit ${status ?? signal}); ${MAIN} unchanged.`, ...summary].join("\n  "),
+    );
+  }
+}
+
+export async function land(argv, log = console.log) {
+  const { check, expect, each, allowUndo, failurePattern } = parse(argv);
+  const branch = git(["branch", "--show-current"]);
+  if (!branch || branch === MAIN) {
+    throw new Error(`Run land on a worktree branch other than ${MAIN}, not ${branch || "a detached HEAD"}.`);
+  }
+  const target = worktreeOf(MAIN);
+  if (!target) throw new Error(`No worktree has ${MAIN} checked out.`);
+  assertClean("before landing");
+
+  const commits = git(["log", "--oneline", "--reverse", `${MAIN}..HEAD`]);
+  const count = commits ? commits.split("\n").length : 0;
+  if (count === 0) throw new Error(`${branch} has no commits ahead of ${MAIN}.`);
+  log(`→ land ${plural(count, "commit")}:\n${indent(commits)}`);
+  if (expect !== undefined && count !== expect) {
+    throw new Error(`Expected ${plural(expect, "commit")}, found ${count}; ${MAIN} unchanged.`);
+  }
+
+  const rejected = rejectedMessages(`${MAIN}..HEAD`);
+  if (rejected.length > 0) {
+    throw new Error(
+      `The commit-msg hook rejects these messages; reword them (git rebase -i ${MAIN}) and run land again. ${MAIN} unchanged.\n${rejected.join("\n")}`,
+    );
+  }
+
+  const incoming = git(["rev-list", "--count", `HEAD..${MAIN}`]);
+  log(
+    `→ rebase ${branch} onto ${MAIN} (${plural(Number(incoming), "new commit")} on ${MAIN})${each ? `, running \`${each}\` after each commit` : ""}`,
+  );
+  rebase(each);
+
+  if (!allowUndo) {
+    const undone = undoneBaseCommits(MAIN);
+    if (undone.length > 0) {
+      throw new Error(
+        [
+          `The branch reverts most of these commits on ${MAIN}; ${MAIN} unchanged:`,
+          ...undone.map((entry) => `  ${entry.slice(0, 9)}${entry.slice(40)}`),
+          `A squash or reset onto a ${MAIN} that moved carries their reverse. Rebuild the branch on git merge-base HEAD ${MAIN} and land again; if the revert is intended, add --allow-undo.`,
+        ].join("\n"),
+      );
+    }
+  }
+
+  const checked = git(["rev-parse", "HEAD"]);
+  log(`→ check: ${check.join(" ")}`);
+  await runCheck(check, failurePattern);
+  if (git(["rev-parse", "HEAD"]) !== checked) {
+    throw new Error(`HEAD moved during the check; ${MAIN} unchanged. Run land again.`);
+  }
+  assertClean("after the check");
+
+  log(`→ fast-forward ${MAIN} in ${target}`);
+  const merge = runGit(["-C", target, "merge", "--ff-only", checked]);
+  if (merge.status !== 0) {
+    throw new Error(
+      `${MAIN} did not fast-forward: it moved again or its checkout blocks the merge. Run land again.\n${tail(`${merge.stdout}\n${merge.stderr}`, 20)}`,
+    );
+  }
+  log(`✓ ${MAIN} is at ${git(["rev-parse", "--short", MAIN])}`);
+}
