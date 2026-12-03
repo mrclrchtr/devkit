@@ -196,6 +196,27 @@ devkit github run failures [<run-id>] [--attempt <n>]
   transient GitHub errors, where `gh run view --log-failed` often aborts on
   large logs. It needs an authenticated `gh`.
 
+## Renovate preset
+
+`default.json` is the Renovate standard of our repositories:
+
+```json
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": ["github>mrclrchtr/devkit"]
+}
+```
+
+It sets the base presets, the time zone, labels, the commit body of grouped
+updates, a seven-day minimum release age (not for `@mrclrchtr/devkit` and
+security updates), one group for routine non-major updates, and groups that
+keep GitHub Actions, hk with its `hk.pkl` imports, Biome, and Terraform
+together. A rule for a tool the repository does not use matches nothing.
+
+Renovate reads the preset from devkit's `main` branch, so a change reaches
+every repository without a release. The repository's own `packageRules` come
+after the preset's and override them.
+
 ## Development
 
 ```sh
