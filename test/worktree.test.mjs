@@ -2,7 +2,9 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import {
   existsSync,
+  mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   realpathSync,
   rmSync,
@@ -63,6 +65,28 @@ function fixture() {
 }
 
 describe("devkit worktree", () => {
+  it("names the cause when it runs outside a Git repository", () => {
+    const { root, main, git } = fixture();
+    const outside = join(root, "outside");
+    mkdirSync(outside);
+    const worktreesBefore = git(main, "worktree", "list");
+
+    // The ceiling keeps git from finding a repository above the temporary directory.
+    const result = spawnSync(process.execPath, [bin, "worktree", "remove", "1"], {
+      cwd: outside,
+      env: { ...process.env, GIT_CEILING_DIRECTORIES: root, LC_ALL: "C" },
+      encoding: "utf8",
+    });
+
+    assert.equal(result.status, 1);
+    assert.equal(
+      result.stderr,
+      `✗ Run devkit inside a Git repository; ${outside} is not in one.\n`,
+    );
+    assert.deepEqual(readdirSync(outside), []);
+    assert.equal(git(main, "worktree", "list"), worktreesBefore);
+  });
+
   it("adds numbered worktrees with the next free number and runs setup in them", () => {
     const { root, main, git, devkit } = fixture();
     git(main, "branch", "repo-wt2");
