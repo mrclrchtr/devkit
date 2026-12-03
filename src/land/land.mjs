@@ -254,7 +254,7 @@ export async function land(argv, log = console.log) {
         [
           `The branch reverts most of these commits on ${MAIN}; ${MAIN} unchanged:`,
           ...undone.map((entry) => `  ${entry.slice(0, 9)}${entry.slice(40)}`),
-          `A squash or reset onto a ${MAIN} that moved carries their reverse. Rebuild the branch on git merge-base HEAD ${MAIN} and land again; if the revert is intended, add --allow-undo.`,
+          `A squash or amend onto a ${MAIN} that moved carries their reverse. Rebuild the branch on git merge-base HEAD ${MAIN} and land again; if the revert is intended, add --allow-undo.`,
         ].join("\n"),
       );
     }

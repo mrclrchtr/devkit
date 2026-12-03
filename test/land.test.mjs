@@ -10,6 +10,8 @@ import { failureSummary } from "../src/land/land.mjs";
 
 const bin = fileURLToPath(new URL("../bin/devkit.mjs", import.meta.url));
 const directories = [];
+// Enough distinct lines for the revert guard to judge a commit.
+const lines = Array.from({ length: 12 }, (_, index) => `line ${index}`).join("\n");
 
 afterEach(() => {
   for (const directory of directories.splice(0)) {
@@ -250,7 +252,6 @@ describe("devkit land", () => {
 
   it("refuses a branch that reverts a commit on main unless --allow-undo is given", () => {
     const { main, feature, git, commit, land, head } = fixture();
-    const lines = Array.from({ length: 12 }, (_, index) => `line ${index}`).join("\n");
     commit(main, "big.txt", `${lines}\n`);
     // A squash onto the old base: the branch tree lacks big.txt, so after the
     // rebase it deletes what main added.
@@ -268,6 +269,59 @@ describe("devkit land", () => {
 
     const allowed = land("--allow-undo", "--", "true");
     assert.equal(allowed.status, 0, allowed.stderr);
+    assert.equal(head(main), head(feature));
+  });
+
+  it("refuses a branch amended onto a moved main that brings back a file main deleted", () => {
+    const { main, feature, git, commit, land, head } = fixture();
+    commit(main, "old.txt", `${lines}\n`);
+    git(feature, "rebase", "-q", "main");
+    git(main, "rm", "-q", "old.txt");
+    git(main, "commit", "-q", "--no-verify", "-m", "refactor: remove old.txt");
+    commit(main, "tip.txt", "tip\n");
+    // The stale tree still has old.txt; the amend replaces main's tip commit.
+    git(feature, "reset", "-q", "--soft", "main");
+    git(feature, "commit", "-q", "--no-verify", "--amend", "-m", "feat: change a.txt");
+    const mainBefore = head(main);
+
+    const refused = land("--", "true");
+
+    assert.equal(refused.status, 1);
+    assert.match(refused.stderr, /reverts most of these commits on main/);
+    assert.match(refused.stderr, /refactor: remove old\.txt/);
+    assert.equal(head(main), mainBefore);
+  });
+
+  it("refuses a branch that moves back a file main renamed", () => {
+    const { main, feature, git, commit, land, head } = fixture();
+    commit(main, "x.txt", `${lines}\n`);
+    git(feature, "rebase", "-q", "main");
+    git(main, "mv", "x.txt", "y.txt");
+    git(main, "commit", "-q", "--no-verify", "-m", "refactor: rename x.txt to y.txt");
+    // A squash onto the moved main: Git's rename detection shows y.txt => x.txt
+    // without changed lines, so the guard must compare without it.
+    git(feature, "reset", "-q", "--soft", "main");
+    git(feature, "commit", "-q", "--no-verify", "-m", "feat: change a.txt");
+    const mainBefore = head(main);
+
+    const refused = land("--", "true");
+
+    assert.equal(refused.status, 1);
+    assert.match(refused.stderr, /refactor: rename x\.txt to y\.txt/);
+    assert.equal(head(main), mainBefore);
+  });
+
+  it("lands a branch that moves content main added recently", () => {
+    const { main, feature, git, commit, land, head } = fixture();
+    commit(main, "rules.txt", `${lines}\n`);
+    git(feature, "rebase", "-q", "main");
+    // As in issue #5: the rules move into a shared file, the old file stays.
+    commit(feature, "rules.txt", "extends shared.txt\n");
+    commit(feature, "shared.txt", `${lines}\n`, "refactor: move the rules to shared.txt");
+
+    const result = land("--", "true");
+
+    assert.equal(result.status, 0, result.stderr);
     assert.equal(head(main), head(feature));
   });
 

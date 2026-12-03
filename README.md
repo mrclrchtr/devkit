@@ -105,10 +105,16 @@ Every step must pass; any failure leaves `main` unchanged.
   exports in a linked worktree, so a test that runs `git` in a fixture
   repository does not reach this one.
 - **Revert guard.** A branch built on a `main` that moved (for example squashed
-  with `git reset --soft main`) carries the reverse of `main`'s new commits. If
-  the branch deletes at least 80 % of the lines (at least 10) that one of the
-  last 30 `main` commits added, land stops. `--allow-undo` permits an intended
-  revert.
+  with `git reset --soft main` or amended onto it) carries the reverse of
+  `main`'s new commits. If the branch reverses at least 80 % of the lines (at
+  least 10) that one of the last 30 `main` commits added, deleted, or changed
+  in total, land stops: it deletes the lines the commit added or adds back the
+  lines it deleted, in the same file. A reversed line does not count when the branch adds (or deletes)
+  the same text at another place that reverses no recent commit, so moving
+  recent code passes and moving it back does not. Lines with fewer than three
+  letters or digits, such as `}`, do not count, and neither does a line deleted
+  and added in the same file. The comparison ignores rename detection and the
+  user's diff settings. `--allow-undo` permits an intended revert.
 - **Pre-commit steps.** In a repository with `hk.pkl`, land runs
   `hk run pre-commit --check --from-ref main --to-ref HEAD` through mise: the
   read-only steps of the pre-commit hook on every file the branch changes, so

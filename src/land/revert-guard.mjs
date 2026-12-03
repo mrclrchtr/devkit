@@ -1,66 +1,182 @@
 // A branch built on a main that moved, for example squashed with
-// `git reset --soft main`, carries the reverse of main's new commits; it
-// rebases cleanly and would revert them on main. The share of a commit's
-// added lines that the branch deletes from the same files finds it.
+// `git reset --soft main` or amended onto it, carries the reverse of main's new
+// commits; it rebases cleanly and would revert them on main. The guard counts,
+// per file, the lines a commit added that the branch deletes and the lines it
+// deleted that the branch adds back.
+//
+// Moved content is no revert: a reversed line does not count when the branch
+// adds (or deletes) the same text at another place that reverses no recent
+// commit. That place must reverse none of the recent commits, so a move main
+// spread over two commits still counts when the branch moves it back. Lines
+// with fewer than three letters or digits, such as `}` or `],`, prove neither
+// a revert nor a move and do not count, as blank lines do not; otherwise the
+// braces of a branch's own new code would excuse a stale squash.
 import { git } from "../git.mjs";
 
 const UNDO_MIN_LINES = 10;
 const UNDO_SHARE = 0.8;
 const RECENT_COMMITS = 30;
+const MIN_ALPHANUMERIC = 3;
+// The same output whatever diff settings, external diff tools, or textconv
+// drivers the user configures; without rename detection a move shows as
+// deleted and added lines.
+const DIFF_OPTIONS = [
+  "--no-renames",
+  "--no-color",
+  "--no-ext-diff",
+  "--no-textconv",
+  "--no-relative",
+  "--src-prefix=a/",
+  "--dst-prefix=b/",
+];
 
-function changedLines(patch, sign) {
-  const byFile = new Map();
-  let file = null;
-  for (const line of patch.split("\n")) {
-    if (line.startsWith("diff --git ")) file = null;
-    else if (line.startsWith("--- ")) {
-      if (sign === "-") file = line.slice(4).replace(/^a\//, "");
-    } else if (line.startsWith("+++ ")) {
-      if (sign === "+") file = line.slice(4).replace(/^b\//, "");
-    } else if (file && file !== "/dev/null" && line.startsWith(sign)) {
-      const text = line.slice(1).trim();
-      if (text === "") continue;
-      if (!byFile.has(file)) byFile.set(file, new Map());
-      const counts = byFile.get(file);
-      counts.set(text, (counts.get(text) ?? 0) + 1);
-    }
-  }
-  return byFile;
+function bump(byFile, file, text, by) {
+  if (!byFile.has(file)) byFile.set(file, new Map());
+  const counts = byFile.get(file);
+  counts.set(text, (counts.get(text) ?? 0) + by);
+}
+
+function countOf(byFile, file, text) {
+  return byFile.get(file)?.get(text) ?? 0;
+}
+
+/** Calls `visit(file, text, count)` for every entry of a file → text → count map. */
+function eachLine(byFile, visit) {
+  for (const [file, lines] of byFile) for (const [text, count] of lines) visit(file, text, count);
+}
+
+/** The counts of a file → text → count map summed per text over all files. */
+function perText(byFile) {
+  const totals = new Map();
+  eachLine(byFile, (_, text, count) => totals.set(text, (totals.get(text) ?? 0) + count));
+  return totals;
 }
 
 /**
- * How many of the lines a commit added the branch deletes again, per file.
- * Both arguments are unified diffs; blank lines do not count.
+ * The lines a unified diff adds and deletes, as file → text → count. Lines are
+ * trimmed and a line deleted and added in the same file cancels out, so
+ * re-indenting or reordering is no change.
  */
-export function undoneLines(commitPatch, branchPatch) {
-  const deleted = changedLines(branchPatch, "-");
-  let added = 0;
-  let undone = 0;
-  for (const [file, lines] of changedLines(commitPatch, "+")) {
-    const removed = deleted.get(file) ?? new Map();
-    for (const [text, count] of lines) {
-      added += count;
-      undone += Math.min(count, removed.get(text) ?? 0);
+function changedLines(patch) {
+  const added = new Map();
+  const deleted = new Map();
+  let from = null;
+  let to = null;
+  let inHunk = false;
+  for (const line of patch.split("\n")) {
+    if (line.startsWith("diff --git ")) {
+      from = to = null;
+      inHunk = false;
+    } else if (!inHunk) {
+      // Header lines; a content line such as "--- x" only occurs in a hunk.
+      if (line.startsWith("--- ")) from = line.slice(4).replace(/^a\//, "");
+      else if (line.startsWith("+++ ")) to = line.slice(4).replace(/^b\//, "");
+      else if (line.startsWith("@@")) inHunk = true;
+    } else if (line.startsWith("+") || line.startsWith("-")) {
+      const text = line.slice(1).trim();
+      if (text.replace(/[^\p{L}\p{N}]/gu, "").length < MIN_ALPHANUMERIC) continue;
+      if (line[0] === "+" && to !== "/dev/null") bump(added, to, text, 1);
+      if (line[0] === "-" && from !== "/dev/null") bump(deleted, from, text, 1);
     }
   }
-  return { added, undone };
+  eachLine(deleted, (file, text, count) => {
+    const same = Math.min(count, countOf(added, file, text));
+    if (same === 0) return;
+    bump(deleted, file, text, -same);
+    bump(added, file, text, -same);
+  });
+  return { added, deleted };
 }
 
-/** Whether the branch reverts most of a commit's added lines. */
-export function undoesCommit({ added, undone }) {
-  return added >= UNDO_MIN_LINES && undone / added >= UNDO_SHARE;
+/**
+ * For each commit and each side, the lines it added and the lines it deleted,
+ * how many there are and how many of them the branch reverses. All arguments are unified diffs; the commits are main's, the branch
+ * diff runs from main to HEAD.
+ */
+export function undoneLines(commitPatches, branchPatch) {
+  const branch = changedLines(branchPatch);
+  const commits = commitPatches.map(changedLines);
+
+  // The branch deletes what a commit added, or adds back what it deleted.
+  const directions = [
+    { commitSide: "added", branchSide: "deleted" },
+    { commitSide: "deleted", branchSide: "added" },
+  ].map(({ commitSide, branchSide }) => {
+    const hits = commits.map((commit) => {
+      const reversed = new Map();
+      eachLine(commit[commitSide], (file, text, count) => {
+        const hit = Math.min(count, countOf(branch[branchSide], file, text));
+        if (hit > 0) bump(reversed, file, text, hit);
+      });
+      return reversed;
+    });
+    // Branch lines that reverse any recent commit; one line can reverse several.
+    const sum = new Map();
+    for (const reversed of hits)
+      eachLine(reversed, (file, text, hit) => bump(sum, file, text, hit));
+    const bound = new Map();
+    eachLine(sum, (file, text, total) =>
+      bump(bound, file, text, Math.min(total, countOf(branch[branchSide], file, text))),
+    );
+    return { commitSide, branchSide, hits, bound };
+  });
+
+  // Each free line of the opposite side excuses one bound line of the same
+  // text. The excuse is spread evenly over the bound lines of that text, so
+  // the result does not depend on the order of files or commits.
+  for (const [index, direction] of directions.entries()) {
+    const opposite = directions[1 - index];
+    const all = perText(branch[opposite.branchSide]);
+    const taken = perText(opposite.bound);
+    const bound = perText(direction.bound);
+    direction.kept = (text) => {
+      const free = (all.get(text) ?? 0) - (taken.get(text) ?? 0);
+      return 1 - Math.min(1, free / bound.get(text));
+    };
+  }
+
+  const total = (byFile) => [...perText(byFile).values()].reduce((sum, count) => sum + count, 0);
+  return commits.map((commit, index) => {
+    const [added, deleted] = directions.map(({ commitSide, hits, kept }) => {
+      let undone = 0;
+      eachLine(hits[index], (_, text, hit) => {
+        undone += hit * kept(text);
+      });
+      return { lines: total(commit[commitSide]), undone };
+    });
+    return { added, deleted };
+  });
+}
+
+function undoes({ lines, undone }) {
+  // The tolerance absorbs the rounding of the evenly spread excuses.
+  return lines >= UNDO_MIN_LINES && undone >= UNDO_SHARE * lines - 1e-9;
+}
+
+/**
+ * Whether the branch reverses most of a commit's changed lines. Each side is
+ * also judged alone: a stale branch cannot add back lines that an earlier
+ * recent commit introduced, and their deletion would otherwise hide the revert
+ * of the lines the commit added.
+ */
+export function undoesCommit({ added, deleted }) {
+  return (
+    undoes(added) ||
+    undoes(deleted) ||
+    undoes({ lines: added.lines + deleted.lines, undone: added.undone + deleted.undone })
+  );
 }
 
 /** Recent commits on `base` that HEAD would revert, as "<sha> <subject>" lines. */
 export function undoneBaseCommits(base) {
-  const branchPatch = git(["diff", base, "HEAD"]);
+  const branchPatch = git(["diff", ...DIFF_OPTIONS, base, "HEAD"]);
   if (branchPatch === "") return [];
-  return git(["log", base, "-n", String(RECENT_COMMITS), "--no-merges", "--format=%H %s"])
+  const entries = git(["log", base, "-n", String(RECENT_COMMITS), "--no-merges", "--format=%H %s"])
     .split("\n")
-    .filter(Boolean)
-    .filter((entry) => {
-      const sha = entry.slice(0, entry.indexOf(" "));
-      const patch = git(["show", "--format=", sha]);
-      return undoesCommit(undoneLines(patch, branchPatch));
-    });
+    .filter(Boolean);
+  const patches = entries.map((entry) =>
+    git(["show", "--format=", ...DIFF_OPTIONS, entry.slice(0, entry.indexOf(" "))]),
+  );
+  const results = undoneLines(patches, branchPatch);
+  return entries.filter((_, index) => undoesCommit(results[index]));
 }
