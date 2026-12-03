@@ -122,7 +122,9 @@ function rebase(each) {
   const cause = conflicts
     ? `conflicts in:\n${indent(conflicts)}\nRebase onto ${MAIN} by hand, resolve them, and run land again.`
     : `\`${each}\` failed after ${stoppedAt}:\n${tail(output, 40)}`;
-  throw new Error(`Rebase onto ${MAIN} aborted; ${MAIN} and this branch unchanged. Cause: ${cause}`);
+  throw new Error(
+    `Rebase onto ${MAIN} aborted; ${MAIN} and this branch unchanged. Cause: ${cause}`,
+  );
 }
 
 /**
@@ -164,6 +166,7 @@ async function runCheck(check, failurePattern) {
     throw new Error(`Check could not start: ${error.message}; ${MAIN} unchanged.`);
   }
   if (status !== 0) {
+    // biome-ignore lint/suspicious/noControlCharactersInRegex: strips ANSI color codes.
     const summary = failureSummary(output.replace(/\x1b\[[0-9;]*m/g, ""), failurePattern);
     throw new Error(
       [`Check failed (exit ${status ?? signal}); ${MAIN} unchanged.`, ...summary].join("\n  "),
@@ -175,7 +178,9 @@ export async function land(argv, log = console.log) {
   const { check, expect, each, allowUndo, failurePattern } = parse(argv);
   const branch = git(["branch", "--show-current"]);
   if (!branch || branch === MAIN) {
-    throw new Error(`Run land on a worktree branch other than ${MAIN}, not ${branch || "a detached HEAD"}.`);
+    throw new Error(
+      `Run land on a worktree branch other than ${MAIN}, not ${branch || "a detached HEAD"}.`,
+    );
   }
   const target = worktreeOf(MAIN);
   if (!target) throw new Error(`No worktree has ${MAIN} checked out.`);

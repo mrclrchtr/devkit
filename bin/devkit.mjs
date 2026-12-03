@@ -1,8 +1,13 @@
 #!/usr/bin/env node
-import { land, USAGE as LAND_USAGE } from "../src/land/land.mjs";
+import { USAGE as LAND_USAGE, land } from "../src/land/land.mjs";
 
 const COMMANDS = { land };
-const USAGE = ["Usage: devkit <command> [options]", "", "Commands:", `  ${LAND_USAGE.replace("Usage: ", "")}`].join("\n");
+const USAGE = [
+  "Usage: devkit <command> [options]",
+  "",
+  "Commands:",
+  `  ${LAND_USAGE.replace("Usage: ", "")}`,
+].join("\n");
 
 const [command, ...args] = process.argv.slice(2);
 try {

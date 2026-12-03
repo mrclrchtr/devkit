@@ -170,7 +170,10 @@ describe("devkit land", () => {
     const failed = land("--", "echo first; echo 'verify: FAIL (lint)'; false");
     assert.equal(failed.status, 1);
     assert.match(failed.stdout, /verify: FAIL \(lint\)/);
-    assert.match(failed.stderr, /Check failed \(exit 1\); main unchanged\.\n {2}first\n {2}verify: FAIL \(lint\)/);
+    assert.match(
+      failed.stderr,
+      /Check failed \(exit 1\); main unchanged\.\n {2}first\n {2}verify: FAIL \(lint\)/,
+    );
     assert.equal(head(main), mainBefore);
 
     const landed = land("--", "test -f a.txt && true");
