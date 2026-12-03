@@ -9,7 +9,9 @@
  * (commits made with `--no-verify` skipped it). A failed rebase (a conflict or
  * a failed `--each` command) is aborted, so the branch is left as it was. After
  * the rebase it refuses a branch that reverts recent commits on `main` unless
- * `--allow-undo` is given.
+ * `--allow-undo` is given, and runs the read-only steps of the repository's hk
+ * `pre-commit` hook on the files the branch changes (commits made with
+ * `--no-verify` skipped them too).
  *
  * The check runs as a shell command when it is a single argument
  * (`-- "a && b"`), as with `--each`; several arguments run as one program with
@@ -19,7 +21,7 @@
  * `--each` and `--failure-pattern` default to `each` and `failure-pattern` in
  * the `[land]` table of the repository's `devkit.toml`.
  */
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -104,6 +106,26 @@ function rejectedMessages(range) {
     });
   } finally {
     rmSync(directory, { recursive: true, force: true });
+  }
+}
+
+/**
+ * Run the check commands of the hk `pre-commit` hook on the files that differ
+ * from `main`. A repository without `hk.pkl` has no such steps.
+ */
+function runPreCommit(log) {
+  if (!existsSync(join(git(["rev-parse", "--show-toplevel"]), "hk.pkl"))) return;
+  const args = ["exec", "--", "hk", "run", "pre-commit", "--check"];
+  args.push("--from-ref", MAIN, "--to-ref", "HEAD");
+  log(`→ pre-commit steps: mise ${args.join(" ")}`);
+  const result = spawnSync("mise", args, { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+  if (result.error) {
+    throw new Error(`mise could not start: ${result.error.message}; ${MAIN} unchanged.`);
+  }
+  if (result.status !== 0) {
+    throw new Error(
+      `The pre-commit steps fail on the changed files; fix them, commit, and run land again. ${MAIN} unchanged.\n${tail(`${result.stdout}\n${result.stderr}`, 40)}`,
+    );
   }
 }
 
@@ -230,6 +252,9 @@ export async function land(argv, log = console.log) {
       );
     }
   }
+
+  runPreCommit(log);
+  assertClean("after the pre-commit steps");
 
   const checked = git(["rev-parse", "HEAD"]);
   log(`→ check: ${check.join(" ")}`);

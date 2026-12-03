@@ -70,7 +70,8 @@ flowchart TD
   B --> C["Run the repository's commit-msg hook on every message"]
   C --> D["Rebase onto main (--each runs after every commit)"]
   D --> E["Refuse reverts of recent main commits (unless --allow-undo)"]
-  E --> F["Run the check on the rebased tip"]
+  E --> P["Run the hk pre-commit steps on the changed files"]
+  P --> F["Run the check on the rebased tip"]
   F --> G["HEAD and worktree unchanged?"]
   G --> H["Fast-forward main to the checked commit in its worktree"]
 ```
@@ -94,6 +95,11 @@ Every step must pass; any failure leaves `main` unchanged.
   the branch deletes at least 80 % of the lines (at least 10) that one of the
   last 30 `main` commits added, land stops. `--allow-undo` permits an intended
   revert.
+- **Pre-commit steps.** In a repository with `hk.pkl`, land runs
+  `hk run pre-commit --check --from-ref main --to-ref HEAD` through mise: the
+  read-only steps of the pre-commit hook on every file the branch changes, so
+  commits made with `--no-verify` meet them too. The check command need not
+  repeat these steps.
 - **Check.** A single argument runs through the shell (`-- "a && b"`); several
   arguments run as one program without a shell. Its output streams; on failure
   the error repeats the last 20 lines, or only the lines matching

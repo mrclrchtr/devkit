@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, it } from "node:test";
@@ -44,8 +44,15 @@ function fixture() {
   commit(main, "a.txt", "base\n");
   git(main, "worktree", "add", "-q", "-b", "feature", feature);
   commit(feature, "a.txt", "feature\n");
-  const land = (...args) =>
-    spawnSync(process.execPath, [bin, "land", ...args], { cwd: feature, env, encoding: "utf8" });
+  // A leading object adds environment variables for this call.
+  const land = (...args) => {
+    const extra = typeof args[0] === "object" ? args.shift().env : {};
+    return spawnSync(process.execPath, [bin, "land", ...args], {
+      cwd: feature,
+      env: { ...env, ...extra },
+      encoding: "utf8",
+    });
+  };
   const head = (cwd) => git(cwd, "rev-parse", "HEAD");
   return { main, feature, git, commit, land, head };
 }
@@ -130,6 +137,36 @@ describe("devkit land", () => {
     assert.equal(git(feature, "status", "--porcelain"), "");
 
     const landed = land("--expect", "3", "--each", "test -f a.txt", "--", "true");
+
+    assert.equal(landed.status, 0, landed.stderr);
+    assert.equal(head(main), head(feature));
+  });
+
+  it("runs the hk pre-commit steps on the changed files and refuses when they fail", () => {
+    const { main, feature, git, commit, land, head } = fixture();
+    // A stand-in for mise that prints its arguments and fails while bad.txt exists.
+    const bin = join(main, "..", "bin");
+    mkdirSync(bin);
+    writeFileSync(join(bin, "mise"), '#!/bin/sh\necho "mise $*"\ntest ! -f bad.txt\n');
+    chmodSync(join(bin, "mise"), 0o755);
+    const env = { PATH: `${bin}:${process.env.PATH}` };
+    commit(feature, "hk.pkl", "// hk configuration\n");
+    commit(feature, "bad.txt", "bad\n");
+    const mainBefore = head(main);
+
+    const failed = land({ env }, "--", "true");
+
+    assert.equal(failed.status, 1);
+    assert.match(failed.stderr, /The pre-commit steps fail on the changed files/);
+    assert.match(
+      failed.stderr,
+      /mise exec -- hk run pre-commit --check --from-ref main --to-ref HEAD/,
+    );
+    assert.equal(head(main), mainBefore);
+
+    git(feature, "rm", "-q", "bad.txt");
+    git(feature, "commit", "-q", "--no-verify", "-m", "fix: drop bad.txt");
+    const landed = land({ env }, "--", "true");
 
     assert.equal(landed.status, 0, landed.stderr);
     assert.equal(head(main), head(feature));
