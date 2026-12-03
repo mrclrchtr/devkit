@@ -16,7 +16,7 @@ Rules for review that no automated check enforces. Bun's linter and formatter, h
 
 ## Tests
 
-- A test runs the command through `bin/devkit.mjs` against a real Git repository in a temporary directory, with the user's Git configuration disabled.
+- A test of a command runs it through `bin/devkit.mjs` against a real Git repository in a temporary directory, with the user's Git configuration disabled. Logic that needs no repository, such as a parser, a matcher, or a formatter of tool output, is tested directly.
 - Other tools (`mise`, `hk`, `gh`) are stand-in scripts first in `PATH`; a test never needs the network or an installed tool.
 - Every refusal of a command has a test that also asserts what stayed unchanged.
 - Shared fixture code lives in one helper module, not in copies per test file.
