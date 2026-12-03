@@ -1,6 +1,7 @@
 ## Workflow
 
 - Work in a numbered worktree (`node bin/devkit.mjs worktree add`); small changes to documents may be committed on `main` directly.
+- Before changing `src/` or `test/`, read `CODING_STANDARDS.md`; the review checks against it.
 - Before landing a feature, run the [code-review skill](.agents/skills/code-review/SKILL.md) on the branch against `main`; it reads `CODING_STANDARDS.md`.
 - Land finished work yourself: `node bin/devkit.mjs land --expect <n> -- "mise exec -- hk check --all --quiet"`. If it fails, stop and report.
 - Pushing `main` and releasing stay with the maintainer; see "Releasing" in `README.md`.
