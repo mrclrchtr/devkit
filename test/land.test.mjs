@@ -159,6 +159,23 @@ describe("devkit land", () => {
     assert.equal(head(main), head(feature));
   });
 
+  it("runs --each without the repository variables git exports in a linked worktree", () => {
+    const { main, feature, land, head } = fixture();
+    // Config overrides stay, as when git itself runs a command in another repository.
+    const env = {
+      GIT_CONFIG_COUNT: "1",
+      GIT_CONFIG_KEY_0: "devkit.marker",
+      GIT_CONFIG_VALUE_0: "kept",
+    };
+    const each =
+      'test -z "${GIT_DIR+set}${GIT_PREFIX+set}" && test "$(git config devkit.marker)" = kept';
+
+    const result = land({ env }, "--each", each, "--", "true");
+
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(head(main), head(feature));
+  });
+
   it("runs the hk pre-commit steps on the changed files and refuses when they fail", () => {
     const { main, feature, git, commit, land, head } = fixture();
     // A stand-in for mise that prints its arguments; pre-commit fails while bad.txt exists.

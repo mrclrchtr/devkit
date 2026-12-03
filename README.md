@@ -99,6 +99,11 @@ Every step must pass; any failure leaves `main` unchanged.
   failing commit.
 - **`--each "<command>"`** runs a fast check after every rebased commit
   (`git rebase --exec`), so every landed commit passes it, not only the tip.
+  It runs without the repository-local Git variables (`git rev-parse
+  --local-env-vars`, except the config overrides `GIT_CONFIG_PARAMETERS` and
+  `GIT_CONFIG_COUNT`) that `git rebase --exec`
+  exports in a linked worktree, so a test that runs `git` in a fixture
+  repository does not reach this one.
 - **Revert guard.** A branch built on a `main` that moved (for example squashed
   with `git reset --soft main`) carries the reverse of `main`'s new commits. If
   the branch deletes at least 80 % of the lines (at least 10) that one of the

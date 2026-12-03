@@ -7,7 +7,9 @@
  * Before the rebase it lists the commits to land, stops on `--expect <n>`
  * mismatches, and runs the repository's own `commit-msg` hook on every message
  * (commits made with `--no-verify` skipped it). A failed rebase (a conflict or
- * a failed `--each` command) is aborted, so the branch is left as it was. After
+ * a failed `--each` command) is aborted, so the branch is left as it was.
+ * `--each` runs without the repository-local Git variables, such as `GIT_DIR`,
+ * that `git rebase --exec` exports in a linked worktree. After
  * the rebase it refuses a branch that reverts recent commits on `main` unless
  * `--allow-undo` is given, and runs the read-only steps of the repository's hk
  * `pre-commit` hook on the files the branch changes (commits made with
@@ -123,13 +125,31 @@ function rebaseInProgress() {
   );
 }
 
+/**
+ * The repository-local variables to unset before `--each`, as git does before it
+ * runs a command in another repository: config overrides stay.
+ */
+function repositoryVariables() {
+  const kept = new Set(["GIT_CONFIG_PARAMETERS", "GIT_CONFIG_COUNT"]);
+  return git(["rev-parse", "--local-env-vars"])
+    .split("\n")
+    .filter((name) => name && !kept.has(name));
+}
+
 /** Rebase onto `main`; on failure abort the rebase and throw what stopped it. */
 function rebase(each) {
-  const args = ["rebase", MAIN, ...(each ? ["--exec", each] : [])];
-  const result = runGit(args);
+  // In a linked worktree `git rebase --exec` exports GIT_DIR, which sends the git
+  // calls of the command, such as a test's `git init` of a fixture, to this
+  // repository. The command runs in the worktree root, so git finds this
+  // repository by discovery without the variables.
+  const exec = each ? ["--exec", `unset ${repositoryVariables().join(" ")}; ${each}`] : [];
+  const result = runGit(["rebase", MAIN, ...exec]);
   if (result.status === 0) return;
   const output = `${result.stdout}\n${result.stderr}`;
-  if (!rebaseInProgress()) throw new Error(`git ${args.join(" ")} failed:\n${output.trim()}`);
+  if (!rebaseInProgress()) {
+    const command = `git rebase ${MAIN}${each ? ` --exec ${each}` : ""}`;
+    throw new Error(`${command} failed:\n${output.trim()}`);
+  }
   const conflicts = git(["diff", "--name-only", "--diff-filter=U"]);
   const stoppedAt = git(["log", "-1", "--format=%h %s"]);
   git(["rebase", "--abort"]);
