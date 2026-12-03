@@ -1,0 +1,3 @@
+[land]
+# Labels that the printed `gh issue close` commands remove.
+remove-labels = ["claimed"]
