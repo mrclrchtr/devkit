@@ -82,9 +82,9 @@ Every step must pass; any failure leaves `main` unchanged.
   cannot pass on files that are not part of the landed commits.
 - **`--expect <n>`** stops unless exactly `n` commits are ahead of `main`, so
   unrelated work on the branch never lands by accident.
-- **Commit messages.** Each message runs through
-  `git hook run --ignore-missing commit-msg`, so commits made with
-  `--no-verify` meet the repository's own rules (hk, commitlint, …).
+- **Commit messages.** Each message runs through the repository's
+  `commit-msg` hook, as in [`devkit commits check`](#devkit-commits-check), so
+  commits made with `--no-verify` meet the repository's own rules.
 - **Rebase.** A conflict or a failing `--each` command aborts the rebase and
   leaves the branch as it was; the error names the conflicting files or the
   failing commit.
@@ -116,6 +116,34 @@ Examples:
 devkit land --expect 2 --each "pnpm typecheck" -- pnpm verify
 devkit land -- "bun run lint && bun run test"
 ```
+
+## `devkit commits check`
+
+Check the commit messages of a range against the repository's `commit-msg`
+hook. The hook is the single source of the message rules: the standard rule is
+hk's `check_conventional_commit` step, and a repository adds its own rules as
+further steps of the hook.
+
+```sh
+devkit commits check --from <commit> [--to <commit>]
+```
+
+- **Range.** Every non-merge commit in `<from>..<to>`; `--to` defaults to
+  `HEAD`. When `--from` is not a commit in the checkout, as the all-zero
+  previous tip of a new branch's push, only the `--to` commit is checked.
+- **Hook.** In a repository with `hk.pkl` each message runs through
+  `hk run commit-msg` with mise, which needs no installed Git hooks; otherwise
+  through `git hook run --ignore-missing commit-msg`.
+- **CI.** The local hook only covers commits made with the hooks installed.
+  A workflow needs the history (`fetch-depth: 0`) and one step:
+
+  ```yaml
+  - name: Check commit messages
+    env:
+      FROM_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+      TO_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+    run: mise exec -- pnpm exec devkit commits check --from "$FROM_SHA" --to "$TO_SHA"
+  ```
 
 ## `devkit github run failures`
 

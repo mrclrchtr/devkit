@@ -22,12 +22,13 @@
  * the `[land]` table of the repository's `devkit.toml`.
  */
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
+import { rejectedMessages } from "../commits/check.mjs";
 import { CONFIG_FILE, loadConfig } from "../config.mjs";
 import { git, runGit, worktreeOf } from "../git.mjs";
+import { indent, plural, tail } from "../text.mjs";
 import { undoneBaseCommits } from "./revert-guard.mjs";
 
 const MAIN = "main";
@@ -79,33 +80,11 @@ function toPattern(source, name) {
   }
 }
 
-const plural = (count, word) => `${count} ${word}${count === 1 ? "" : "s"}`;
-const indent = (text) => text.replace(/^/gm, "  ");
-const tail = (text, lines) => text.trim().split("\n").slice(-lines).join("\n");
-
 function assertClean(when) {
   if (git(["status", "--porcelain"])) {
     throw new Error(
       `The worktree has uncommitted or untracked files ${when}; commit or remove them first (see git status). ${MAIN} unchanged.`,
     );
-  }
-}
-
-/** Commits whose message the repository's `commit-msg` hook rejects. */
-function rejectedMessages(range) {
-  const shas = git(["rev-list", "--reverse", range]).split("\n").filter(Boolean);
-  const directory = mkdtempSync(join(tmpdir(), "devkit-land-"));
-  try {
-    return shas.flatMap((sha) => {
-      const file = join(directory, sha);
-      writeFileSync(file, git(["log", "-1", "--format=%B", sha]));
-      const result = runGit(["hook", "run", "--ignore-missing", "commit-msg", "--", file]);
-      if (result.status === 0) return [];
-      const subject = git(["log", "-1", "--format=%h %s", sha]);
-      return [`${subject}\n${indent(tail(`${result.stdout}\n${result.stderr}`, 15))}`];
-    });
-  } finally {
-    rmSync(directory, { recursive: true, force: true });
   }
 }
 
@@ -227,7 +206,7 @@ export async function land(argv, log = console.log) {
     throw new Error(`Expected ${plural(expect, "commit")}, found ${count}; ${MAIN} unchanged.`);
   }
 
-  const rejected = rejectedMessages(`${MAIN}..HEAD`);
+  const { rejected } = rejectedMessages([`${MAIN}..HEAD`]);
   if (rejected.length > 0) {
     throw new Error(
       `The commit-msg hook rejects these messages; reword them (git rebase -i ${MAIN}) and run land again. ${MAIN} unchanged.\n${rejected.join("\n")}`,

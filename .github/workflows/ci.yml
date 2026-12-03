@@ -37,24 +37,13 @@ jobs:
           MISE_EXEC_AUTO_INSTALL: "false"
         run: mise exec -- npm ci
       # The local commit-msg hook only covers commits made with hk installed.
-      # A new branch push has no previous tip; the ruleset keeps main's history linear.
+      # A new branch push has no previous tip; then only its tip is checked.
       - name: Check commit messages
-        if: github.event_name == 'pull_request' || github.event.before != '0000000000000000000000000000000000000000'
         env:
           FROM_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
           TO_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
           MISE_EXEC_AUTO_INSTALL: "false"
-        run: |
-          msg="$RUNNER_TEMP/commit-msg"
-          status=0
-          for sha in $(git rev-list --no-merges "$FROM_SHA..$TO_SHA"); do
-            git log -1 --format=%B "$sha" > "$msg"
-            if ! mise exec -- hk util check-conventional-commit "$msg"; then
-              echo "::error::Commit $sha does not follow Conventional Commits"
-              status=1
-            fi
-          done
-          exit "$status"
+        run: mise exec -- node bin/devkit.mjs commits check --from "$FROM_SHA" --to "$TO_SHA"
       # The hk `check` hook: the pre-commit checks on every file, workflow lint,
       # tests, and Terraform checks.
       - name: Run hk checks

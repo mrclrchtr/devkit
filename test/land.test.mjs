@@ -144,10 +144,13 @@ describe("devkit land", () => {
 
   it("runs the hk pre-commit steps on the changed files and refuses when they fail", () => {
     const { main, feature, git, commit, land, head } = fixture();
-    // A stand-in for mise that prints its arguments and fails while bad.txt exists.
+    // A stand-in for mise that prints its arguments; pre-commit fails while bad.txt exists.
     const bin = join(main, "..", "bin");
     mkdirSync(bin);
-    writeFileSync(join(bin, "mise"), '#!/bin/sh\necho "mise $*"\ntest ! -f bad.txt\n');
+    writeFileSync(
+      join(bin, "mise"),
+      '#!/bin/sh\necho "mise $*"\ncase "$*" in *pre-commit*) test ! -f bad.txt ;; esac\n',
+    );
     chmodSync(join(bin, "mise"), 0o755);
     const env = { PATH: `${bin}:${process.env.PATH}` };
     commit(feature, "hk.pkl", "// hk configuration\n");
