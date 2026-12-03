@@ -66,7 +66,7 @@ devkit land -- "bun run lint && bun run test"
 mise install     # pinned tools from mise.toml
 mise run hooks   # install the hk Git hooks
 node --test      # or: bun test
-hk check --all   # pre-commit checks, tests, and Terraform checks
+hk check --all   # every check CI runs
 ```
 
 ## Releasing

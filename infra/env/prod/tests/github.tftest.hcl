@@ -30,6 +30,13 @@ run "main_only_moves_forward" {
     )
     error_message = "Only the Admin role bypasses the main ruleset, so the maintainer can push landed work."
   }
+  assert {
+    condition = (
+      length(github_repository_ruleset.main.rules[0].required_status_checks) == 1 &&
+      [for check in github_repository_ruleset.main.rules[0].required_status_checks[0].required_check : check.context] == ["verify"]
+    )
+    error_message = "PRs into main must pass the CI verify check."
+  }
 }
 
 run "repository_allows_only_rebase_merges" {

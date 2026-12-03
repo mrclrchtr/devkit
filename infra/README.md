@@ -17,10 +17,10 @@ in `modules/`.
 - `env/prod/tests/`: native `.tftest.hcl` tests with a mocked provider; no
   credentials or state.
 
-The `main` ruleset blocks deletion and force pushes and requires linear
-history. The Admin role bypasses it, because the maintainer pushes `main`
-directly after `devkit land`. It has no required status checks until the
-repository has CI.
+The `main` ruleset blocks deletion and force pushes, requires linear
+history, and requires the CI check `verify` (`.github/workflows/ci.yml`) on
+pull requests. The Admin role bypasses it, because the maintainer pushes `main`
+directly after `devkit land`.
 
 Outside Terraform: npm publishing and its trusted-publisher setup, the HCP
 project and workspace, and issue labels (GitHub defaults).

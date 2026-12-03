@@ -19,13 +19,19 @@ local precommit = new Mapping<String, Step> {
   ["check-added-large-files"] = Builtins.check_added_large_files
   ["trailing-whitespace"] = Builtins.trailing_whitespace
   ["terraform-fmt"] = Builtins.terraform
+  // jactionlint checks every workflow and runs ShellCheck on their run steps.
+  ["workflow-lint"] {
+    glob = List(".github/workflows/*.{yml,yaml}")
+    check = "jactionlint"
+    stomp = true
+  }
 }
 
 local commitmsg = new Mapping<String, Step> {
   ["check-conventional-commit"] = Builtins.check_conventional_commit
 }
 
-// `hk check --all`: the pre-commit checks plus the slower project checks.
+// `hk check --all` (CI): the pre-commit checks plus the slower project checks.
 local checks = new Mapping<String, Step> {
   ...precommit
   ["test"] {
