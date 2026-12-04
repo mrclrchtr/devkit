@@ -1,0 +1,26 @@
+amends "pkl:Project"
+
+package {
+  name = "devkit"
+  // The release sets VERSION (`pkl project package pkl -e VERSION=1.2.3`), so
+  // no file carries the version.
+  version = read?("env:VERSION") ?? "0.0.0-dev"
+  baseUri = "package://github.com/mrclrchtr/devkit/releases/download/pkl-v\(version)/\(name)"
+  packageZipUrl = "https://github.com/mrclrchtr/devkit/releases/download/pkl-v\(version)/\(name)@\(version).zip"
+  authors { "Marcel Richter <mail@mrclrchtr.de>" }
+  description = "The Hook Baseline: the shared hk configuration of the repositories that use devkit"
+  license = "MIT"
+  sourceCode = "https://github.com/mrclrchtr/devkit"
+  sourceCodeUrlScheme = "https://github.com/mrclrchtr/devkit/blob/pkl-v\(version)/pkl%{path}#L%{line}-L%{endLine}"
+}
+
+// hk serves the `hk:` modules itself; this lets the `pkl` CLI resolve them
+// when it evaluates a module of this project. Packaging does not run hk.
+evaluatorSettings {
+  externalModuleReaders {
+    ["hk"] {
+      executable = "hk"
+      arguments { "read" }
+    }
+  }
+}
