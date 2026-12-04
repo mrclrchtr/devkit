@@ -1,8 +1,12 @@
-amends "package://github.com/jdx/hk/releases/download/v2.14.0/hk@2.14.0#/Config.pkl"
-import "package://github.com/jdx/hk/releases/download/v2.14.0/hk@2.14.0#/Builtins.pkl"
+// The Hook Baseline (pkl/hk.pkl) provides the hook settings, the shared steps,
+// the commit-msg checks, and the install hooks; this file adds devkit's own steps.
+amends "pkl/hk.pkl"
 
-default_branch = "main"
-fail_fast = true
+// Real Pkl does not resolve the inherited `Builtins` inside nested objects; this local does.
+local builtins = Builtins
+
+// --no-progress keeps bun's log readable without a TTY.
+installCommand = "bun install --frozen-lockfile --no-progress"
 
 // Keep the files other tools write in step with `ignorePatterns` in bunfig.toml,
 // which `bun fmt` and `bun lint` read when they run without hk.
@@ -15,15 +19,12 @@ exclude =
     "skills-lock.json"
   )
 
-local precommit = new Mapping<String, Step> {
-  ["check-merge-conflict"] = Builtins.check_merge_conflict
-  ["detect-private-key"] = Builtins.detect_private_key
-  ["check-added-large-files"] = Builtins.check_added_large_files
-  ["trailing-whitespace"] = Builtins.trailing_whitespace
-  ["check-case-conflict"] = Builtins.check_case_conflict
-  ["check-executables-have-shebangs"] = Builtins.check_executables_have_shebangs
-  ["check-symlinks"] = Builtins.check_symlinks
-  ["newlines"] = Builtins.newlines
+// Added to the Hook Baseline steps of `pre-commit`, `fix`, and `check`.
+steps {
+  ["check-case-conflict"] = builtins.check_case_conflict
+  ["check-executables-have-shebangs"] = builtins.check_executables_have_shebangs
+  ["check-symlinks"] = builtins.check_symlinks
+  ["newlines"] = builtins.newlines
   // bunfig.toml configures both. Formatting waits for linting, so it formats
   // what `bun lint --fix` wrote, and the fixers never write a file at once.
   ["bun-fmt"] {
@@ -37,7 +38,7 @@ local precommit = new Mapping<String, Step> {
     check = "bun lint --no-script --max-warnings 0 {{files}}"
     fix = "bun lint --no-script --max-warnings 0 --fix {{files}}"
   }
-  ["terraform-fmt"] = Builtins.terraform
+  ["terraform-fmt"] = builtins.terraform
   ["tflint"] {
     glob = List("infra/**/*.tf", "infra/.tflint.hcl")
     check = "tflint --chdir=infra --recursive --config=\"$PWD/infra/.tflint.hcl\""
@@ -58,37 +59,7 @@ local precommit = new Mapping<String, Step> {
     stomp = true
   }
   // Offline audits; online audits would need a GitHub token in every hk step.
-  ["zizmor"] = Builtins.zizmor
-}
-
-local commitmsg = new Mapping<String, Step> {
-  ["check-conventional-commit"] = Builtins.check_conventional_commit
-}
-
-// Keeps node_modules in sync after pulls, merges, rebases, and branch switches.
-// A no-op install takes milliseconds; --frozen-lockfile never rewrites bun.lock.
-// --no-progress keeps bun's log readable without a TTY; hk prints it after the hook run.
-local installDependencies: Step = new {
-  check = "bun install --frozen-lockfile --no-progress"
-  output_summary = "combined"
-  stomp = true
-}
-
-local postcheckout = new Mapping<String, Step> {
-  ["install-dependencies"] = (installDependencies) {
-    step_condition = "is_branch_checkout"
-  }
-}
-
-// `git pull` merges (post-merge) or, with pull.rebase/branch.*.rebase, rebases (post-rewrite).
-local postmerge = new Mapping<String, Step> {
-  ["install-dependencies"] = installDependencies
-}
-
-local postrewrite = new Mapping<String, Step> {
-  ["install-dependencies"] = (installDependencies) {
-    step_condition = "hook_args == 'rebase'"
-  }
+  ["zizmor"] = builtins.zizmor
 }
 
 // The tests see the variables of a GitHub Actions run also on a laptop, so a test
@@ -104,77 +75,38 @@ local ciLikeEnv = new Mapping<String, String> {
   ["GITHUB_SHA"] = "0123456789abcdef0123456789abcdef01234567"
 }
 
-// `hk check --all` (CI): the pre-commit checks plus the slower project checks.
-local checks = new Mapping<String, Step> {
-  ...precommit
-  ["test"] {
-    check = "bun run --silent test"
-    env = ciLikeEnv
-    stomp = true
-  }
-  // The oldest Node.js version in package.json engines, and Bun, which the README
-  // supports: the canary from mise.toml until a stable release has `bun lint`.
-  ["test-node22"] {
-    check = "mise exec node@22 -- node --test"
-    env = ciLikeEnv
-    stomp = true
-  }
-  ["test-bun"] {
-    check = "bun test"
-    env = ciLikeEnv
-    stomp = true
-  }
-  ["docs-links"] {
-    check = "node bin/devkit.mjs docs links"
-    stomp = true
-  }
-  ["terraform"] {
-    check = "bun run --silent terraform:check"
-    stomp = true
-  }
-}
-
-// stash = "none" because "git" and "patch-file" have data-loss bugs:
-// - "git": discards fixer changes (#368), resurrects deleted files (#209), corrupts binaries (#743)
-// - "patch-file": corrupts binaries (#743), removes untracked files (#209)
-// Pre-commit does not stage fixes and fails when a fixer changed files,
-// so the author reviews and re-stages them.
-// See: https://github.com/jdx/hk/discussions/209
 hooks {
-  ["commit-msg"] {
-    steps = commitmsg
-  }
-
-  ["pre-commit"] {
-    fix = true
-    stash = "none"
-    stage = false
-    fail_on_fix = true
-    steps = precommit
-  }
-
-  ["post-checkout"] {
-    steps = postcheckout
-  }
-
-  ["post-merge"] {
-    steps = postmerge
-  }
-
-  ["post-rewrite"] {
-    steps = postrewrite
-  }
-
+  // `hk check --all` (CI): the shared steps plus the slower project checks.
   ["check"] {
     fix = false
     stash = "none"
     stage = false
-    steps = checks
-  }
-
-  ["fix"] {
-    fix = true
-    stash = "none"
-    steps = precommit
+    steps {
+      ["test"] {
+        check = "bun run --silent test"
+        env = ciLikeEnv
+        stomp = true
+      }
+      // The oldest Node.js version in package.json engines, and Bun, which the README
+      // supports: the canary from mise.toml until a stable release has `bun lint`.
+      ["test-node22"] {
+        check = "mise exec node@22 -- node --test"
+        env = ciLikeEnv
+        stomp = true
+      }
+      ["test-bun"] {
+        check = "bun test"
+        env = ciLikeEnv
+        stomp = true
+      }
+      ["docs-links"] {
+        check = "node bin/devkit.mjs docs links"
+        stomp = true
+      }
+      ["terraform"] {
+        check = "bun run --silent terraform:check"
+        stomp = true
+      }
+    }
   }
 }
