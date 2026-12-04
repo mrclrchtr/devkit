@@ -3,7 +3,15 @@ import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, it } from "node:test";
 
-import { devkit, isolatedEnv, pushedRepository, standIn, temporaryDirectory } from "./helpers.mjs";
+import {
+  devkit,
+  isolatedEnv,
+  PKL_UNIT_FILES,
+  pklStandIn,
+  pushedRepository,
+  standIn,
+  temporaryDirectory,
+} from "./helpers.mjs";
 
 const NOTES = "Notes.\n\n* two";
 
@@ -369,6 +377,95 @@ describe("devkit release publish", () => {
         /Unknown option '--dry-run'[\s\S]*Usage: devkit release publish/,
       ),
     );
+  });
+
+  describe("for a Release Commit of the pkl unit", () => {
+    /** A repository whose HEAD is `chore(pkl): release 0.1.0`, with pkl stand-in for mise. */
+    const pklFixture = (files = {}) => {
+      const root = temporaryDirectory("devkit-release-publish-pkl-test-");
+      pklStandIn(join(root, "bin"), root);
+      const env = { ...isolatedEnv(join(root, "bin")), GITHUB_REPOSITORY: "owner/repo" };
+      const { repo, git, commit } = pushedRepository(root, env);
+      const sha = commit("chore(pkl): release 0.1.0", {
+        "package.json": '{ "name": "root", "version": "1.0.0" }\n',
+        "pkl/CHANGELOG.md": "# Changelog\n\n## 0.1.0\n\n* baseline\n",
+        ...PKL_UNIT_FILES,
+        ...files,
+      });
+      const pklCalls = () =>
+        existsSync(join(root, "pkl.log"))
+          ? readFileSync(join(root, "pkl.log"), "utf8").trim().split("\n")
+          : [];
+      const publish = (...args) => devkit(repo, env, "release", "publish", ...args);
+      return { root, git, sha, publish, pklCalls };
+    };
+
+    it("with --check builds the Pkl package of the commit and checks it", () => {
+      const { sha, publish, pklCalls } = pklFixture();
+
+      const result = publish("--sha", sha, "--check");
+
+      assert.equal(result.status, 0, result.stderr);
+      assert.equal(
+        result.stdout,
+        "✓ pkl-v0.1.0 Pkl package devkit@0.1.0, devkit@0.1.0.sha256, devkit@0.1.0.zip, devkit@0.1.0.zip.sha256 is ready to release\n",
+      );
+      assert.deepEqual(pklCalls(), ["pkl project package pkl -e VERSION=0.1.0 --output-path"]);
+    });
+
+    it("without --check publishes nothing and says so", () => {
+      const { sha, publish, pklCalls } = pklFixture();
+
+      const result = publish("--sha", sha);
+
+      assert.equal(result.status, 0, result.stderr);
+      assert.equal(
+        result.stdout,
+        "✓ pkl-v0.1.0 has no npm package; release create attaches its Pkl package\n",
+      );
+      assert.deepEqual(pklCalls(), []);
+    });
+
+    it("refuses with --check when pkl's publish check fails", () => {
+      const { root, sha, publish } = pklFixture();
+      writeFileSync(join(root, "fail-pkl"), "");
+
+      const result = publish("--sha", sha, "--check");
+
+      assert.equal(result.status, 1);
+      assert.match(
+        result.stderr,
+        /pkl project package of pkl as 0\.1\.0 failed:\n.*already published with different contents\.\nNothing was published\./,
+      );
+    });
+
+    it("refuses with --check when the package does not resolve through its release", () => {
+      const { root, sha, publish } = pklFixture();
+      writeFileSync(join(root, "wrong-url"), "");
+
+      const result = publish("--sha", sha, "--check");
+
+      assert.equal(result.status, 1);
+      assert.match(
+        result.stderr,
+        /The Pkl package of pkl is broken:\n {2}packageZipUrl \S+\/v0\.1\.0\/devkit@0\.1\.0\.zip does not end with \/pkl-v0\.1\.0\/devkit@0\.1\.0\.zip\n/,
+      );
+    });
+
+    it("refuses with --check when the commit lacks its PklProject", () => {
+      const { git, publish, pklCalls } = pklFixture();
+      git("rm", "-q", "pkl/PklProject");
+      git("commit", "-q", "--no-verify", "-m", "chore(pkl): release 0.1.0");
+
+      const result = publish("--sha", "HEAD", "--check");
+
+      assert.equal(result.status, 1);
+      assert.match(
+        result.stderr,
+        /Release Commit \w+ for pkl 0\.1\.0: pkl\/PklProject is missing; release\.pkl names the directory of the PklProject\. Prepare pkl 0\.1\.0 again/,
+      );
+      assert.deepEqual(pklCalls(), []);
+    });
   });
 
   it("refuses without --sha", () => {

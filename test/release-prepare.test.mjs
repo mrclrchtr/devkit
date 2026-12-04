@@ -3,19 +3,31 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, it } from "node:test";
 
-import { devkit, isolatedEnv, pushedRepository, standIn, temporaryDirectory } from "./helpers.mjs";
+import {
+  devkit,
+  isolatedEnv,
+  PKL_UNIT_FILES,
+  pushedRepository,
+  standIn,
+  temporaryDirectory,
+} from "./helpers.mjs";
 
 const DRAFT =
   "## [1.1.0](https://example.invalid/compare/v1.0.0...v1.1.0) (2026-12-04)\n\n### Features\n\n* two";
+const PKL_DRAFT =
+  "## [0.1.0](https://example.invalid/compare/...pkl-v0.1.0) (2026-12-04)\n\n* **pkl:** baseline";
+const PKL_PATTERN = "^pkl-v[0-9]+\\.[0-9]+\\.[0-9]+$";
+const NPM_PATTERN = "^v[0-9]+\\.[0-9]+\\.[0-9]+$";
 
 /**
  * A repository on `main`, equal to `origin/main`, with package.json 1.0.0 tagged
  * v1.0.0 and one `feat: two` commit after it. A stand-in for mise logs every
  * call to `mise.log`, works only in the repository root, and fails a tool
  * whose name has a `fail-<tool>` file. It answers `git-cliff --bumped-version`
- * with the file `bumped`, `git-cliff … --include-path` with `package-draft`,
- * other git-cliff calls with `draft`, and `bun install --lockfile-only` by
- * appending to bun.lock.
+ * with the file `bumped` (`pkl-bumped` for the pkl tags), a draft of a
+ * `pkl-v` tag with `pkl-draft`, `git-cliff … --include-path` with
+ * `package-draft`, other git-cliff calls with `draft`, and
+ * `bun install --lockfile-only` by appending to bun.lock.
  */
 function fixture({ files = {}, tag = true } = {}) {
   const root = temporaryDirectory("devkit-release-test-");
@@ -28,7 +40,9 @@ function fixture({ files = {}, tag = true } = {}) {
     `[ -f "${root}/fail-$1" ] && { echo "$1 broke"; exit 1; }`,
     `[ "$PWD" = "${repo}" ] || { echo "not in the repository root"; exit 4; }`,
     'case "$*" in',
-    `  "git-cliff --bumped-version") cat "${root}/bumped" ;;`,
+    `  "git-cliff --bumped-version"*pkl-v*) cat "${root}/pkl-bumped" ;;`,
+    `  "git-cliff --bumped-version"*) cat "${root}/bumped" ;;`,
+    `  git-cliff*"--tag pkl-v"*) cat "${root}/pkl-draft" ;;`,
     `  git-cliff*--include-path*) cat "${root}/package-draft" ;;`,
     `  git-cliff*) cat "${root}/draft" ;;`,
     '  "bun install --lockfile-only") echo changed >> bun.lock ;;',
@@ -36,6 +50,8 @@ function fixture({ files = {}, tag = true } = {}) {
     "esac",
   ]);
   writeFileSync(join(root, "bumped"), "v1.1.0\n");
+  writeFileSync(join(root, "pkl-bumped"), "pkl-v0.1.0\n");
+  writeFileSync(join(root, "pkl-draft"), `${PKL_DRAFT}\n`);
   writeFileSync(join(root, "draft"), `${DRAFT}\n`);
   writeFileSync(join(root, "package-draft"), "## [1.1.0]\n\n### Features\n\n* **a:** two\n");
   const env = isolatedEnv(tools);
@@ -354,6 +370,143 @@ describe("devkit release prepare", () => {
         commit("chore: break the manifest", null);
       }, /package\.json is not readable JSON/),
     );
+  });
+
+  describe("with the pkl unit of release.pkl", () => {
+    it("prepares the first pkl release from the commits of its directory only", () => {
+      const { read, git, prepare, calls } = fixture({ files: PKL_UNIT_FILES });
+
+      const result = prepare("--unit", "pkl");
+
+      assert.equal(result.status, 0, result.stderr);
+      assert.equal(read("pkl/CHANGELOG.md"), `# Changelog\n\n${PKL_DRAFT}\n`);
+      assert.equal(JSON.parse(read("package.json")).version, "1.0.0");
+      assert.deepEqual(calls(), [
+        `exec -- git-cliff --bumped-version --include-path pkl/** --tag-pattern ${PKL_PATTERN}`,
+        `exec -- git-cliff --unreleased --tag pkl-v0.1.0 --strip all --include-path pkl/** --tag-pattern ${PKL_PATTERN}`,
+      ]);
+      assert.match(
+        result.stdout,
+        /# Prepared pkl 0\.1\.0\n\n- Previous tag: none\n- Commits: all\n- Changed files: pkl\/CHANGELOG\.md\n/,
+      );
+      assert.match(result.stdout, /commit "chore\(pkl\): release 0\.1\.0"/);
+      assert.equal(git("status", "--porcelain"), "?? pkl/CHANGELOG.md");
+    });
+
+    it("drafts since the latest pkl-v tag and ignores the npm tags", () => {
+      const { root, git, write, commit, read, prepare, calls } = fixture({ files: PKL_UNIT_FILES });
+      write("pkl/CHANGELOG.md", "# Changelog\n\n## 0.1.0\n\n* baseline\n");
+      commit("chore(pkl): release 0.1.0", null);
+      git("tag", "pkl-v0.1.0");
+      commit("fix(pkl): later", "pkl/hk.pkl");
+      writeFileSync(join(root, "pkl-bumped"), "pkl-v0.1.1\n");
+
+      const result = prepare("--unit", "pkl");
+
+      assert.equal(result.status, 0, result.stderr);
+      assert.deepEqual(calls(), [
+        `exec -- git-cliff --bumped-version --include-path pkl/** --tag-pattern ${PKL_PATTERN}`,
+        `exec -- git-cliff pkl-v0.1.0..HEAD --tag pkl-v0.1.1 --strip all --include-path pkl/** --tag-pattern ${PKL_PATTERN}`,
+      ]);
+      assert.match(
+        read("pkl/CHANGELOG.md"),
+        /^# Changelog\n\n## \[0\.1\.0\][\s\S]*## 0\.1\.0\n\n\* baseline\n$/,
+      );
+      assert.match(result.stdout, /- Previous tag: pkl-v0\.1\.0\n- Commits: pkl-v0\.1\.0\.\.HEAD/);
+    });
+
+    it("leaves the pkl directory and tags out of the npm unit", () => {
+      const { read, prepare, calls } = fixture({ files: PKL_UNIT_FILES });
+
+      const result = prepare();
+
+      assert.equal(result.status, 0, result.stderr);
+      assert.equal(JSON.parse(read("package.json")).version, "1.1.0");
+      assert.deepEqual(calls(), [
+        `exec -- git-cliff --bumped-version --exclude-path pkl/** --tag-pattern ${NPM_PATTERN}`,
+        `exec -- git-cliff v1.0.0..HEAD --tag v1.1.0 --strip all --exclude-path pkl/** --tag-pattern ${NPM_PATTERN}`,
+      ]);
+    });
+
+    it("re-prepares an untagged pkl version: keeps its notes and drafts only later commits", () => {
+      const { root, read, write, commit, prepare, calls } = fixture({ files: PKL_UNIT_FILES });
+      const curated = "# Changelog\n\n## [0.1.0](https://example.invalid)\n\nCurated.\n";
+      write("pkl/CHANGELOG.md", curated);
+      const release = commit("chore(pkl): release 0.1.0", null);
+      commit("fix(pkl): three", "pkl/hk.pkl");
+      writeFileSync(join(root, "pkl-draft"), "## [0.1.0]\n\n### Bug Fixes\n\n* three\n");
+
+      const result = prepare("--unit", "pkl");
+
+      assert.equal(result.status, 0, result.stderr);
+      assert.equal(read("pkl/CHANGELOG.md"), curated);
+      assert.deepEqual(calls(), [
+        `exec -- git-cliff ${release}..HEAD --tag pkl-v0.1.0 --strip all --include-path pkl/** --tag-pattern ${PKL_PATTERN}`,
+      ]);
+      assert.match(result.stdout, /## Re-prepared 0\.1\.0[\s\S]*\* three/);
+    });
+
+    describe("refuses and changes nothing", () => {
+      const refuses = (files, setup, message) => () => {
+        const state = fixture({ files });
+        const args = setup(state);
+        const head = state.git("rev-parse", "HEAD");
+        const tags = state.git("tag", "--list");
+
+        const result = state.prepare(...args);
+
+        assert.equal(result.status, 1);
+        assert.match(result.stderr, message);
+        assert.match(result.stderr, /Nothing changed\./);
+        assert.equal(state.git("status", "--porcelain"), "");
+        assert.equal(state.git("rev-parse", "HEAD"), head);
+        assert.equal(state.git("tag", "--list"), tags);
+      };
+
+      it(
+        "when devkit.toml has no release.pkl",
+        refuses({}, () => ["--unit", "pkl"], /release\.pkl in devkit\.toml names no directory/),
+      );
+
+      it(
+        "for an unknown unit",
+        refuses(PKL_UNIT_FILES, () => ["--unit", "docs"], /Unknown unit docs; give npm or pkl\./),
+      );
+
+      it(
+        "without a PklProject in the directory",
+        refuses(
+          { "devkit.toml": '[release]\npkl = "pkl"\n' },
+          () => ["--unit", "pkl"],
+          /pkl\/PklProject is missing; release\.pkl names the directory of the PklProject/,
+        ),
+      );
+
+      it(
+        "with a tagged pkl --version",
+        refuses(
+          PKL_UNIT_FILES,
+          ({ git }) => {
+            git("tag", "pkl-v0.1.0");
+            return ["--unit", "pkl", "--version", "0.1.0"];
+          },
+          /pkl-v0\.1\.0 exists; a tagged version is consumed/,
+        ),
+      );
+
+      it(
+        "without release-relevant commits in the directory since the latest pkl tag",
+        refuses(
+          PKL_UNIT_FILES,
+          ({ root, git }) => {
+            git("tag", "pkl-v0.1.0");
+            writeFileSync(join(root, "pkl-bumped"), "pkl-v0.1.0\n");
+            return ["--unit", "pkl"];
+          },
+          /No release-relevant commits since pkl-v0\.1\.0/,
+        ),
+      );
+    });
   });
 
   it("refuses an unknown option with the usage", () => {

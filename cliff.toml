@@ -1,13 +1,15 @@
 # git-cliff drafts the release notes and the next version for the release
 # preparation (issue #4). The draft is editorial input: it is curated before
-# the release commit, and nothing regenerates it afterwards.
+# the release commit, and nothing regenerates it afterwards. `devkit release
+# prepare --unit pkl` passes the pkl unit's tag pattern and directory; the
+# heading drops its `pkl-v` tag prefix, so the section names the bare version.
 
 [changelog]
 header = ""
 body = """
 {%- set repo = "https://github.com/mrclrchtr/devkit" -%}
 {% if version -%}
-## [{{ version | trim_start_matches(pat="v") }}]({{ repo }}/compare/{{ previous.version }}...{{ version }}) ({{ timestamp | date(format="%Y-%m-%d") }})
+## [{{ version | trim_start_matches(pat="pkl-") | trim_start_matches(pat="v") }}]({{ repo }}/compare/{{ previous.version }}...{{ version }}) ({{ timestamp | date(format="%Y-%m-%d") }})
 {% else -%}
 ## Unreleased
 {% endif %}

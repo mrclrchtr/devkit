@@ -3,7 +3,15 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node
 import { join } from "node:path";
 import { describe, it } from "node:test";
 
-import { devkit, isolatedEnv, pushedRepository, standIn, temporaryDirectory } from "./helpers.mjs";
+import {
+  devkit,
+  isolatedEnv,
+  PKL_UNIT_FILES,
+  pklStandIn,
+  pushedRepository,
+  standIn,
+  temporaryDirectory,
+} from "./helpers.mjs";
 
 const REPO = "owner/repo";
 const NOTES = "Curated notes.\n\n### Features\n\n* two";
@@ -13,8 +21,12 @@ const NOTES = "Curated notes.\n\n### Features\n\n* two";
  * package.json 1.0.0 and the Release Commit `chore: release 1.1.0`. A stand-in
  * for gh keeps GitHub's tags in `github/tags/<tag>` (the commit) and releases
  * in `github/releases/<tag>` (the JSON), lists the releases for
- * `api --paginate --slurp`, answers 404 for anything missing, logs every POST
- * to `posts.log`, and fails a POST of a release while `fail-release` exists.
+ * `api --paginate --slurp` with the assets in `github/assets/<tag>/`, answers
+ * 404 for anything missing, logs every POST and PATCH to `posts.log`, and fails
+ * a POST of a release while `fail-release` exists. A created release has its
+ * tag as id; a PATCH of it publishes it. `release upload` copies the files to
+ * the assets, logs `upload <tag> <names>`, and fails while `fail-upload`
+ * exists. A stand-in for mise packages pkl (`pklStandIn`).
  */
 function fixture() {
   const root = temporaryDirectory("devkit-release-ci-test-");
@@ -22,6 +34,7 @@ function fixture() {
   const github = join(root, "github");
   mkdirSync(join(github, "tags"), { recursive: true });
   mkdirSync(join(github, "releases"), { recursive: true });
+  pklStandIn(tools, root);
   standIn(tools, "gh", [
     `state="${github}"`,
     'if [ "$1 $2" = "api --method" ]; then',
@@ -33,15 +46,29 @@ function fixture() {
     `    */git/refs) tag=$(printf '%s' "$body" | sed -n 's|.*"refs/tags/\\([^"]*\\)".*|\\1|p')`,
     `      printf '%s' "$body" | sed -n 's|.*"sha":"\\([0-9a-f]*\\)".*|\\1|p' > "$state/tags/$tag" ;;`,
     `    */releases) tag=$(printf '%s' "$body" | sed -n 's|.*"tag_name":"\\([^"]*\\)".*|\\1|p')`,
-    `      printf '%s' "$body" > "$state/releases/$tag" ;;`,
+    `      printf '{"id":"%s",%s' "$tag" "\${body#\\{}" > "$state/releases/$tag"`,
+    '      cat "$state/releases/$tag"; exit 0 ;;',
+    '    */releases/*) file="$state/releases/${4##*/}"',
+    `      published=$(sed 's/"draft":true/"draft":false/' "$file"); printf '%s' "$published" > "$file" ;;`,
     "  esac",
     "  echo '{}'; exit 0",
+    "fi",
+    'if [ "$1 $2" = "release upload" ]; then',
+    `  [ -f "${root}/fail-upload" ] && { echo "gh: upload failed (HTTP 422)" >&2; exit 1; }`,
+    '  tag=$3; shift 5; mkdir -p "$state/assets/$tag"; names=""',
+    '  for file in "$@"; do cp "$file" "$state/assets/$tag/"; names="$names ${file##*/}"; done',
+    `  echo "upload $tag$names" >> "${root}/posts.log"; exit 0`,
     "fi",
     'if [ "$1 $2 $3" = "api --paginate --slurp" ]; then',
     '  printf "[["; first=1',
     '  for file in "$state"/releases/*; do',
     '    [ -f "$file" ] || continue',
-    '    [ "$first" = 1 ] || printf ","; first=0; cat "$file"',
+    '    assets=""',
+    '    for asset in "$state/assets/${file##*/}"/*; do',
+    '      [ -f "$asset" ] && assets="$assets${assets:+,}{\\"name\\":\\"${asset##*/}\\"}"',
+    "    done",
+    '    [ "$first" = 1 ] || printf ","; first=0',
+    `    sed "s/}\\$/,\\"assets\\":[$assets]}/" "$file"`,
     "  done",
     '  printf "]]\\n"; exit 0',
     "fi",
@@ -63,12 +90,19 @@ function fixture() {
     });
   const base = commit("feat: one", { "package.json": '{ "name": "root", "version": "1.0.0" }\n' });
   const candidate = release("1.1.0");
+  /** Commit the pkl Release Commit of `version` in a repository with the pkl unit. */
+  const pklRelease = (version, files = {}, message = `chore(pkl): release ${version}`) =>
+    commit(message, {
+      ...PKL_UNIT_FILES,
+      "pkl/CHANGELOG.md": `# Changelog\n\n## [${version}](https://example.invalid)\n\n${NOTES}\n`,
+      ...files,
+    });
 
   const tagAt = (tag, sha) => writeFileSync(join(github, "tags", tag), `${sha}\n`);
   const releaseAt = (tag, fields = {}) =>
     writeFileSync(
       join(github, "releases", tag),
-      JSON.stringify({ tag_name: tag, draft: false, ...fields }),
+      JSON.stringify({ id: tag, tag_name: tag, draft: false, ...fields }),
     );
   const posts = () =>
     existsSync(join(root, "posts.log"))
@@ -104,6 +138,7 @@ function fixture() {
     git,
     commit,
     release,
+    pklRelease,
     base,
     candidate,
     tagAt,
@@ -126,7 +161,7 @@ describe("devkit release plan", () => {
 
     for (const result of [pull, push, manual]) assert.equal(result.status, 0, result.stderr);
     const sha = state.git("rev-parse", "HEAD");
-    assert.equal(state.output(), `mode=checks\nsha=${sha}\nversion=\n`.repeat(3));
+    assert.equal(state.output(), `mode=checks\nsha=${sha}\nversion=\nunit=\n`.repeat(3));
   });
 
   it("plans a release for a valid Release Commit pushed to main", () => {
@@ -135,7 +170,7 @@ describe("devkit release plan", () => {
     const result = plan("push");
 
     assert.equal(result.status, 0, result.stderr);
-    assert.equal(output(), `mode=release\nsha=${candidate}\nversion=1.1.0\n`);
+    assert.equal(output(), `mode=release\nsha=${candidate}\nversion=1.1.0\nunit=npm\n`);
     assert.match(result.stdout, /✓ release v1\.1\.0/);
   });
 
@@ -176,7 +211,7 @@ describe("devkit release plan", () => {
     assert.equal(publish.status, 0, publish.stderr);
     assert.equal(
       output(),
-      `mode=release\nsha=${candidate}\nversion=1.1.0\nmode=publish\nsha=${candidate}\nversion=1.1.0\n`,
+      `mode=release\nsha=${candidate}\nversion=1.1.0\nunit=npm\nmode=publish\nsha=${candidate}\nversion=1.1.0\nunit=npm\n`,
     );
   });
 
@@ -188,7 +223,7 @@ describe("devkit release plan", () => {
     const result = plan("workflow_dispatch", { inputs: { release_sha: candidate } });
 
     assert.equal(result.status, 0, result.stderr);
-    assert.equal(output(), `mode=release\nsha=${candidate}\nversion=1.1.0\n`);
+    assert.equal(output(), `mode=release\nsha=${candidate}\nversion=1.1.0\nunit=npm\n`);
   });
 
   describe("fails, writes no plan, and names the cause", () => {
@@ -361,6 +396,93 @@ describe("devkit release plan", () => {
     );
   });
 
+  describe("with the pkl unit", () => {
+    it("plans a release of the pkl unit for its Release Commit pushed to main", () => {
+      const { pklRelease, plan, output } = fixture();
+      const sha = pklRelease("0.1.0");
+
+      const result = plan("push");
+
+      assert.equal(result.status, 0, result.stderr);
+      assert.equal(output(), `mode=release\nsha=${sha}\nversion=0.1.0\nunit=pkl\n`);
+      assert.match(result.stdout, /✓ release pkl-v0\.1\.0/);
+    });
+
+    it("plans the release_sha retry of a pkl Release Commit", () => {
+      const { pklRelease, commit, tagAt, plan, output } = fixture();
+      const sha = pklRelease("0.1.0");
+      commit("fix: later");
+      tagAt("pkl-v0.1.0", sha);
+
+      const result = plan("workflow_dispatch", { inputs: { release_sha: sha } });
+
+      assert.equal(result.status, 0, result.stderr);
+      assert.equal(output(), `mode=release\nsha=${sha}\nversion=0.1.0\nunit=pkl\n`);
+    });
+
+    it("plans checks for a chore(pkl) release subject in a repository without the pkl unit", () => {
+      const { commit, plan, output } = fixture();
+      const sha = commit("chore(pkl): release 0.1.0");
+
+      const result = plan("push");
+
+      assert.equal(result.status, 0, result.stderr);
+      assert.equal(output(), `mode=checks\nsha=${sha}\nversion=\nunit=\n`);
+    });
+
+    describe("fails, writes no plan, and names the cause", () => {
+      const fails =
+        (setup, message, event = "push") =>
+        () => {
+          const state = fixture();
+          const options = setup(state) ?? {};
+
+          const result = state.plan(event, options);
+
+          assert.equal(result.status, 1);
+          assert.match(result.stderr, message);
+          assert.match(result.stderr, /Nothing was tagged or published\./);
+          assert.equal(state.output(), "");
+          assert.deepEqual(state.posts(), []);
+        };
+
+      it(
+        "for a release-shaped pkl subject that is not exact",
+        fails(({ pklRelease }) => {
+          pklRelease("1.2.0", {}, "chore(pkl): release 1.2.0 (#7)");
+        }, /"chore\(pkl\): release 1\.2\.0 \(#7\)" is not a Release Commit: its subject must be exactly "chore\(pkl\): release X\.Y\.Z"/),
+      );
+
+      it(
+        "when pkl/CHANGELOG.md does not start with the version's notes",
+        fails(({ pklRelease }) => {
+          pklRelease("0.2.0", { "pkl/CHANGELOG.md": "# Changelog\n\n## 0.1.0\n\n* old\n" });
+        }, /Release Commit \w+ for pkl 0\.2\.0: pkl\/CHANGELOG\.md must start with a 0\.2\.0 section with notes, not 0\.1\.0/),
+      );
+
+      it(
+        "when the pkl tag exists at another commit",
+        fails(({ base, pklRelease, tagAt }) => {
+          pklRelease("0.1.0");
+          tagAt("pkl-v0.1.0", base);
+        }, /pkl-v0\.1\.0 exists at \w+, not \w+; a tagged version is consumed/),
+      );
+
+      it(
+        "for a publish_tag of the pkl unit, and names release_sha",
+        fails(
+          ({ pklRelease, tagAt }) => {
+            const sha = pklRelease("0.1.0");
+            tagAt("pkl-v0.1.0", sha);
+            return { inputs: { publish_tag: "pkl-v0.1.0" } };
+          },
+          /publish_tag pkl-v0\.1\.0 names a pkl release, which has nothing to publish; finish its release with release_sha=[0-9a-f]{40}\./,
+          "workflow_dispatch",
+        ),
+      );
+    });
+  });
+
   it("refuses to run outside GitHub Actions and writes no plan", () => {
     const { repo, root, posts, output } = fixture();
 
@@ -434,6 +556,108 @@ describe("devkit release create", () => {
       posts().map((post) => post.split(" ")[0]),
       [`repos/${REPO}/releases`],
     );
+  });
+
+  describe("with the pkl unit", () => {
+    const PACKAGE = "devkit@0.1.0 devkit@0.1.0.sha256 devkit@0.1.0.zip devkit@0.1.0.zip.sha256";
+
+    it("tags, creates a draft, attaches the package files, then publishes it without Latest", () => {
+      const { root, pklRelease, create, posts } = fixture();
+      const sha = pklRelease("0.1.0");
+
+      const first = create("--sha", sha);
+      const second = create("--sha", sha);
+
+      assert.equal(first.status, 0, first.stderr);
+      assert.match(
+        first.stdout,
+        /✓ created tag pkl-v0\.1\.0, draft release pkl-v0\.1\.0, assets devkit@0\.1\.0, [^\n]* and published release pkl-v0\.1\.0/,
+      );
+      const [tag, draft, upload, publish] = posts();
+      assert.equal(tag, `repos/${REPO}/git/refs {"ref":"refs/tags/pkl-v0.1.0","sha":"${sha}"}`);
+      assert.deepEqual(JSON.parse(draft.slice(draft.indexOf("{"))), {
+        tag_name: "pkl-v0.1.0",
+        name: "pkl-v0.1.0",
+        body: NOTES,
+        draft: true,
+        prerelease: false,
+        make_latest: "false",
+      });
+      assert.equal(upload, `upload pkl-v0.1.0 ${PACKAGE}`);
+      assert.equal(
+        publish,
+        `repos/${REPO}/releases/pkl-v0.1.0 {"draft":false,"make_latest":"false"}`,
+      );
+      assert.equal(
+        readFileSync(join(root, "pkl.log"), "utf8"),
+        "pkl project package pkl -e VERSION=0.1.0 --output-path\n".repeat(2),
+      );
+      assert.equal(second.status, 0, second.stderr);
+      assert.match(second.stdout, /✓ pkl-v0\.1\.0 and its release exist at \w+; nothing to do/);
+      assert.equal(posts().length, 4);
+    });
+
+    it("finishes the draft of a failed upload on a rerun", () => {
+      const { root, pklRelease, create, posts } = fixture();
+      const sha = pklRelease("0.1.0");
+      writeFileSync(join(root, "fail-upload"), "");
+
+      const failed = create("--sha", sha);
+      rmSync(join(root, "fail-upload"));
+      const retried = create("--sha", sha);
+
+      assert.equal(failed.status, 1);
+      assert.match(
+        failed.stderr,
+        /upload failed \(HTTP 422\)[\s\S]*pkl-v0\.1\.0 exists at \w+, but its release is not published with all package files; run create again, or dispatch CI with release_sha=[0-9a-f]{40}\./,
+      );
+      assert.equal(retried.status, 0, retried.stderr);
+      assert.match(
+        retried.stdout,
+        /✓ created assets devkit@0\.1\.0, [^\n]* and published release pkl-v0\.1\.0/,
+      );
+      assert.deepEqual(
+        posts().map((post) => post.split(" ")[0]),
+        [
+          `repos/${REPO}/git/refs`,
+          `repos/${REPO}/releases`,
+          "upload",
+          `repos/${REPO}/releases/pkl-v0.1.0`,
+        ],
+      );
+    });
+
+    it("attaches only the missing package files", () => {
+      const { root, pklRelease, tagAt, releaseAt, create, posts } = fixture();
+      const sha = pklRelease("0.1.0");
+      tagAt("pkl-v0.1.0", sha);
+      releaseAt("pkl-v0.1.0", { draft: true });
+      mkdirSync(join(root, "github", "assets", "pkl-v0.1.0"), { recursive: true });
+      writeFileSync(join(root, "github", "assets", "pkl-v0.1.0", "devkit@0.1.0"), "{}");
+
+      const result = create("--sha", sha);
+
+      assert.equal(result.status, 0, result.stderr);
+      assert.deepEqual(posts(), [
+        "upload pkl-v0.1.0 devkit@0.1.0.sha256 devkit@0.1.0.zip devkit@0.1.0.zip.sha256",
+        `repos/${REPO}/releases/pkl-v0.1.0 {"draft":false,"make_latest":"false"}`,
+      ]);
+    });
+
+    it("refuses and creates nothing when pkl's publish check fails", () => {
+      const { root, pklRelease, create, posts } = fixture();
+      const sha = pklRelease("0.1.0");
+      writeFileSync(join(root, "fail-pkl"), "");
+
+      const result = create("--sha", sha);
+
+      assert.equal(result.status, 1);
+      assert.match(
+        result.stderr,
+        /pkl project package of pkl as 0\.1\.0 failed:\n.*already published with different contents\.\nNothing was tagged or released\./,
+      );
+      assert.deepEqual(posts(), []);
+    });
   });
 
   describe("refuses and creates nothing", () => {

@@ -9,11 +9,15 @@
  * broken afterwards would need a new version. A version already on npm is
  * skipped, so a rerun finishes a partial publish. npm authenticates itself,
  * through trusted publishing in GitHub Actions.
+ *
+ * A Release Commit of the pkl unit has no npm package: `--check` builds and
+ * checks its Pkl package instead, and without `--check` there is nothing to
+ * publish, because `release create` attaches the package to the release.
  */
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 
 import { CONFIG_FILE, parseConfig } from "../config.mjs";
 import { git } from "../git.mjs";
@@ -21,6 +25,7 @@ import { currentRepository } from "../github/gh.mjs";
 import { miseExec, outputTail } from "../mise.mjs";
 import { packageChangelogProblems } from "./package-changelog.mjs";
 import { commitTree, readJson } from "./packages.mjs";
+import { buildPackage } from "./pkl-package.mjs";
 import { compareVersions, STABLE_VERSION } from "./release-commit.mjs";
 import { releaseCommit, shaOption, short, taggedCommit } from "./release-state.mjs";
 
@@ -185,9 +190,8 @@ function pack(root, directory, out, config) {
   return join(out, tarballs[0]);
 }
 
-/** Pack and check every package of `sha` into `out`; it publishes nothing. */
-function packAll(root, sha, out, { check }) {
-  const { version, packages } = releaseCommit(sha);
+/** Pack and check every package of the npm Release Commit `sha` into `out`; it publishes nothing. */
+function packAll(root, { sha, version, packages }, out, { check }) {
   if (git(["rev-parse", "HEAD"]) !== sha) {
     throw new Error(`The checkout is not ${short(sha)}; check out the Release Commit.`);
   }
@@ -197,7 +201,7 @@ function packAll(root, sha, out, { check }) {
     );
   }
   if (!check) {
-    const tagged = taggedCommit(currentRepository(), version);
+    const tagged = taggedCommit(currentRepository(), `v${version}`);
     if (tagged !== sha) {
       throw new Error(
         tagged
@@ -275,7 +279,17 @@ export function publishRelease(sha, { check = false } = {}) {
   try {
     let packed;
     try {
-      packed = packAll(root, sha, out, { check });
+      const commit = releaseCommit(sha);
+      const { unit, version } = commit;
+      if (unit.name === "pkl") {
+        const tag = unit.tag(version);
+        if (!check) return [`${tag} has no npm package; release create attaches its Pkl package`];
+        const { directory } = unit;
+        const files = buildPackage({ root, sha, directory, version, tag, out });
+        const names = files.map((file) => basename(file)).join(", ");
+        return [`${tag} Pkl package ${names} is ready to release`];
+      }
+      packed = packAll(root, commit, out, { check });
     } catch (error) {
       throw new Error(`${error.message}\n${NOTHING}`, { cause: error });
     }

@@ -18,6 +18,7 @@ export const SCHEMA = {
     "package-changelogs": "boolean",
     pack: "string",
     verify: "string",
+    pkl: "string",
   },
 };
 

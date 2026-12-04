@@ -7,8 +7,8 @@ import {
   firstSection,
   hasNotes,
   insertSection,
-  releaseSubjectVersion,
 } from "../src/release/release-commit.mjs";
+import { NPM_SUBJECT, PKL_SUBJECT, shapedUnitName } from "../src/release/units.mjs";
 
 describe("release commit rules", () => {
   it("orders versions numerically", () => {
@@ -17,10 +17,20 @@ describe("release commit rules", () => {
     assert.equal(compareVersions("2.0.0", "2.0.0"), 0);
   });
 
-  it("reads the version only from an exact release subject", () => {
-    assert.equal(releaseSubjectVersion("chore: release 1.2.3"), "1.2.3");
-    assert.equal(releaseSubjectVersion("chore: release 1.2.3 (#4)"), "");
-    assert.equal(releaseSubjectVersion("feat: release notes"), "");
+  it("reads the version only from an exact release subject of the unit", () => {
+    assert.equal(NPM_SUBJECT.subjectVersion("chore: release 1.2.3"), "1.2.3");
+    assert.equal(NPM_SUBJECT.subjectVersion("chore: release 1.2.3 (#4)"), "");
+    assert.equal(NPM_SUBJECT.subjectVersion("feat: release notes"), "");
+    assert.equal(NPM_SUBJECT.subjectVersion("chore(pkl): release 1.2.3"), "");
+    assert.equal(PKL_SUBJECT.subjectVersion("chore(pkl): release 1.2.3"), "1.2.3");
+    assert.equal(PKL_SUBJECT.subjectVersion("chore: release 1.2.3"), "");
+  });
+
+  it("names the unit of a release-shaped subject, valid or not", () => {
+    assert.equal(shapedUnitName("chore: release 1.2.0 (#7)"), "npm");
+    assert.equal(shapedUnitName("chore(pkl): release 1.2.0 (#7)"), "pkl");
+    assert.equal(shapedUnitName("chore(pkl): releases"), "");
+    assert.equal(shapedUnitName("chore(deps): release 1.2.0"), "");
   });
 
   it("reads the version and notes of the first section in both heading forms", () => {

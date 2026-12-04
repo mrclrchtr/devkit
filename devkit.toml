@@ -1,3 +1,7 @@
 [land]
 # Labels that the printed `gh issue close` commands remove.
 remove-labels = ["claimed"]
+
+[release]
+# The Hook Baseline's Pkl package is the pkl Release Unit (pkl-v* tags).
+pkl = "pkl"

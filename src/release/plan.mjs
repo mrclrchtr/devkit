@@ -2,25 +2,27 @@
  * Plan a CI run from its GitHub Actions event: `checks` for pull requests and
  * ordinary pushes, `release` for a valid Release Commit at the tip of a main
  * push, and the retries of a manual run, `release` for `release_sha` and
- * `publish` for `publish_tag`. It writes `mode`, `sha`, and `version` to
- * GITHUB_OUTPUT, so later jobs check out the planned commit.
+ * `publish` for `publish_tag`. It writes `mode`, `sha`, `version`, and the
+ * Release Unit `unit` to GITHUB_OUTPUT, so later jobs check out the planned
+ * commit and run the steps of its unit.
  *
- * A push whose tip subject starts with `chore: release` but breaks a rule
+ * A push whose tip subject starts like a Release Commit but breaks a rule
  * fails instead of running as an ordinary push, so a broken release does not
  * pass silently. A version is consumed by its tag: a tag at another commit
- * fails the plan.
+ * fails the plan. The pkl unit has nothing to publish after its release, so
+ * `publish_tag` takes only npm tags.
  */
 import { appendFileSync, readFileSync } from "node:fs";
 
 import { git } from "../git.mjs";
-import { isReleaseShaped, STABLE_VERSION } from "./release-commit.mjs";
+import { STABLE_VERSION } from "./release-commit.mjs";
 import {
+  isReleaseShaped,
   releaseCommit,
   releaseOf,
   requireOnMain,
   requireReleasable,
   short,
-  subjectOf,
   taggedCommit,
 } from "./release-state.mjs";
 
@@ -33,25 +35,31 @@ const isSha = (value) => /^[0-9a-f]{40}$/.test(value ?? "");
 
 function releasePlan(repo, sha, head) {
   requireOnMain(sha, head);
-  const { version } = releaseCommit(sha);
-  requireReleasable(repo, sha, version, head);
-  return { mode: "release", sha, version };
+  const { unit, version } = releaseCommit(sha);
+  requireReleasable(repo, sha, unit, version, head);
+  return { mode: "release", sha, version, unit: unit.name, tag: unit.tag(version) };
 }
 
 function publishPlan(repo, tag, head) {
+  if (tag.startsWith("pkl-v")) {
+    const sha = taggedCommit(repo, tag) ?? "<the full SHA of its Release Commit>";
+    throw new Error(
+      `publish_tag ${tag} names a pkl release, which has nothing to publish; finish its release with release_sha=${sha}.`,
+    );
+  }
   const version = tag.replace(/^v/, "");
   if (!tag.startsWith("v") || !STABLE_VERSION.test(version)) {
     throw new Error(`publish_tag ${tag} is not a release tag vX.Y.Z; give a tag such as v1.2.0.`);
   }
-  const sha = taggedCommit(repo, version);
+  const sha = taggedCommit(repo, tag);
   if (!sha) throw new Error(`publish_tag ${tag} does not exist; release with release_sha instead.`);
-  const release = releaseOf(repo, version);
+  const release = releaseOf(repo, tag);
   if (!release || release.draft) {
     throw new Error(`${tag} has no published GitHub release; finish it with release_sha=${sha}.`);
   }
   requireOnMain(sha, head);
   releaseCommit(sha);
-  return { mode: "publish", sha, version };
+  return { mode: "publish", sha, version, unit: "npm", tag };
 }
 
 function dispatchPlan(repo, inputs, checks) {
@@ -91,10 +99,10 @@ export function planRun() {
   if (git(["rev-parse", "HEAD"]) !== head) {
     throw new Error(`The checkout is not the event commit ${short(head)}; check out GITHUB_SHA.`);
   }
-  const checks = { mode: "checks", sha: head, version: "" };
+  const checks = { mode: "checks", sha: head, version: "", unit: "" };
   const payload = JSON.parse(readFileSync(eventPath, "utf8"));
   if (event === "workflow_dispatch") return dispatchPlan(repo, payload.inputs, checks);
-  if (event !== "push" || ref !== MAIN_REF || !isReleaseShaped(subjectOf(head))) return checks;
+  if (event !== "push" || ref !== MAIN_REF || !isReleaseShaped(head)) return checks;
   return releasePlan(repo, head, head);
 }
 
@@ -106,11 +114,11 @@ export function releasePlanCommand(argv, log = console.log) {
   } catch (error) {
     throw new Error(`${error.message}\n${NOTHING}`, { cause: error });
   }
-  const output = `mode=${plan.mode}\nsha=${plan.sha}\nversion=${plan.version}\n`;
+  const output = `mode=${plan.mode}\nsha=${plan.sha}\nversion=${plan.version}\nunit=${plan.unit}\n`;
   if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, output);
   log(
     plan.mode === "checks"
       ? `✓ checks for ${short(plan.sha)}`
-      : `✓ ${plan.mode} v${plan.version} at ${short(plan.sha)}`,
+      : `✓ ${plan.mode} ${plan.tag} at ${short(plan.sha)}`,
   );
 }

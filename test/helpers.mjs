@@ -97,3 +97,31 @@ export function pushedRepository(root, env) {
 export function devkit(cwd, env, ...args) {
   return spawnSync(process.execPath, [bin, ...args], { cwd, env, encoding: "utf8" });
 }
+
+/** The files of a repository that releases `pkl/` as the pkl unit. */
+export const PKL_UNIT_FILES = {
+  "devkit.toml": '[release]\npkl = "pkl"\n',
+  "pkl/PklProject": 'amends "pkl:Project"\n',
+};
+
+/**
+ * A stand-in for mise in `tools` that runs only `pkl project package <dir> -e
+ * VERSION=X.Y.Z --output-path <out>`: it logs the call to `pkl.log` in `root`
+ * with the base name of `<dir>`, needs `<dir>/PklProject`, fails like pkl's
+ * publish check while `fail-pkl` exists, and writes the four files of the
+ * package `devkit@X.Y.Z` with a zip URL on the release `pkl-vX.Y.Z`, or on
+ * `vX.Y.Z` while `wrong-url` exists.
+ */
+export function pklStandIn(tools, root) {
+  standIn(tools, "mise", [
+    '[ "$1 $2 $3 $4 $5" = "exec -- pkl project package" ] || exit 3',
+    "dir=$6; version=${8#VERSION=}; out=${10}",
+    `echo "pkl project package \${dir##*/} $7 $8 $9" >> "${root}/pkl.log"`,
+    '[ -f "$dir/PklProject" ] || { echo "Cannot find PklProject in $dir"; exit 1; }',
+    `[ -f "${root}/fail-pkl" ] && { echo "Package devkit@$version was already published with different contents."; exit 1; }`,
+    'mkdir -p "$out"',
+    `prefix=pkl-v; [ -f "${root}/wrong-url" ] && prefix=v`,
+    `printf '{"version":"%s","packageZipUrl":"https://example.invalid/%s%s/devkit@%s.zip"}' "$version" "$prefix" "$version" "$version" > "$out/devkit@$version"`,
+    'for end in .sha256 .zip .zip.sha256; do echo x > "$out/devkit@$version$end"; done',
+  ]);
+}

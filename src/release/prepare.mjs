@@ -1,13 +1,14 @@
 /**
- * Prepare a release in the working tree for editing: select the version, set it
- * in the root manifest and in every public package of `packages` in the
- * `[release]` table of `devkit.toml`, insert git-cliff's draft as the first
- * `CHANGELOG.md` section, and refresh a `bun.lock`, which records workspace
+ * Prepare a release of one Release Unit in the working tree for editing:
+ * select the version, set it in the files that carry it (for the npm unit the
+ * root manifest and every public package of `packages` in the `[release]`
+ * table of `devkit.toml`), insert git-cliff's draft as the first section of
+ * the unit's changelog, and refresh a `bun.lock`, which records workspace
  * versions. It never commits, tags, or pushes.
  *
- * A version is consumed only by its `vX.Y.Z` tag. Re-preparing an untagged
- * version keeps its curated notes and drafts only the commits after its last
- * Release Commit; package drafts always span the whole release.
+ * A version is consumed only by its tag. Re-preparing an untagged version
+ * keeps its curated notes and drafts only the commits after its last Release
+ * Commit; package drafts always span the whole release.
  *
  * Every tool runs in the repository root: git-cliff drafts only the commits of
  * its working directory when that is a subdirectory.
@@ -19,27 +20,26 @@ import { parseArgs } from "node:util";
 import { loadConfig } from "../config.mjs";
 import { git, runGit } from "../git.mjs";
 import { miseExec, outputTail } from "../mise.mjs";
-import { readJson, releasePackages, workingTree } from "./packages.mjs";
+import { workingTree } from "./packages.mjs";
 import {
   compareVersions,
   firstSection,
   hasNotes,
   insertSection,
-  releaseSubjectVersion,
   STABLE_VERSION,
 } from "./release-commit.mjs";
+import { releaseUnit } from "./units.mjs";
 
 const MAIN = "main";
-const CHANGELOG = "CHANGELOG.md";
 const UNCHANGED = "Nothing changed.";
 
-export const USAGE = "Usage: devkit release prepare [--version <X.Y.Z>]";
+export const USAGE = "Usage: devkit release prepare [--version <X.Y.Z>] [--unit <npm|pkl>]";
 
 /** Run a tool through mise in `root` and return its stdout; `unchanged` ends the error. */
-function runTool(root, args, unchanged) {
+function runTool(root, args, unchanged, env) {
   let result;
   try {
-    result = miseExec(args, { cwd: root });
+    result = miseExec(args, { cwd: root, env });
   } catch (error) {
     throw new Error(`${error.message} ${unchanged}`, { cause: error });
   }
@@ -79,60 +79,69 @@ function requireCleanMain() {
   }
 }
 
-/** The newest stable `vX.Y.Z` tag that HEAD contains, as `X.Y.Z`, or "". */
-function latestVersion() {
+/** The newest stable tag of `unit` that HEAD contains, as `X.Y.Z`, or "". */
+function latestVersion(unit) {
   return (
-    git(["tag", "--list", "v*.*.*", "--merged", "HEAD"])
+    git(["tag", "--list", `${unit.tagPrefix}*.*.*`, "--merged", "HEAD"])
       .split("\n")
-      .map((tag) => tag.slice(1))
+      .map((tag) => tag.slice(unit.tagPrefix.length))
       .filter((version) => STABLE_VERSION.test(version))
       .sort(compareVersions)
       .at(-1) ?? ""
   );
 }
 
-const isTagged = (version) => git(["tag", "--list", `v${version}`]) !== "";
+const isTagged = (unit, version) => git(["tag", "--list", unit.tag(version)]) !== "";
 
 /** Whether `version` is prepared but not released: stable, untagged, and newer than `previous`. */
-function isPending(version, previous) {
+function isPending(unit, version, previous) {
   return (
     STABLE_VERSION.test(version ?? "") &&
-    !isTagged(version) &&
+    !isTagged(unit, version) &&
     (!previous || compareVersions(version, previous) > 0)
   );
 }
 
-function selectVersion(root, requested, current, previous) {
+function selectVersion(root, unit, requested, current, previous) {
   let version = requested;
   if (!version) {
-    version = isPending(current, previous)
+    version = isPending(unit, current, previous)
       ? current
-      : runTool(root, ["git-cliff", "--bumped-version"], UNCHANGED).trim().replace(/^v/, "");
+      : runTool(
+          root,
+          ["git-cliff", "--bumped-version", ...unit.cliffArgs],
+          UNCHANGED,
+          unit.cliffEnv,
+        )
+          .trim()
+          .replace(new RegExp(`^(${unit.tagPrefix}|v)`), "");
     // git-cliff answers with the latest tag when nothing since it is release-relevant.
     if (version === previous) {
-      throw new Error(`No release-relevant commits since v${previous}. ${UNCHANGED}`);
+      throw new Error(`No release-relevant commits since ${unit.tag(previous)}. ${UNCHANGED}`);
     }
   }
   if (!STABLE_VERSION.test(version)) {
     throw new Error(`${version} is not a stable version X.Y.Z. ${UNCHANGED}`);
   }
-  if (isTagged(version)) {
+  if (isTagged(unit, version)) {
     throw new Error(
-      `v${version} exists; a tagged version is consumed. Choose a newer version. ${UNCHANGED}`,
+      `${unit.tag(version)} exists; a tagged version is consumed. Choose a newer version. ${UNCHANGED}`,
     );
   }
   if (previous && compareVersions(version, previous) <= 0) {
-    throw new Error(`${version} must be newer than the latest tag v${previous}. ${UNCHANGED}`);
+    throw new Error(
+      `${version} must be newer than the latest tag ${unit.tag(previous)}. ${UNCHANGED}`,
+    );
   }
   return version;
 }
 
-/** The newest Release Commit for `version` on the first-parent history since `previous`, or "". */
-function lastReleaseCommit(version, previous) {
-  const range = previous ? [`v${previous}..HEAD`] : ["HEAD"];
+/** The newest Release Commit of `unit` for `version` on the first-parent history since `previous`, or "". */
+function lastReleaseCommit(unit, version, previous) {
+  const range = previous ? [`${unit.tag(previous)}..HEAD`] : ["HEAD"];
   for (const line of git(["log", "--first-parent", "--format=%H %s", ...range]).split("\n")) {
     const separator = line.indexOf(" ");
-    if (releaseSubjectVersion(line.slice(separator + 1)) === version) {
+    if (unit.subjectVersion(line.slice(separator + 1)) === version) {
       return line.slice(0, separator);
     }
   }
@@ -150,34 +159,26 @@ function setVersion(path, version) {
 }
 
 /** Collect every input and check every rule; it writes nothing. */
-function plan(root, requested) {
-  const config = loadConfig(root).release;
+function plan(root, unitName, requested) {
+  const unit = unchangedOnError(() => releaseUnit(loadConfig(root).release, unitName));
   requireCleanMain();
-  const tree = workingTree(root);
-  const packages = unchangedOnError(() =>
-    releasePackages(tree, config.packages ?? []).map(({ directory }) => directory),
-  );
-  const changelogPath = join(root, CHANGELOG);
+  const { current, manifests, packages } = unchangedOnError(() => unit.read(workingTree(root)));
+  const changelogPath = join(root, unit.changelog);
   const changelog = existsSync(changelogPath)
     ? readFileSync(changelogPath, "utf8")
     : "# Changelog\n";
-  const previous = latestVersion();
-  const version = selectVersion(
-    root,
-    requested,
-    unchangedOnError(() => readJson(tree, "package.json")).version,
-    previous,
-  );
+  const previous = latestVersion(unit);
+  const version = selectVersion(root, unit, requested, current, previous);
   const firstVersion = firstSection(changelog).version;
-  if (firstVersion !== version && isPending(firstVersion, previous)) {
+  if (firstVersion !== version && isPending(unit, firstVersion, previous)) {
     throw new Error(
-      `${CHANGELOG} starts with untagged ${firstVersion}; rename that heading to ${version} and commit, or prepare ${firstVersion}. ${UNCHANGED}`,
+      `${unit.changelog} starts with untagged ${firstVersion}; rename that heading to ${version} and commit, or prepare ${firstVersion}. ${UNCHANGED}`,
     );
   }
   const reprepared = firstVersion === version;
   // Only a re-prepare keeps the notes of the commits before its last Release Commit.
   const since =
-    (reprepared && lastReleaseCommit(version, previous)) || (previous && `v${previous}`);
+    (reprepared && lastReleaseCommit(unit, version, previous)) || (previous && unit.tag(previous));
   const cliff = (range, ...args) =>
     runTool(
       root,
@@ -185,12 +186,14 @@ function plan(root, requested) {
         "git-cliff",
         ...(range ? [`${range}..HEAD`] : ["--unreleased"]),
         "--tag",
-        `v${version}`,
+        unit.tag(version),
         "--strip",
         "all",
+        ...unit.cliffArgs,
         ...args,
       ],
       UNCHANGED,
+      unit.cliffEnv,
     );
   const draft = cliff(since).trim();
   if (!reprepared && !hasNotes(draft)) {
@@ -198,28 +201,28 @@ function plan(root, requested) {
       `No release-relevant commits since ${since || "the first commit"}. ${UNCHANGED}`,
     );
   }
-  const packageDrafts = packages.flatMap((directory) => {
+  const packageDrafts = packages.flatMap(({ directory }) => {
     // Drop the version heading; a package draft is a list under the release.
-    const notes = cliff(previous && `v${previous}`, "--include-path", `${directory}/**`)
+    const notes = cliff(previous && unit.tag(previous), "--include-path", `${directory}/**`)
       .replace(/^## .*\n?/m, "")
       .trim();
     return hasNotes(notes) ? [{ directory, notes }] : [];
   });
-  return { version, previous, since, reprepared, changelog, packages, draft, packageDrafts };
+  return { unit, version, previous, since, reprepared, changelog, manifests, draft, packageDrafts };
 }
 
 /** Prepare the release in the working tree and return what the report shows. */
-function prepareRelease(root, requested) {
-  const prepared = plan(root, requested);
-  const { version, reprepared, changelog, packages, draft } = prepared;
-  const manifests = ["package.json", ...packages.map((directory) => `${directory}/package.json`)];
+function prepareRelease(root, unitName, requested) {
+  const prepared = plan(root, unitName, requested);
+  const { unit, version, reprepared, changelog, manifests, draft } = prepared;
   const changed = manifests.filter((path) => setVersion(join(root, path), version));
-  if (!reprepared) {
-    writeFileSync(join(root, CHANGELOG), insertSection(changelog, draft));
-    changed.push(CHANGELOG);
-  }
   // bun.lock records the versions of workspace packages, not the root's.
-  if (existsSync(join(root, "bun.lock")) && changed.some((path) => path.includes("/"))) {
+  const workspaceChanged = changed.some((path) => path.includes("/"));
+  if (!reprepared) {
+    writeFileSync(join(root, unit.changelog), insertSection(changelog, draft));
+    changed.push(unit.changelog);
+  }
+  if (existsSync(join(root, "bun.lock")) && workspaceChanged) {
     runTool(
       root,
       ["bun", "install", "--lockfile-only"],
@@ -230,11 +233,11 @@ function prepareRelease(root, requested) {
   return { ...prepared, changed };
 }
 
-function report({ version, previous, since, reprepared, changed, draft, packageDrafts }) {
+function report({ unit, version, previous, since, reprepared, changed, draft, packageDrafts }) {
   const lines = [
-    `# Prepared ${version}`,
+    `# Prepared ${unit.label(version)}`,
     "",
-    `- Previous tag: ${previous ? `v${previous}` : "none"}`,
+    `- Previous tag: ${previous ? unit.tag(previous) : "none"}`,
     `- Commits: ${since ? `${since}..HEAD` : "all"}`,
     `- Changed files: ${changed.join(", ") || "none"}`,
     "",
@@ -243,19 +246,19 @@ function report({ version, previous, since, reprepared, changed, draft, packageD
     lines.push(
       `## Re-prepared ${version}`,
       "",
-      `${CHANGELOG} already starts with ${version}; its notes stay. Work in these new commits where relevant:`,
+      `${unit.changelog} already starts with ${version}; its notes stay. Work in these new commits where relevant:`,
       "",
       hasNotes(draft) ? draft : "(no new release-relevant commits)",
       "",
     );
   } else {
-    lines.push("## Draft", "", `${CHANGELOG} now starts with this draft:`, "", draft, "");
+    lines.push("## Draft", "", `${unit.changelog} now starts with this draft:`, "", draft, "");
   }
   if (packageDrafts.length > 0) {
     lines.push(
       "## Package drafts",
       "",
-      `Commits since ${previous ? `v${previous}` : "the first commit"} per package:`,
+      `Commits since ${previous ? unit.tag(previous) : "the first commit"} per package:`,
       "",
     );
     for (const { directory, notes } of packageDrafts) {
@@ -265,8 +268,8 @@ function report({ version, previous, since, reprepared, changed, draft, packageD
   lines.push(
     "## Next steps",
     "",
-    `1. Curate the first ${CHANGELOG} section; it becomes the GitHub release body.`,
-    `2. Review the diff, commit "chore: release ${version}" (--allow-empty when nothing changed), and push ${MAIN}.`,
+    `1. Curate the first ${unit.changelog} section; it becomes the GitHub release body.`,
+    `2. Review the diff, commit "${unit.subject(version)}" (--allow-empty when nothing changed), and push ${MAIN}.`,
   );
   return lines.join("\n");
 }
@@ -274,10 +277,13 @@ function report({ version, previous, since, reprepared, changed, draft, packageD
 export function releasePrepare(argv, log = console.log) {
   let values;
   try {
-    ({ values } = parseArgs({ args: argv, options: { version: { type: "string" } } }));
+    ({ values } = parseArgs({
+      args: argv,
+      options: { version: { type: "string" }, unit: { type: "string", default: "npm" } },
+    }));
   } catch (error) {
     throw new Error(`${error.message}\n${USAGE}`, { cause: error });
   }
   const root = git(["rev-parse", "--show-toplevel"]);
-  log(report(prepareRelease(root, values.version)));
+  log(report(prepareRelease(root, values.unit, values.version)));
 }
