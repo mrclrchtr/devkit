@@ -384,6 +384,10 @@ node --test                    # or: bun test
 hk check --all                 # all CI checks except commit messages and the online workflow audit
 ```
 
+The Git hooks run `bun install --frozen-lockfile` after branch switches,
+merges (including `git pull`), and rebases, so `node_modules` follows
+`bun.lock`.
+
 ## Releasing
 
 devkit releases itself with its own `devkit release` commands: the maintainer

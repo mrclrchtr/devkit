@@ -65,6 +65,32 @@ local commitmsg = new Mapping<String, Step> {
   ["check-conventional-commit"] = Builtins.check_conventional_commit
 }
 
+// Keeps node_modules in sync after pulls, merges, rebases, and branch switches.
+// A no-op install takes milliseconds; --frozen-lockfile never rewrites bun.lock.
+// --no-progress keeps bun's log readable without a TTY; hk prints it after the hook run.
+local installDependencies: Step = new {
+  check = "bun install --frozen-lockfile --no-progress"
+  output_summary = "combined"
+  stomp = true
+}
+
+local postcheckout = new Mapping<String, Step> {
+  ["install-dependencies"] = (installDependencies) {
+    step_condition = "is_branch_checkout"
+  }
+}
+
+// `git pull` merges (post-merge) or, with pull.rebase/branch.*.rebase, rebases (post-rewrite).
+local postmerge = new Mapping<String, Step> {
+  ["install-dependencies"] = installDependencies
+}
+
+local postrewrite = new Mapping<String, Step> {
+  ["install-dependencies"] = (installDependencies) {
+    step_condition = "hook_args == 'rebase'"
+  }
+}
+
 // The tests see the variables of a GitHub Actions run also on a laptop, so a test
 // that leaks the runner's environment into devkit fails before the push, not in CI.
 // test/helpers.mjs isolatedEnv() strips them; a test that needs one sets it itself.
@@ -125,6 +151,18 @@ hooks {
     stage = false
     fail_on_fix = true
     steps = precommit
+  }
+
+  ["post-checkout"] {
+    steps = postcheckout
+  }
+
+  ["post-merge"] {
+    steps = postmerge
+  }
+
+  ["post-rewrite"] {
+    steps = postrewrite
   }
 
   ["check"] {
