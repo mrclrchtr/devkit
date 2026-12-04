@@ -1,0 +1,134 @@
+---
+name: setup-devkit
+description: "Set up a repository on the devkit standard, or align an existing one with it."
+disable-model-invocation: true
+compatibility: Requires Git, mise, and a repository with Node.js or Bun (pnpm, Bun, or npm).
+---
+
+# Set up devkit
+
+Bring the repository onto the devkit standard: a new one gets each area's target state; an existing one keeps its own tools and checks and loses only what the standard replaces. Out of scope: CI, glossary and ADR conventions, and shared skills.
+
+devkit's README is the reference for details: `node_modules/@mrclrchtr/devkit/README.md` once area 3 is done, before that <https://github.com/mrclrchtr/devkit/blob/main/README.md>. `<pm>` below is the repository's package manager (`pnpm`, `bun`, or `npm`).
+
+## 1. Survey
+
+Read each area's files below and record its state: *matches*, *missing*, or the list of deviations.
+
+Done when every area has a state, and every step, hook, rule, and script the standard would remove or replace is named with what it does.
+
+## 2. Show and ask
+
+Show one table: area, current state, target state, and what is removed or replaced. Then ask the maintainer, one area at a time, before any change that removes or replaces existing behavior; an addition needs no question. Name the replacement each time, for example "commitlint goes; the baseline's `check-conventional-commit` and `breaking-type` steps check the message; these commitlint rules have no replacement: …".
+
+Done when every area with a removal or replacement has an answer.
+
+## 3. Apply
+
+Apply the accepted changes area by area, in the order below: each needs the ones before it. Commit each area on its own, following the repository's commit conventions.
+
+Done when each area passes its check.
+
+## 4. Report
+
+Report per area: changed, kept by the maintainer's answer, or already matching, and the output of each check.
+
+## Areas
+
+### 1. mise
+
+Target, in the repository's mise configuration (`mise.toml` or `.mise.toml`):
+
+- `[settings] minimum_release_age = "7d"`.
+- `[tools]` pins `hk` (2.15.0 or newer) and `gitleaks` to exact versions: an existing pin, or what `mise latest <tool>` prints once the release age is set. A gitleaks from another source, such as an npm package, moves to mise.
+- The task that installs the Git hooks:
+
+  ```toml
+  [tasks.hooks]
+  description = "Install git hooks (via hk, using mise)"
+  run = "hk install --mise"
+  ```
+
+The project's other tools stay the repository's choice.
+
+Check: `mise trust && mise install` succeeds (it also updates an existing `mise.lock`), and `mise exec -- hk --version` prints 2.15.0 or newer. Run `mise run hooks` after area 4.
+
+### 2. Package manager cooldown
+
+Target: packages install only after 7 days, except `@mrclrchtr/devkit`, which Renovate proposes without a cooldown.
+
+- pnpm, in `pnpm-workspace.yaml` (minutes): `minimumReleaseAge: 10080` and `'@mrclrchtr/devkit'` in `minimumReleaseAgeExclude`.
+- Bun, in the `[install]` table of `bunfig.toml` (seconds): `minimumReleaseAge = 604800` and `"@mrclrchtr/devkit"` in `minimumReleaseAgeExcludes`.
+- Another package manager: report that the standard has no setting for it.
+
+Keep the repository's other excludes. Check: area 3 installs the current devkit even when it is younger than 7 days.
+
+### 3. `@mrclrchtr/devkit`
+
+Target: a devDependency at the exact current version (`npm view @mrclrchtr/devkit version`): `pnpm add -D --save-exact`, `bun add -d --exact`, or `npm install -D --save-exact`. A new repository without `package.json` asks the maintainer for the package manager first.
+
+`devkit.toml` holds only values that differ from the defaults; README section "Configuration" lists the keys. Without such values there is no file.
+
+Check: `<pm> exec devkit` prints the usage with the command list.
+
+### 4. `hk.pkl` on the Hook Baseline
+
+Target: a normal hk configuration that imports the Hook Baseline, the released Pkl package `devkit`. Take the newest `pkl-vX.Y.Z` tag of `git ls-remote --tags --refs https://github.com/mrclrchtr/devkit.git 'pkl-v*'`. The baseline's steps and hooks are in README section "Hook Baseline".
+
+```pkl
+amends "hk:/Config.pkl"
+
+import "hk:/Builtins.pkl"
+import "package://github.com/mrclrchtr/devkit/releases/download/pkl-vX.Y.Z/devkit@X.Y.Z#/hk.pkl" as devkit
+
+steps = (devkit.steps) {
+  // The repository's own steps, and overrides of baseline steps.
+}
+
+hooks = (devkit.hooks("<frozen install command>")) {
+  // The repository's own hooks and hook steps, such as `check`.
+}
+```
+
+Moving an existing file onto it:
+
+- **hk's URIs.** `hk:/Config.pkl` and `hk:/Builtins.pkl` replace the `package://github.com/jdx/hk/...` URLs; the module needs the same URIs.
+- **Own steps stay**, with their comments. Shared pre-commit steps go into `steps`, which hk runs in `pre-commit`, `fix`, and `check`; a step for one hook only goes into that hook's `steps`. hk's top-level settings such as `exclude` and `env` stay.
+- **Baseline steps leave the file**: every step and hook setting that README section "Hook Baseline" lists, including the repository's install steps in `post-checkout`, `post-merge`, and `post-rewrite`, whatever their names. A parameter the repository changed stays as an override inside `(devkit.steps) { ... }`, for example `["check-added-large-files"] { exclude = List("fixtures/**") }`; a spread such as `...devkit.steps` followed by the same key fails.
+- **Replaced tools**, removed only after the maintainer's yes in step 2, together with their configuration files and dependencies:
+  - commitlint, by `check-conventional-commit` and `breaking-type` (`!` or a `BREAKING CHANGE:` footer only on `feat`, `fix`, `perf`, `refactor`, `revert`); name the commitlint rules beyond these;
+  - `detect-private-key`, by gitleaks on the staged content;
+  - fixing on commit (`fix = true` in `pre-commit`), by the read-only pre-commit hook and an explicit `hk fix`.
+- **Install command**: the frozen install of the lockfile, the same table as `devkit worktree add`. Keep the flags of an existing frozen install command, such as `--no-progress`.
+
+  | Lockfile | Install command |
+  | --- | --- |
+  | `pnpm-lock.yaml` | `pnpm install --frozen-lockfile` |
+  | `bun.lock`, `bun.lockb` | `bun install --frozen-lockfile` |
+  | `package-lock.json` | `npm ci` |
+
+Check, all through `mise exec --`:
+
+1. `hk validate --deny-warnings` exits 0.
+2. `hk run pre-commit --all --plan` lists the repository's own steps and the baseline's, and none of the removed ones.
+3. With a change staged, `hk run pre-commit` passes.
+4. A message file with `ci!: test` makes `hk run commit-msg <file>` fail with the breaking-type error; `feat: test` passes.
+5. `mise run hooks` installs the Git hooks (hk records them as `hook.hk-*` entries of the Git config, not in `.git/hooks`); `git commit --allow-empty -m 'ci!: test'` then fails in the commit-msg hook.
+
+### 5. Renovate
+
+Target: `.github/renovate.json` extends `github>mrclrchtr/devkit` and keeps only rules for this repository. Renovate reads the preset from devkit's `main`, so compare with <https://raw.githubusercontent.com/mrclrchtr/devkit/main/default.json>: remove every setting, rule, and custom manager that the preset already contains with the same effect, and keep the rest. A Renovate configuration elsewhere (`renovate.json`, `.renovaterc`) moves to `.github/renovate.json`.
+
+Check: `npx --yes --package renovate -- renovate-config-validator --strict .github/renovate.json` passes.
+
+### 6. Agent workflow
+
+Target, in `AGENTS.md` or `CLAUDE.md`, whichever the repository has (`AGENTS.md` when it has neither):
+
+- Work in a Numbered Worktree: `<pm> exec devkit worktree add`; in an existing one, first `git merge --ff-only main`.
+- Before landing, run the code-review skill on the branch against `main`.
+- Land with `<pm> exec devkit land --expect <n> -- "<check>"`, where `<check>` is the repository's full check, for example `mise exec -- hk check --all --quiet`.
+
+A worktree or landing script of the repository's own is replaced only after step 2 listed what it does beyond `devkit worktree add`, `devkit worktree remove`, and `devkit land`, and the maintainer agreed; commands it runs in a new or removed worktree map to `setup` and `teardown` in `devkit.toml` (README section "`devkit worktree`").
+
+Check: `<pm> exec devkit worktree add` creates `<repository>-wtN` with the dependencies installed; remove it with `<pm> exec devkit worktree remove <N>` from the main checkout.

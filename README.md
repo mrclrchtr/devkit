@@ -520,6 +520,26 @@ Renovate reads the preset from devkit's `main` branch, so a change reaches
 every repository without a release. The repository's own `packageRules` come
 after the preset's and override them.
 
+## `setup-devkit` skill
+
+The agent skill `setup-devkit` sets up a new repository on the devkit standard
+and aligns an existing one. It surveys the mise configuration, the package
+manager's release cooldown, the `@mrclrchtr/devkit` devDependency and
+`devkit.toml`, `hk.pkl` on the [Hook Baseline](#hook-baseline), the
+[Renovate preset](#renovate-preset), and the agent workflow in `AGENTS.md` or
+`CLAUDE.md`. It shows each deviation, asks before it removes or replaces
+existing behavior, applies the changes, and runs each area's check. CI is not
+part of it.
+
+Install it into the repository with the [skills CLI](https://github.com/vercel-labs/skills)
+and invoke it by name (`/setup-devkit`); it is user-invoked only:
+
+```sh
+npx skills add mrclrchtr/devkit --skill setup-devkit
+```
+
+The skill lives in `skills/setup-devkit/`; the npm package does not ship it.
+
 ## Development
 
 ```sh
