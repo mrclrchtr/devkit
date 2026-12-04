@@ -32,12 +32,15 @@ export function temporaryDirectory(prefix) {
 }
 
 /**
- * An environment without the user's Git configuration and Git variables, with
- * `tools` first in PATH for stand-in scripts.
+ * An environment without the user's Git configuration, Git variables, and the
+ * GitHub Actions variables of a CI runner, with `tools` first in PATH for
+ * stand-in scripts. A test that needs a GITHUB_* variable sets it itself.
  */
 export function isolatedEnv(tools) {
   return {
-    ...Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith("GIT_"))),
+    ...Object.fromEntries(
+      Object.entries(process.env).filter(([key]) => !/^(GIT|GITHUB)_/.test(key)),
+    ),
     GIT_CONFIG_NOSYSTEM: "1",
     GIT_CONFIG_GLOBAL: "/dev/null",
     LC_ALL: "C",
