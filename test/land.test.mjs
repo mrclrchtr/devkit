@@ -7,6 +7,7 @@ import { afterEach, describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { failureSummary } from "../src/land/land.mjs";
+import { isolatedEnv } from "./helpers.mjs";
 
 const bin = fileURLToPath(new URL("../bin/devkit.mjs", import.meta.url));
 const directories = [];
@@ -25,12 +26,7 @@ function fixture() {
   directories.push(root);
   const main = join(root, "main");
   const feature = join(root, "feature");
-  const env = {
-    ...Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith("GIT_"))),
-    GIT_CONFIG_NOSYSTEM: "1",
-    GIT_CONFIG_GLOBAL: "/dev/null",
-    LC_ALL: "C",
-  };
+  const env = isolatedEnv();
   const git = (cwd, ...args) => {
     const result = spawnSync("git", args, { cwd, env, encoding: "utf8" });
     assert.equal(result.status, 0, result.stderr);

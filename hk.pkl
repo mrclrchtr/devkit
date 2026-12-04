@@ -65,21 +65,37 @@ local commitmsg = new Mapping<String, Step> {
   ["check-conventional-commit"] = Builtins.check_conventional_commit
 }
 
+// The tests see the variables of a GitHub Actions run also on a laptop, so a test
+// that leaks the runner's environment into devkit fails before the push, not in CI.
+// test/helpers.mjs isolatedEnv() strips them; a test that needs one sets it itself.
+local ciLikeEnv = new Mapping<String, String> {
+  ["GITHUB_ACTIONS"] = "true"
+  ["GITHUB_EVENT_NAME"] = "push"
+  ["GITHUB_EVENT_PATH"] = "/nonexistent/hk-test-event.json"
+  ["GITHUB_OUTPUT"] = "/nonexistent/hk-test-output"
+  ["GITHUB_REF"] = "refs/heads/main"
+  ["GITHUB_REPOSITORY"] = "leaked/github-repository"
+  ["GITHUB_SHA"] = "0123456789abcdef0123456789abcdef01234567"
+}
+
 // `hk check --all` (CI): the pre-commit checks plus the slower project checks.
 local checks = new Mapping<String, Step> {
   ...precommit
   ["test"] {
     check = "bun run --silent test"
+    env = ciLikeEnv
     stomp = true
   }
   // The oldest Node.js version in package.json engines, and Bun, which the README
   // supports: the canary from mise.toml until a stable release has `bun lint`.
   ["test-node22"] {
     check = "mise exec node@22 -- node --test"
+    env = ciLikeEnv
     stomp = true
   }
   ["test-bun"] {
     check = "bun test"
+    env = ciLikeEnv
     stomp = true
   }
   ["docs-links"] {

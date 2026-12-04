@@ -6,6 +6,8 @@ import { join } from "node:path";
 import { afterEach, describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 
+import { isolatedEnv } from "./helpers.mjs";
+
 const bin = fileURLToPath(new URL("../bin/devkit.mjs", import.meta.url));
 const directories = [];
 
@@ -30,13 +32,7 @@ function fixture() {
     '#!/bin/sh\n[ "$*" = "exec -- hk run commit-msg $6" ] || exit 2\ngrep -q "^feat" "$6" || { echo "not feat"; exit 1; }\n',
   );
   chmodSync(join(tools, "mise"), 0o755);
-  const env = {
-    ...Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith("GIT_"))),
-    GIT_CONFIG_NOSYSTEM: "1",
-    GIT_CONFIG_GLOBAL: "/dev/null",
-    LC_ALL: "C",
-    PATH: `${tools}:${process.env.PATH}`,
-  };
+  const env = isolatedEnv(tools);
   const git = (...args) => {
     const result = spawnSync("git", args, { cwd: repo, env, encoding: "utf8" });
     assert.equal(result.status, 0, result.stderr);

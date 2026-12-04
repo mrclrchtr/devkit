@@ -15,6 +15,8 @@ import { join } from "node:path";
 import { afterEach, describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 
+import { isolatedEnv } from "./helpers.mjs";
+
 const bin = fileURLToPath(new URL("../bin/devkit.mjs", import.meta.url));
 const directories = [];
 
@@ -29,12 +31,7 @@ function fixture() {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "devkit-worktree-test-")));
   directories.push(root);
   const main = join(root, "repo");
-  const env = {
-    ...Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith("GIT_"))),
-    GIT_CONFIG_NOSYSTEM: "1",
-    GIT_CONFIG_GLOBAL: "/dev/null",
-    LC_ALL: "C",
-  };
+  const env = isolatedEnv();
   const git = (cwd, ...args) => {
     const result = spawnSync("git", args, { cwd, env, encoding: "utf8" });
     assert.equal(result.status, 0, result.stderr);
@@ -74,7 +71,7 @@ describe("devkit worktree", () => {
     // The ceiling keeps git from finding a repository above the temporary directory.
     const result = spawnSync(process.execPath, [bin, "worktree", "remove", "1"], {
       cwd: outside,
-      env: { ...process.env, GIT_CEILING_DIRECTORIES: root, LC_ALL: "C" },
+      env: { ...isolatedEnv(), GIT_CEILING_DIRECTORIES: root },
       encoding: "utf8",
     });
 
