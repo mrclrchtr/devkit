@@ -6,6 +6,10 @@
 - Land finished work yourself: `node bin/devkit.mjs land --expect <n> -- "mise exec -- hk check --all --quiet"`. If it fails, stop and report.
 - Pushing `main` and releasing stay with the maintainer, who may delegate a release by invoking the `release` skill; see "Releasing" in `README.md`.
 
+## Consumers
+
+The repositories that use devkit: `mrclrchtr/supi` and `mrclrchtr/octalog-next`. Check them before changing a shared standard.
+
 ## Agent skills
 
 ### Issue tracker
