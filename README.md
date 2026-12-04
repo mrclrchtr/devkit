@@ -159,9 +159,9 @@ devkit land -- "bun run lint && bun run test"
 ## `devkit commits check`
 
 Check the commit messages of a range against the repository's `commit-msg`
-hook. The hook is the single source of the message rules: the standard rule is
-hk's `check_conventional_commit` step, and a repository adds its own rules as
-further steps of the hook.
+hook. The hook is the single source of the message rules: the standard rules
+are the steps of the [Hook Baseline](#hook-baseline), and a repository adds its
+own rules as further steps of the hook.
 
 ```sh
 devkit commits check --from <commit> [--to <commit>]
@@ -353,6 +353,76 @@ devkit release publish --sha <commit> [--check]
   read through an authenticated `gh` from `GITHUB_REPOSITORY`, else the
   checkout's GitHub repository.
 
+## Hook Baseline
+
+The Hook Baseline is the hk configuration that every repository using devkit
+shares ([ADR 0002](docs/adr/0002-shared-hook-baseline-as-pkl-package.md)):
+the Pkl module `pkl/hk.pkl`, released as the Pkl package `devkit` with the
+`pkl-vX.Y.Z` tags. It contains:
+
+- **Settings.** `default_branch = "main"` and `fail_fast = true`.
+- **pre-commit.** Read-only (`fix = false`, `stash = "none"`, `stage = false`):
+  a commit never rewrites a file. Fixes run explicitly through `hk fix`.
+- **Steps.** `check-merge-conflict`, `check-added-large-files`,
+  `trailing-whitespace`, and gitleaks on the staged files. hk runs the
+  top-level `steps` in the `pre-commit`, `fix`, and `check` hooks.
+- **commit-msg.** hk's `check-conventional-commit` and `breaking-type`, which
+  allows `!` or a `BREAKING CHANGE:` footer only on `feat`, `fix`, `perf`,
+  `refactor`, and `revert`, because the marker forces a major release.
+- **Install hooks.** `post-checkout` (branch switches), `post-merge`
+  (including `git pull`), and `post-rewrite` (rebases) run `installCommand`.
+
+A repository's `hk.pkl` amends the module and sets `installCommand`, the
+command that installs the dependencies with a frozen lockfile. mise pins hk,
+pkl, and gitleaks; the hk version must match the one the module imports.
+
+```pkl
+amends "package://github.com/mrclrchtr/devkit/releases/download/pkl-vX.Y.Z/devkit@X.Y.Z#/hk.pkl"
+
+installCommand = "pnpm install --frozen-lockfile"
+```
+
+The repository extends the exported mappings `steps` and `hooks`, overrides a
+baseline step's parameters, and sets hk's top-level settings such as
+`exclude`. hk's builtin steps come through the module's `Builtins`, so the file
+names no hk version; the `local builtins = Builtins` line is required, because
+the `pkl` CLI does not resolve the inherited `Builtins` inside nested objects.
+
+```pkl
+amends "package://github.com/mrclrchtr/devkit/releases/download/pkl-vX.Y.Z/devkit@X.Y.Z#/hk.pkl"
+
+local builtins = Builtins
+
+installCommand = "bun install --frozen-lockfile --no-progress"
+
+exclude = List("node_modules")
+
+// Added to the baseline steps of pre-commit, fix, and check.
+steps {
+  // Overrides a parameter of a baseline step.
+  ["check-added-large-files"] {
+    exclude = List("fixtures/**")
+  }
+  ["biome"] = builtins.biome
+}
+
+hooks {
+  ["check"] {
+    steps {
+      ["test"] {
+        check = "bun test"
+      }
+    }
+  }
+}
+```
+
+hk evaluates `hk.pkl` with its own Pkl evaluator and downloads the package on
+the first run; later runs use its cache. `hk validate` warns that it ignores
+the property `installCommand`; the warning is expected. devkit's own `hk.pkl`
+amends `pkl/hk.pkl` by relative path, so its hooks run every change of the
+module before it is released.
+
 ## Renovate preset
 
 `default.json` is the Renovate standard of our repositories:
@@ -384,7 +454,9 @@ node --test                    # or: bun test
 hk check --all                 # all CI checks except commit messages and the online workflow audit
 ```
 
-The Git hooks run `bun install --frozen-lockfile` after branch switches,
+`hk.pkl` amends the [Hook Baseline](#hook-baseline) in `pkl/hk.pkl` and adds
+devkit's own steps. The pre-commit hook only checks; `hk fix` applies the
+fixes. The Git hooks run `bun install --frozen-lockfile` after branch switches,
 merges (including `git pull`), and rebases, so `node_modules` follows
 `bun.lock`.
 

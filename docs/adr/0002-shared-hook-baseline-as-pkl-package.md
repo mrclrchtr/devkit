@@ -54,4 +54,13 @@ their toolchains differ.
   import together in the `hk` group of the preset, without a cooldown for the
   import.
 - Every consuming repository pins hk, pkl, and gitleaks in mise.
+- hk evaluates `hk.pkl` with its embedded Pkl evaluator (pklr), not the `pkl`
+  CLI, and pklr evaluates the baseline wrongly when the module amends or
+  extends hk's `Config.pkl`. The module is therefore an open module that a
+  repository amends, not a library it imports, and it repeats hk's top-level
+  settings, which must follow `Config.pkl` on every hk upgrade.
+- `hk validate` warns that it ignores `installCommand`, because pklr renders a
+  hidden property once the amending file sets it.
+- gitleaks with `scan = "staged"` scans only the index, so `hk check --all`
+  in CI scans no secrets through it.
 - Running `hk check --all` in CI is not part of the standard yet.
