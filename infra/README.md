@@ -28,10 +28,9 @@ pull requests. The Admin role bypasses it, because the maintainer pushes `main`
 directly after `devkit land`.
 
 Two rulesets protect `v*` tags. `release tag creation` blocks creating them;
-only the GitHub App `mrclrchtr-bot` bypasses it, because the release job
-planned in [issue #4](https://github.com/mrclrchtr/devkit/issues/4) will
-create the tag with a token of this app (`MRCLRCHTR_BOT_CLIENT_ID`,
-`MRCLRCHTR_BOT_PRIVATE_KEY`). The built-in GitHub Actions app cannot bypass a
+only the GitHub App `mrclrchtr-bot` bypasses it, because the `release` job
+of `.github/workflows/ci.yml` creates the tag with a token of this app
+(`MRCLRCHTR_BOT_CLIENT_ID`, `MRCLRCHTR_BOT_PRIVATE_KEY`). The built-in GitHub Actions app cannot bypass a
 ruleset in a repository owned by a user. `release tags immutable` blocks moving
 and deleting them, with no bypass. The app must be installed on the
 repository. Provider 6.13 stores the private key in the Terraform state and in

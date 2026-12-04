@@ -4,26 +4,53 @@ on:
   pull_request:
   push:
     branches: [main]
+  # Retries of a release; see `devkit release plan` in README.md.
+  workflow_dispatch:
+    inputs:
+      release_sha:
+        description: "Verify, tag, release, and publish this Release Commit on main"
+        required: false
+        type: string
+        default: ""
+      publish_tag:
+        description: "Verify and publish this existing release tag vX.Y.Z"
+        required: false
+        type: string
+        default: ""
 
 permissions:
   contents: read
 
-# A newer push to the same PR or branch supersedes the running check.
+# A newer push to the same PR or branch supersedes the running check. A push of
+# a Release Commit and a manual run get a group of their own, so a later push
+# does not cancel a release.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  group: >-
+    ${{ github.workflow }}-${{
+      github.event.pull_request.number ||
+      (github.event_name == 'push' && !startsWith(github.event.head_commit.message, 'chore: release') && github.ref) ||
+      github.run_id
+    }}
+  cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
 
 jobs:
   # The main ruleset requires this job name as a status check; see infra/modules/github.
   verify:
     name: verify
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
+    outputs:
+      mode: ${{ steps.plan.outputs.mode }}
+      sha: ${{ steps.plan.outputs.sha }}
+      version: ${{ steps.plan.outputs.version }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # The commit message check needs the history of the PR or push.
+          # With the full history, checkout takes the branch tip at fetch time;
+          # the release plan needs the event commit even when main moved since.
+          ref: ${{ github.sha }}
+          # The commit message check and the release plan need the history.
           fetch-depth: 0
           persist-credentials: false
       - name: Install pinned tools from mise.toml
@@ -36,12 +63,26 @@ jobs:
         env:
           MISE_EXEC_AUTO_INSTALL: "false"
         run: mise exec -- bun install --frozen-lockfile
+      - name: Plan the run
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MISE_EXEC_AUTO_INSTALL: "false"
+        run: mise exec -- node bin/devkit.mjs release plan
+      # A retry verifies the planned commit, not the tip of main it runs on.
+      - name: Check out the planned commit
+        if: steps.plan.outputs.sha != github.sha
+        env:
+          SHA: ${{ steps.plan.outputs.sha }}
+          MISE_EXEC_AUTO_INSTALL: "false"
+        run: git switch --detach "$SHA" && mise install && mise exec -- bun install --frozen-lockfile
       # The local commit-msg hook only covers commits made with hk installed.
-      # A new branch push has no previous tip; then only its tip is checked.
+      # A new branch push or a manual run has no previous tip; then only the
+      # planned commit is checked.
       - name: Check commit messages
         env:
           FROM_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
-          TO_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          TO_SHA: ${{ github.event.pull_request.head.sha || steps.plan.outputs.sha }}
           MISE_EXEC_AUTO_INSTALL: "false"
         run: mise exec -- node bin/devkit.mjs commits check --from "$FROM_SHA" --to "$TO_SHA"
       # The hk `check` hook: the pre-commit checks on every file, workflow lint,
@@ -57,3 +98,92 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           MISE_EXEC_AUTO_INSTALL: "false"
         run: mise exec -- zizmor --no-progress .github/workflows
+      # Before the tag consumes the version: pack and check what publish will publish.
+      - name: Check the release tarballs
+        if: steps.plan.outputs.mode != 'checks'
+        env:
+          SHA: ${{ steps.plan.outputs.sha }}
+          MISE_EXEC_AUTO_INSTALL: "false"
+        run: mise exec -- node bin/devkit.mjs release publish --sha "$SHA" --check
+
+  release:
+    needs: verify
+    if: needs.verify.outputs.mode == 'release' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    concurrency:
+      group: release-${{ needs.verify.outputs.version }}
+      cancel-in-progress: false
+    steps:
+      # The workflow commit provides devkit; create reads the Release Commit
+      # from the history and needs origin/main.
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Install pinned tools from mise.toml
+        uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
+        with:
+          version: 2026.11.14
+          cache_save: false
+      - name: Install dependencies
+        env:
+          MISE_EXEC_AUTO_INSTALL: "false"
+        run: mise exec -- bun install --frozen-lockfile
+      # Only this app may create v* tags (ruleset `release tag creation`).
+      # Creating a ref at a commit with workflow files needs workflows: write.
+      - name: Create a release app token
+        id: app-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.MRCLRCHTR_BOT_CLIENT_ID }}
+          private-key: ${{ secrets.MRCLRCHTR_BOT_PRIVATE_KEY }}
+          permission-contents: write
+          permission-workflows: write
+      - name: Tag the Release Commit and create its GitHub release
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          SHA: ${{ needs.verify.outputs.sha }}
+          MISE_EXEC_AUTO_INSTALL: "false"
+        run: mise exec -- node bin/devkit.mjs release create --sha "$SHA"
+
+  publish:
+    needs: [verify, release]
+    if: >-
+      !cancelled() && github.ref == 'refs/heads/main' &&
+      needs.verify.result == 'success' &&
+      (needs.release.result == 'success' ||
+       (needs.verify.outputs.mode == 'publish' && needs.release.result == 'skipped'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # npm dist-tags are shared across versions. GitHub keeps one pending job
+    # per group: a third queued publish is cancelled; retry it with publish_tag.
+    concurrency:
+      group: npm-publish
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      # npm trusted publishing exchanges this OIDC token; no npm token exists.
+      id-token: write
+    steps:
+      - name: Checkout the Release Commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.verify.outputs.sha }}
+          persist-credentials: false
+      - name: Install pinned tools from mise.toml
+        uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
+        with:
+          version: 2026.11.14
+          cache_save: false
+      - name: Install dependencies
+        env:
+          MISE_EXEC_AUTO_INSTALL: "false"
+        run: mise exec -- bun install --frozen-lockfile
+      - name: Publish to npm
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ needs.verify.outputs.sha }}
+          MISE_EXEC_AUTO_INSTALL: "false"
+        run: mise exec -- node bin/devkit.mjs release publish --sha "$SHA"

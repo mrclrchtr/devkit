@@ -1,9 +1,9 @@
 # A version is consumed by its v* tag, so a tag is never moved or deleted.
-# Only the release GitHub App creates v* tags: the CI release job planned in
-# issue #4 tags the verified release commit with a token of this app, because
-# the built-in GitHub Actions app cannot bypass a ruleset in a repository owned
-# by a user. A bypass covers every rule of its ruleset, so moves and deletions
-# sit in a second ruleset that nobody bypasses.
+# Only the release GitHub App creates v* tags: the `release` job of
+# .github/workflows/ci.yml tags the verified Release Commit with a token of
+# this app, because the built-in GitHub Actions app cannot bypass a ruleset in
+# a repository owned by a user. A bypass covers every rule of its ruleset, so
+# moves and deletions sit in a second ruleset that nobody bypasses.
 resource "github_repository_ruleset" "release_tag_creation" {
   repository  = github_repository.this.name
   name        = "release tag creation"
@@ -47,7 +47,7 @@ resource "github_repository_ruleset" "release_tags_immutable" {
   }
 }
 
-# The release job will mint its token from these with actions/create-github-app-token.
+# The release job mints its token from these with actions/create-github-app-token.
 resource "github_actions_variable" "release_app_client_id" {
   repository    = github_repository.this.name
   variable_name = "MRCLRCHTR_BOT_CLIENT_ID"
