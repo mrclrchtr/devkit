@@ -8,12 +8,12 @@ on:
   workflow_dispatch:
     inputs:
       release_sha:
-        description: "Verify, tag, release, and publish this Release Commit on main"
+        description: "Verify, tag (vX.Y.Z or pkl-vX.Y.Z), and release this Release Commit on main; npm also publishes"
         required: false
         type: string
         default: ""
       publish_tag:
-        description: "Verify and publish this existing release tag vX.Y.Z"
+        description: "Verify and publish this existing npm release tag vX.Y.Z (a pkl-vX.Y.Z release retries with release_sha)"
         required: false
         type: string
         default: ""
@@ -22,13 +22,16 @@ permissions:
   contents: read
 
 # A newer push to the same PR or branch supersedes the running check. A push of
-# a Release Commit and a manual run get a group of their own, so a later push
-# does not cancel a release.
+# a Release Commit of either Release Unit and a manual run get a group of their
+# own, so a later push does not cancel a release.
 concurrency:
   group: >-
     ${{ github.workflow }}-${{
       github.event.pull_request.number ||
-      (github.event_name == 'push' && !startsWith(github.event.head_commit.message, 'chore: release') && github.ref) ||
+      (github.event_name == 'push' &&
+        !startsWith(github.event.head_commit.message, 'chore: release') &&
+        !startsWith(github.event.head_commit.message, 'chore(pkl): release') &&
+        github.ref) ||
       github.run_id
     }}
   cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
@@ -43,6 +46,7 @@ jobs:
       mode: ${{ steps.plan.outputs.mode }}
       sha: ${{ steps.plan.outputs.sha }}
       version: ${{ steps.plan.outputs.version }}
+      unit: ${{ steps.plan.outputs.unit }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -98,8 +102,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           MISE_EXEC_AUTO_INSTALL: "false"
         run: mise exec -- zizmor --no-progress .github/workflows
-      # Before the tag consumes the version: pack and check what publish will publish.
-      - name: Check the release tarballs
+      # Before the tag consumes the version: pack and check the npm tarballs, or
+      # build and check the Pkl package, that the release will ship.
+      - name: Check the release packages
         if: steps.plan.outputs.mode != 'checks'
         env:
           SHA: ${{ steps.plan.outputs.sha }}
@@ -111,8 +116,9 @@ jobs:
     if: needs.verify.outputs.mode == 'release' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    # One group per tag: pkl 1.0.0 and npm 1.0.0 are different releases.
     concurrency:
-      group: release-${{ needs.verify.outputs.version }}
+      group: release-${{ needs.verify.outputs.unit }}-${{ needs.verify.outputs.version }}
       cancel-in-progress: false
     steps:
       # The workflow commit provides devkit; create reads the Release Commit
@@ -131,8 +137,9 @@ jobs:
         env:
           MISE_EXEC_AUTO_INSTALL: "false"
         run: mise exec -- bun install --frozen-lockfile
-      # Only this app may create v* tags (ruleset `release tag creation`).
-      # Creating a ref at a commit with workflow files needs workflows: write.
+      # Only this app may create v* and pkl-v* tags (ruleset `release tag
+      # creation`). Creating a ref at a commit with workflow files needs
+      # workflows: write; contents: write also uploads the Pkl package files.
       - name: Create a release app token
         id: app-token
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
@@ -141,6 +148,7 @@ jobs:
           private-key: ${{ secrets.MRCLRCHTR_BOT_PRIVATE_KEY }}
           permission-contents: write
           permission-workflows: write
+      # The pkl unit builds its package with pkl from mise.toml and attaches it.
       - name: Tag the Release Commit and create its GitHub release
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
@@ -148,11 +156,12 @@ jobs:
           MISE_EXEC_AUTO_INSTALL: "false"
         run: mise exec -- node bin/devkit.mjs release create --sha "$SHA"
 
+  # The pkl unit is complete with its release; only npm publishes.
   publish:
     needs: [verify, release]
     if: >-
       !cancelled() && github.ref == 'refs/heads/main' &&
-      needs.verify.result == 'success' &&
+      needs.verify.result == 'success' && needs.verify.outputs.unit == 'npm' &&
       (needs.release.result == 'success' ||
        (needs.verify.outputs.mode == 'publish' && needs.release.result == 'skipped'))
     runs-on: ubuntu-latest
