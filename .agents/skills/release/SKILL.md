@@ -14,7 +14,7 @@ You are the editor: git-cliff writes a commit list, you turn it into notes a use
 ## 1. Prepare
 
 1. Work in the worktree that has `main` checked out (`git worktree list`). Run `git pull --ff-only`; stop and report when the tree is dirty.
-2. Confirm CI passed for the tip: `gh run list --workflow ci.yml --commit $(git rev-parse HEAD) --limit 1 --json databaseId,status,conclusion,url`. Wait for a running one (`gh run watch <databaseId> --exit-status`); stop and report a failed one, or none (the tip is not pushed).
+2. Confirm CI passed for the tip: `gh run list --workflow ci.yml --commit $(git rev-parse HEAD) --limit 1 --json databaseId,status,conclusion,url`. Wait for a running one with [Watching a run](#watching-a-run). Stop on a failed one and report its excerpts (`node bin/devkit.mjs github run failures <id>`), or on none (the tip is not pushed).
 3. Run `node bin/devkit.mjs release prepare`, with `--version X.Y.Z` only when the user named a version. Keep its output: the draft and the commit range are your input.
 4. On an error, report it verbatim and stop.
 
@@ -47,8 +47,26 @@ Done when `git rev-parse origin/main` prints the Release Commit.
 
 ## 5. Watch CI
 
-1. Find the run: `gh run list --workflow ci.yml --commit $(git rev-parse HEAD) --limit 1 --json databaseId,status`; right after the push it can take a minute to appear. Then `gh run watch <databaseId> --exit-status`.
-2. Success: confirm `gh release view vX.Y.Z --json url` and `npm view @mrclrchtr/devkit version` (npm can lag a few minutes). Report the release URL.
+1. Wait for the run of the Release Commit with [Watching a run](#watching-a-run); right after the push it can take a minute to appear.
+2. Success: confirm `gh release view vX.Y.Z --json url`, then wait for npm, which can lag a few minutes:
+
+   ```sh
+   until [ "$(npm view @mrclrchtr/devkit version --prefer-online)" = X.Y.Z ]; do sleep 30; done
+   ```
+
+   Report the release URL.
 3. Failure: print the excerpts with `node bin/devkit.mjs github run failures <id>`, classify the failure as code or transient, and propose the matching row of the recovery table in `docs/release.md`.
 
 Done when the run is green, `gh release view vX.Y.Z` succeeds, and `npm view @mrclrchtr/devkit version` prints X.Y.Z, or when a recovery row is proposed to the user.
+
+## Watching a run
+
+Wait for the CI run of `HEAD` and print only its result; `gh run watch` without a terminal reprints every job on each refresh:
+
+```sh
+sha=$(git rev-parse HEAD)
+until id=$(gh run list --workflow ci.yml --commit "$sha" --limit 1 --json databaseId --jq '.[0].databaseId // empty') && [ -n "$id" ]; do sleep 15; done
+gh run watch "$id" --exit-status --compact -i 30 > /dev/null; echo "run=$id exit=$?"
+```
+
+Give the shell call a timeout of 30 minutes. Exit 0 is a green run; otherwise read `gh run view "$id" --json conclusion,jobs --jq '.conclusion, (.jobs[] | "\(.name) \(.conclusion)")'`.
