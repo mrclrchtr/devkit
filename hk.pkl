@@ -1,12 +1,10 @@
-// The Hook Baseline (pkl/hk.pkl) provides the hook settings, the shared steps,
-// the commit-msg checks, and the install hooks; this file adds devkit's own steps.
-amends "pkl/hk.pkl"
+// The Hook Baseline (pkl/hk.pkl) provides the shared steps, the read-only
+// pre-commit hook, the commit-msg checks, and the install hooks; this file adds
+// devkit's own steps and hooks.
+amends "package://github.com/jdx/hk/releases/download/v2.14.0/hk@2.14.0#/Config.pkl"
 
-// Real Pkl does not resolve the inherited `Builtins` inside nested objects; this local does.
-local builtins = Builtins
-
-// --no-progress keeps bun's log readable without a TTY.
-installCommand = "bun install --frozen-lockfile --no-progress"
+import "package://github.com/jdx/hk/releases/download/v2.14.0/hk@2.14.0#/Builtins.pkl"
+import "pkl/hk.pkl" as devkit
 
 // Keep the files other tools write in step with `ignorePatterns` in bunfig.toml,
 // which `bun fmt` and `bun lint` read when they run without hk.
@@ -20,11 +18,11 @@ exclude =
   )
 
 // Added to the Hook Baseline steps of `pre-commit`, `fix`, and `check`.
-steps {
-  ["check-case-conflict"] = builtins.check_case_conflict
-  ["check-executables-have-shebangs"] = builtins.check_executables_have_shebangs
-  ["check-symlinks"] = builtins.check_symlinks
-  ["newlines"] = builtins.newlines
+steps = (devkit.steps) {
+  ["check-case-conflict"] = Builtins.check_case_conflict
+  ["check-executables-have-shebangs"] = Builtins.check_executables_have_shebangs
+  ["check-symlinks"] = Builtins.check_symlinks
+  ["newlines"] = Builtins.newlines
   // bunfig.toml configures both. Formatting waits for linting, so it formats
   // what `bun lint --fix` wrote, and the fixers never write a file at once.
   ["bun-fmt"] {
@@ -38,7 +36,7 @@ steps {
     check = "bun lint --no-script --max-warnings 0 {{files}}"
     fix = "bun lint --no-script --max-warnings 0 --fix {{files}}"
   }
-  ["terraform-fmt"] = builtins.terraform
+  ["terraform-fmt"] = Builtins.terraform
   ["tflint"] {
     glob = List("infra/**/*.tf", "infra/.tflint.hcl")
     check = "tflint --chdir=infra --recursive --config=\"$PWD/infra/.tflint.hcl\""
@@ -59,7 +57,7 @@ steps {
     stomp = true
   }
   // Offline audits; online audits would need a GitHub token in every hk step.
-  ["zizmor"] = builtins.zizmor
+  ["zizmor"] = Builtins.zizmor
 }
 
 // The tests see the variables of a GitHub Actions run also on a laptop, so a test
@@ -75,7 +73,8 @@ local ciLikeEnv = new Mapping<String, String> {
   ["GITHUB_SHA"] = "0123456789abcdef0123456789abcdef01234567"
 }
 
-hooks {
+// --no-progress keeps bun's log readable without a TTY.
+hooks = (devkit.hooks("bun install --frozen-lockfile --no-progress")) {
   // `hk check --all` (CI): the shared steps plus the slower project checks.
   ["check"] {
     fix = false
