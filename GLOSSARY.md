@@ -15,6 +15,10 @@ _Avoid_: Merge, integrate
 A linked Git worktree in the sibling directory `<repository>-wtN`, on a branch of the same name, where `N` is the next free number. It is the standard place to work, but not a condition to **Land**.
 _Avoid_: Feature branch, checkout
 
+**Release Commit**:
+A commit on `main` whose subject is exactly `chore: release X.Y.Z`, whose root `package.json` version is `X.Y.Z`, and whose `CHANGELOG.md` starts with a section for `X.Y.Z` with notes. Pushing it releases `X.Y.Z`; its `vX.Y.Z` tag consumes the version.
+_Avoid_: Release PR, version bump
+
 **Run Failures**:
 The failure excerpts of the failed jobs of one GitHub Actions workflow run.
 _Avoid_: CI log, failed log

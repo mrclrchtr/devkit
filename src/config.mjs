@@ -13,6 +13,7 @@ export const SCHEMA = {
   land: { each: "string", "failure-pattern": "string", "remove-labels": "strings" },
   worktree: { setup: "strings", teardown: "strings" },
   docs: { ignore: "strings", "absent-paths": "strings" },
+  release: { packages: "strings" },
 };
 
 const isText = (value) => typeof value === "string" && value.trim() !== "";

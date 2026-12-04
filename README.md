@@ -36,6 +36,11 @@ teardown = ["docker compose down --volumes"]
 ignore = ["docs/contracts/"]
 # Paths that documents name although they do not exist.
 absent-paths = ["supabase/functions/.env"]
+
+[release]
+# Package directories that share the root's release version; dir/* names each
+# subdirectory with a package.json. Private packages keep their version.
+packages = ["packages/*"]
 ```
 
 ## `devkit worktree`
@@ -217,6 +222,38 @@ devkit github run failures [<run-id>] [--attempt <n>]
 - **Access.** It reads one job log at a time through `gh api` and retries
   transient GitHub errors, where `gh run view --log-failed` often aborts on
   large logs. It needs an authenticated `gh`.
+
+## `devkit release prepare`
+
+Prepare a release in the working tree: the version, its draft notes, and the
+manifests. Committing `chore: release X.Y.Z` with the curated notes makes it a
+Release Commit.
+
+```sh
+devkit release prepare [--version <X.Y.Z>]
+```
+
+- **Preconditions.** A clean working tree on `main` that equals `origin/main`.
+  It never commits, tags, or pushes.
+- **Version.** `--version`, else the root `package.json` version when it is
+  untagged and newer than the latest `vX.Y.Z` tag (re-prepare), else
+  `git-cliff --bumped-version`. A tagged, older, or prerelease version is
+  refused: a version is consumed only by its tag.
+- **Notes.** git-cliff drafts the commits since the latest tag. It runs
+  through mise in the repository root, so the repository's mise configuration
+  provides it and its `cliff.toml` renders the draft as `*` or `-` bullets.
+  The draft becomes the first section of `CHANGELOG.md`, below its title; a
+  missing `CHANGELOG.md` is created. When the section of the version already
+  exists (re-prepare), it stays, and only the commits after the last Release
+  Commit for the version are printed. Without release-relevant commits it
+  stops.
+- **Packages.** It sets the version in the root `package.json` and in every
+  public package of `packages` in the `[release]` table of `devkit.toml`, and
+  prints a git-cliff draft per package (commits that touch the directory since
+  the latest tag); it writes no package changelog. When a package's version
+  changed, a `bun.lock`, which records workspace versions, is refreshed with
+  `bun install --lockfile-only`. If that fails, the error names the files
+  already changed.
 
 ## Renovate preset
 

@@ -3,6 +3,7 @@ import { commitsCheck, USAGE as COMMITS_CHECK_USAGE } from "../src/commits/check
 import { docsLinks, USAGE as DOCS_LINKS_USAGE } from "../src/docs/links.mjs";
 import { runFailures, USAGE as RUN_FAILURES_USAGE } from "../src/github/run-failures.mjs";
 import { land, USAGE as LAND_USAGE } from "../src/land/land.mjs";
+import { releasePrepare, USAGE as PREPARE_USAGE } from "../src/release/prepare.mjs";
 import { ADD_USAGE, addWorktree, REMOVE_USAGE, removeWorktree } from "../src/worktree/worktree.mjs";
 
 // Command path → [run, usage]. The longest path that starts the arguments wins.
@@ -13,6 +14,7 @@ const COMMANDS = {
   "commits check": [commitsCheck, COMMITS_CHECK_USAGE],
   "docs links": [docsLinks, DOCS_LINKS_USAGE],
   "github run failures": [runFailures, RUN_FAILURES_USAGE],
+  "release prepare": [releasePrepare, PREPARE_USAGE],
 };
 const USAGE = [
   "Usage: devkit <command> [options]",
