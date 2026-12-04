@@ -1,0 +1,148 @@
+/// The Hook Baseline: the hk configuration that every repository using devkit shares.
+///
+/// A repository's `hk.pkl` amends this module (devkit by relative path, other
+/// repositories by the `package://` URI of a `pkl-vX.Y.Z` release), sets
+/// `installCommand`, and adds its own steps and hooks.
+///
+/// hk evaluates this file with its embedded Pkl evaluator (pklr), not the `pkl`
+/// CLI, and pklr differs from Pkl. To keep both working:
+/// - never `amends` or `extends` hk's Config.pkl here, and keep `open module`;
+/// - make anything that `steps` or `hooks` reference a module property
+///   (`hidden` unless hk reads it), never `local`;
+/// - keep the shared steps in the top-level `steps`;
+/// - compare both evaluators after a change, with an amending `hk.pkl`:
+///   `hk validate` and `pkl eval -f json hk.pkl`.
+open module devkit.hk
+
+import "package://github.com/jdx/hk/releases/download/v2.14.0/hk@2.14.0#/Config.pkl"
+import "package://github.com/jdx/hk/releases/download/v2.14.0/hk@2.14.0#/Builtins.pkl" as HkBuiltins
+
+typealias Step = Config.Step
+typealias Group = Config.Group
+typealias Hook = Config.Hook
+typealias Script = Config.Script
+typealias Command = Config.Command
+typealias CommandSpec = Config.CommandSpec
+
+/// hk's builtin steps, so an amending repository uses them without naming an hk version.
+hidden Builtins = HkBuiltins
+
+/// Installs the dependencies with a frozen lockfile, for example
+/// `bun install --frozen-lockfile --no-progress`.
+/// pklr renders it once it is set, so `hk validate` warns about an unknown property.
+hidden installCommand: String = throw("Set installCommand in hk.pkl to the command that installs the dependencies with a frozen lockfile, for example \"bun install --frozen-lockfile --no-progress\".")
+
+// hk's top-level settings (Config.pkl of the hk version above), so an amending
+// repository can set any of them. Keep in step with Config.pkl on hk upgrades.
+min_hk_version: String?
+default_branch: String? = "main"
+env: Mapping<String, String> = new {}
+exclude: (String | List<String> | Regex)?
+fail_fast: Boolean? = true
+display_skip_reasons: List<String>?
+warnings: List<String>?
+hide_warnings: List<String>?
+jobs: UInt?
+profiles: List<String>?
+skip_hooks: List<String>?
+skip_steps: List<String>?
+stage: Boolean?
+stash_backup_count: UInt?
+subprojects: List<String>?
+recheck_after_fix: Boolean?
+terminal_progress: Boolean?
+walk_ignore: Boolean?
+
+/// Shared by the `check`, `fix`, and `pre-commit` hooks (hk merges top-level steps into them).
+steps: Mapping<String, Step | Group> = new Mapping<String, Step> {
+  ["check-merge-conflict"] = HkBuiltins.check_merge_conflict
+  ["check-added-large-files"] = HkBuiltins.check_added_large_files
+  ["trailing-whitespace"] = HkBuiltins.trailing_whitespace
+  // Scans only the content being committed, not the whole working tree.
+  ["gitleaks"] = (HkBuiltins.gitleaks) {
+    scan = "staged"
+  }
+}
+
+// Keeps the dependencies in sync after pulls, merges, rebases, and branch switches.
+// A no-op install takes milliseconds; a frozen lockfile is never rewritten.
+// hk prints the combined output after the hook run.
+hidden installDependencies: Step = new {
+  check = installCommand
+  output_summary = "combined"
+  stomp = true
+}
+
+hooks: Mapping<String, Hook> = new {
+  // Read-only: fixes run explicitly through `hk fix`, so a commit never rewrites
+  // a file. stash = "none" because "git" and "patch-file" have data-loss bugs:
+  // - "git": discards fixer changes (#368), resurrects deleted files (#209), corrupts binaries (#743)
+  // - "patch-file": corrupts binaries (#743), removes untracked files (#209)
+  // See: https://github.com/jdx/hk/discussions/209
+  ["pre-commit"] {
+    fix = false
+    stash = "none"
+    stage = false
+    fail_on_fix = true
+  }
+  ["fix"] {
+    fix = true
+    stash = "none"
+  }
+  ["commit-msg"] {
+    steps {
+      ["check-conventional-commit"] = HkBuiltins.check_conventional_commit
+      ["breaking-type"] = breakingType
+    }
+  }
+  ["post-checkout"] {
+    steps {
+      ["install-dependencies"] = (installDependencies) {
+        step_condition = "is_branch_checkout"
+      }
+    }
+  }
+  // `git pull` merges (post-merge) or, with pull.rebase/branch.*.rebase, rebases (post-rewrite).
+  ["post-merge"] {
+    steps {
+      ["install-dependencies"] = installDependencies
+    }
+  }
+  ["post-rewrite"] {
+    steps {
+      ["install-dependencies"] = (installDependencies) {
+        step_condition = "hook_args == 'rebase'"
+      }
+    }
+  }
+}
+
+/// Allows `!` or a `BREAKING CHANGE:` footer only on feat, fix, perf, refactor, and revert.
+hidden breakingType: Step = new {
+  // The program travels in the environment, so hk's log shows a short command.
+  env {
+    ["DEVKIT_BREAKING_TYPE_AWK"] = breakingTypeProgram
+  }
+  // hk inserts the path unquoted.
+  check = #"awk "$DEVKIT_BREAKING_TYPE_AWK" "{{commit_msg_file}}""#
+}
+
+// POSIX awk (BSD awk, mawk, busybox, GNU awk): no `\w`, `{n}`, or `[[:space:]]`.
+// It mirrors commitlint's breaking-type rule and skips the titles hk's
+// check-conventional-commit skips. Never write `{#` here: hk reads it as Tera syntax.
+
+hidden breakingTypeProgram = #"""
+/^# -+ >8 -+$/ { exit }
+/^#/ { next }
+!seen { if ($0 ~ /^[ \t\r]*$/) next; header = $0; seen = 1; next }
+/^(\*[ \t]+)?BREAKING[ -]CHANGE:/ { footer = 1 }
+END {
+  if (header ~ /^((fixup|squash|amend)! |Merge |Revert ")/) exit 0
+  if (!footer && header !~ /^[A-Za-z0-9_-]+(\([^)]*\))?!:/) exit 0
+  type = header
+  sub(/[(!:].*/, "", type)
+  if (type ~ /^(feat|fix|perf|refactor|revert)$/) exit 0
+  print "breaking change marker on type \"" type "\": only feat, fix, perf, refactor, and revert may use ! or a BREAKING CHANGE footer, because it forces a major release" > "/dev/stderr"
+  exit 1
+}
+"""#
