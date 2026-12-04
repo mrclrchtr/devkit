@@ -35,6 +35,20 @@
       "datasourceTemplate": "github-releases",
       "versioningTemplate": "semver",
       "extractVersionTemplate": "^v(?<version>\\S+)"
+    },
+    {
+      "customType": "regex",
+      "description": "Update the Hook Baseline import to devkit's latest pkl-v* release; the npm releases v* are not Hook Baseline versions",
+      "managerFilePatterns": ["/^hk\\.pkl$/"],
+      "matchStrings": [
+        "package://github\\.com/mrclrchtr/devkit/releases/download/pkl-v(?<currentValue>[^/\\\"]+)/devkit@[^#\\\"]+#/"
+      ],
+      "autoReplaceStringTemplate": "package://github.com/mrclrchtr/devkit/releases/download/pkl-v{{{newValue}}}/devkit@{{{newValue}}}#/",
+      "depNameTemplate": "devkit-hook-baseline",
+      "packageNameTemplate": "mrclrchtr/devkit",
+      "datasourceTemplate": "github-releases",
+      "versioningTemplate": "semver",
+      "extractVersionTemplate": "^pkl-v(?<version>\\S+)$"
     }
   ],
   "gitIgnoredAuthors": ["41898282+github-actions[bot]@users.noreply.github.com"],
@@ -45,8 +59,8 @@
       "minimumReleaseAge": "7 days"
     },
     {
-      "description": "Our own package: propose its updates without the cooldown; exempt it in the package manager's own cooldown too.",
-      "matchPackageNames": ["@mrclrchtr/devkit"],
+      "description": "Our own packages, the npm package and the Hook Baseline: propose their updates without the cooldown; exempt the npm package in the package manager's own cooldown too.",
+      "matchDepNames": ["@mrclrchtr/devkit", "devkit-hook-baseline"],
       "minimumReleaseAge": null
     },
     {
@@ -81,6 +95,13 @@
       "groupName": "biome",
       "separateMajorMinor": false,
       "matchDepNames": ["biome", "@biomejs/biome"]
+    },
+    {
+      "description": "Propose each Hook Baseline update in its own PR and merge it by hand: it changes the repository's hooks, and a new check can fail on existing files while CI does not run the hooks yet. Keep this rule after the routine group, which it leaves; hk updates on its own, because the module evaluates against the hk version each repository pins.",
+      "matchDepNames": ["devkit-hook-baseline"],
+      "groupName": null,
+      "commitMessageTopic": "devkit Hook Baseline",
+      "automerge": false
     },
     {
       "description": "Stable, maintained tools with infrequent releases are not abandoned.",
