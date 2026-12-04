@@ -386,11 +386,11 @@ hk check --all                 # all CI checks except commit messages and the on
 
 ## Releasing
 
-1. Commit the change on `main` with a Conventional Commit; `node --test` passes.
-2. `npm version <patch|minor|major>`: a breaking change to a command's options
-   or output is major. This commits the version and tags it.
-3. `git push --follow-tags`, then the maintainer runs `npm publish --access public`.
-4. Update each consuming repository in its own workflow, together with any
-   wrapper change the new version needs (`pnpm add -D @mrclrchtr/devkit@<version>`
-   or `bun add -d --exact @mrclrchtr/devkit@<version>`). Renovate proposes the
-   same update otherwise.
+devkit releases itself with its own `devkit release` commands: the maintainer
+prepares and pushes a Release Commit, and CI tags it, creates the GitHub
+release, and publishes to npm. [docs/release.md](docs/release.md) describes the
+steps, the rules, and what to do when a step fails; the `release` skill walks
+an agent through them.
+
+Renovate proposes each new version in the consuming repositories. Apply the
+wrapper changes its release notes name in the same pull request.
