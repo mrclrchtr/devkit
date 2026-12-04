@@ -104,7 +104,9 @@ local breakingType: Config.Step = new {
 /// Allows `!` or a `BREAKING CHANGE:` footer only on feat, fix, perf, refactor,
 /// and revert. git-cliff turns a breaking marker into a major release, so only
 /// a type that changes installed behavior may carry one; this follows the rule
-/// in supi's `commitlint.config.mjs`.
+/// in supi's `commitlint.config.mjs`. A footer is a line that starts with
+/// `BREAKING CHANGE:` or `BREAKING-CHANGE:`; a bullet such as
+/// `* BREAKING CHANGE:` is no Conventional Commits footer and does not count.
 ///
 /// The program travels in an environment variable of the step, so hk's log
 /// shows the short command instead of the whole program on every commit.
@@ -116,7 +118,7 @@ local breakingTypeProgram = #"""
 /^# -+ >8 -+$/ { exit }
 /^#/ { next }
 !seen { if ($0 ~ /^[ \t\r]*$/) next; header = $0; seen = 1; next }
-/^(\*[ \t]+)?BREAKING[ -]CHANGE:/ { footer = 1 }
+/^BREAKING[ -]CHANGE:/ { footer = 1 }
 END {
   if (header ~ /^((fixup|squash|amend)! |Merge |Revert ")/) exit 0
   if (!footer && header !~ /^[A-Za-z0-9_-]+(\([^)]*\))?!:/) exit 0
