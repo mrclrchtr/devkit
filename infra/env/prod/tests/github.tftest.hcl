@@ -71,25 +71,25 @@ run "only_the_release_app_creates_release_tags" {
       github_repository_ruleset.release_tag_creation.repository == var.repository &&
       github_repository_ruleset.release_tag_creation.target == "tag" &&
       github_repository_ruleset.release_tag_creation.enforcement == "active" &&
-      github_repository_ruleset.release_tag_creation.conditions[0].ref_name[0].include == tolist(["refs/tags/v*"]) &&
+      github_repository_ruleset.release_tag_creation.conditions[0].ref_name[0].include == tolist(["refs/tags/v*", "refs/tags/pkl-v*"]) &&
       github_repository_ruleset.release_tag_creation.rules[0].creation &&
       length(github_repository_ruleset.release_tag_creation.bypass_actors) == 1 &&
       github_repository_ruleset.release_tag_creation.bypass_actors[0].actor_id == var.release_app.id &&
       github_repository_ruleset.release_tag_creation.bypass_actors[0].actor_type == "Integration"
     )
-    error_message = "Only the release app may create v* tags."
+    error_message = "Only the release app may create v* and pkl-v* tags."
   }
   assert {
     condition = (
       github_repository_ruleset.release_tags_immutable.repository == var.repository &&
       github_repository_ruleset.release_tags_immutable.target == "tag" &&
       github_repository_ruleset.release_tags_immutable.enforcement == "active" &&
-      github_repository_ruleset.release_tags_immutable.conditions[0].ref_name[0].include == tolist(["refs/tags/v*"]) &&
+      github_repository_ruleset.release_tags_immutable.conditions[0].ref_name[0].include == tolist(["refs/tags/v*", "refs/tags/pkl-v*"]) &&
       github_repository_ruleset.release_tags_immutable.rules[0].update &&
       github_repository_ruleset.release_tags_immutable.rules[0].deletion &&
       length(github_repository_ruleset.release_tags_immutable.bypass_actors) == 0
     )
-    error_message = "Nobody, not even the release app, may move or delete v* tags."
+    error_message = "Nobody, not even the release app, may move or delete v* and pkl-v* tags."
   }
   assert {
     condition = (

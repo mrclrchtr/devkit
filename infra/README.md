@@ -1,7 +1,7 @@
 # Infrastructure
 
 Terraform owns the GitHub repository `mrclrchtr/devkit`: its settings, Dependabot
-alerts, the `main` ruleset and the rulesets for `v*` tags, the release app's Actions
+alerts, the `main` ruleset and the rulesets for `v*` and `pkl-v*` tags, the release app's Actions
 variable and secret, and the `claimed` issue label. One root in
 `env/prod`, one module per provider in `modules/`.
 
@@ -27,7 +27,8 @@ history, and requires the CI check `verify` (`.github/workflows/ci.yml`) on
 pull requests. The Admin role bypasses it, because the maintainer pushes `main`
 directly after `devkit land`.
 
-Two rulesets protect `v*` tags. `release tag creation` blocks creating them;
+Two rulesets protect the release tags, `v*` of the npm Release Unit and
+`pkl-v*` of the pkl Release Unit. `release tag creation` blocks creating them;
 only the GitHub App `mrclrchtr-bot` bypasses it, because the `release` job
 of `.github/workflows/ci.yml` creates the tag with a token of this app
 (`MRCLRCHTR_BOT_CLIENT_ID`, `MRCLRCHTR_BOT_PRIVATE_KEY`). The built-in GitHub Actions app cannot bypass a

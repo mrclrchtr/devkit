@@ -1,5 +1,6 @@
-# A version is consumed by its v* tag, so a tag is never moved or deleted.
-# Only the release GitHub App creates v* tags: the `release` job of
+# A version is consumed by its tag, v* for the npm Release Unit and pkl-v* for
+# the pkl Release Unit, so a tag is never moved or deleted. Only the release
+# GitHub App creates these tags: the `release` job of
 # .github/workflows/ci.yml tags the verified Release Commit with a token of
 # this app, because the built-in GitHub Actions app cannot bypass a ruleset in
 # a repository owned by a user. A bypass covers every rule of its ruleset, so
@@ -12,7 +13,7 @@ resource "github_repository_ruleset" "release_tag_creation" {
 
   conditions {
     ref_name {
-      include = ["refs/tags/v*"]
+      include = ["refs/tags/v*", "refs/tags/pkl-v*"]
       exclude = []
     }
   }
@@ -36,7 +37,7 @@ resource "github_repository_ruleset" "release_tags_immutable" {
 
   conditions {
     ref_name {
-      include = ["refs/tags/v*"]
+      include = ["refs/tags/v*", "refs/tags/pkl-v*"]
       exclude = []
     }
   }
