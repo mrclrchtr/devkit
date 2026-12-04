@@ -131,8 +131,10 @@ Every step must pass; any failure leaves `main` unchanged.
 - **Pre-commit steps.** In a repository with `hk.pkl`, land runs
   `hk run pre-commit --check --from-ref main --to-ref HEAD` through mise: the
   read-only steps of the pre-commit hook on every file the branch changes, so
-  commits made with `--no-verify` meet them too. The check command need not
-  repeat these steps.
+  commits made with `--no-verify` meet them too, except the secret scan: the
+  Hook Baseline's gitleaks step scans only the staged content at commit time
+  (see [Hook Baseline](#hook-baseline)). The check command need not repeat
+  these steps.
 - **Check.** A single argument runs through the shell (`-- "a && b"`); several
   arguments run as one program without a shell. Its output streams; on failure
   the error repeats the last 20 lines, or only the lines matching
@@ -395,7 +397,6 @@ shares ([ADR 0002](docs/adr/0002-shared-hook-baseline-as-pkl-package.md)):
 the Pkl module `pkl/hk.pkl`, released as the Pkl package `devkit` with the
 `pkl-vX.Y.Z` tags. It contains:
 
-- **Settings.** `default_branch = "main"` and `fail_fast = true`.
 - **pre-commit.** Read-only (`fix = false`, `stash = "none"`, `stage = false`):
   a commit never rewrites a file. Fixes run explicitly through `hk fix`.
 - **Steps.** `check-merge-conflict`, `check-added-large-files`,
@@ -405,43 +406,56 @@ the Pkl module `pkl/hk.pkl`, released as the Pkl package `devkit` with the
   allows `!` or a `BREAKING CHANGE:` footer only on `feat`, `fix`, `perf`,
   `refactor`, and `revert`, because the marker forces a major release.
 - **Install hooks.** `post-checkout` (branch switches), `post-merge`
-  (including `git pull`), and `post-rewrite` (rebases) run `installCommand`.
+  (including `git pull`), and `post-rewrite` (rebases) run the repository's
+  install command.
 
-A repository's `hk.pkl` amends the module and sets `installCommand`, the
-command that installs the dependencies with a frozen lockfile. mise pins hk,
-pkl, and gitleaks; the hk version must match the one the module imports.
+The module requires hk 2.15.0 or newer. A repository's `hk.pkl` stays a normal
+hk configuration: it amends hk's `Config.pkl`, imports the module as a library,
+and assigns `steps` and `hooks` from it. `hooks` takes the command that
+installs the dependencies with a frozen lockfile. The baseline applies only
+where the repository assigns both; a repository that writes its own `steps` or
+`hooks` instead drops the baseline's.
 
 ```pkl
-amends "package://github.com/mrclrchtr/devkit/releases/download/pkl-vX.Y.Z/devkit@X.Y.Z#/hk.pkl"
+amends "hk:/Config.pkl"
 
-installCommand = "pnpm install --frozen-lockfile"
+import "package://github.com/mrclrchtr/devkit/releases/download/pkl-vX.Y.Z/devkit@X.Y.Z#/hk.pkl" as devkit
+
+steps = devkit.steps
+hooks = devkit.hooks("pnpm install --frozen-lockfile")
 ```
 
-The repository extends the exported mappings `steps` and `hooks`, overrides a
-baseline step's parameters, and sets hk's top-level settings such as
-`exclude`. hk's builtin steps come through the module's `Builtins`, so the file
-names no hk version; the `local builtins = Builtins` line is required, because
-the `pkl` CLI does not resolve the inherited `Builtins` inside nested objects.
+The repository adds its own steps and hooks, overrides a baseline step's
+parameters, and sets hk's top-level settings such as `exclude`. An override
+needs the amend expression `(devkit.steps) { ... }`: a spread
+(`...devkit.steps`) followed by the same key fails with a duplicate
+definition.
 
 ```pkl
-amends "package://github.com/mrclrchtr/devkit/releases/download/pkl-vX.Y.Z/devkit@X.Y.Z#/hk.pkl"
+amends "hk:/Config.pkl"
 
-local builtins = Builtins
-
-installCommand = "bun install --frozen-lockfile --no-progress"
+import "hk:/Builtins.pkl"
+import "package://github.com/mrclrchtr/devkit/releases/download/pkl-vX.Y.Z/devkit@X.Y.Z#/hk.pkl" as devkit
 
 exclude = List("node_modules")
 
 // Added to the baseline steps of pre-commit, fix, and check.
-steps {
+steps = (devkit.steps) {
   // Overrides a parameter of a baseline step.
   ["check-added-large-files"] {
     exclude = List("fixtures/**")
   }
-  ["biome"] = builtins.biome
+  ["biome"] = Builtins.biome
 }
 
-hooks {
+hooks = (devkit.hooks("bun install --frozen-lockfile --no-progress")) {
+  ["commit-msg"] {
+    steps {
+      ["no-wip"] {
+        check = "! grep -q '^WIP' {{commit_msg_file}}"
+      }
+    }
+  }
   ["check"] {
     steps {
       ["test"] {
@@ -452,11 +466,29 @@ hooks {
 }
 ```
 
-hk evaluates `hk.pkl` with its own Pkl evaluator and downloads the package on
-the first run; later runs use its cache. `hk validate` warns that it ignores
-the property `installCommand`; the warning is expected. devkit's own `hk.pkl`
-amends `pkl/hk.pkl` by relative path, so its hooks run every change of the
-module before it is released.
+The repository pins hk and gitleaks in mise; hk evaluates `hk.pkl` itself, so
+the `pkl` CLI is not needed. hk downloads the package on the first run; later
+runs use its cache. The Git hooks run only after `hk install --mise`, as
+devkit's mise task does:
+
+```toml
+[tasks.hooks]
+description = "Install git hooks (via hk, using mise)"
+run = "hk install --mise"
+```
+
+hk serves the `hk:` modules itself. The `pkl` CLI and editors need it as an
+external module reader (`pkl eval --external-module-reader 'hk=hk read'
+hk.pkl`), and pkl-lsp does not resolve `hk:` yet. The `breaking-type` step
+sets the environment variable `DEVKIT_BREAKING_TYPE_AWK` to its awk program for
+its own command.
+
+gitleaks scans the staged content at commit time only, so neither
+[`devkit land`](#devkit-land) nor `hk check --all` scans for secrets; issue
+[#22](https://github.com/mrclrchtr/devkit/issues/22) tracks a scan in CI.
+
+devkit's own `hk.pkl` imports `pkl/hk.pkl` by relative path, so its hooks run
+every change of the module before it is released.
 
 ## Renovate preset
 
@@ -489,8 +521,8 @@ node --test                    # or: bun test
 hk check --all                 # all CI checks except commit messages and the online workflow audit
 ```
 
-`hk.pkl` amends the [Hook Baseline](#hook-baseline) in `pkl/hk.pkl` and adds
-devkit's own steps. The pre-commit hook only checks; `hk fix` applies the
+`hk.pkl` imports the [Hook Baseline](#hook-baseline) from `pkl/hk.pkl` and
+adds devkit's own steps. The pre-commit hook only checks; `hk fix` applies the
 fixes. The Git hooks run `bun install --frozen-lockfile` after branch switches,
 merges (including `git pull`), and rebases, so `node_modules` follows
 `bun.lock`.

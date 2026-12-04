@@ -7,11 +7,14 @@ publishes this **Hook Baseline** as the Pkl package `devkit` (module `hk.pkl`)
 with its own **Release Unit** `pkl`: git-cliff derives its version from the
 commits under `pkl/`, CI tags it `pkl-vX.Y.Z` through the Release Commit
 process and attaches the `pkl project package` artifacts to the GitHub release.
-A consuming repository imports
-`package://github.com/mrclrchtr/devkit/releases/download/pkl-vX.Y.Z/devkit@X.Y.Z#/hk.pkl`
-and adds its own steps; devkit imports `pkl/hk.pkl` by relative path, so its own
-hooks run every change before it is released. The `setup-devkit` skill sets up
-a repository on the standard and aligns an existing one.
+The module is a library: a consuming repository's `hk.pkl` stays a normal hk
+configuration that amends `hk:/Config.pkl`, imports
+`package://github.com/mrclrchtr/devkit/releases/download/pkl-vX.Y.Z/devkit@X.Y.Z#/hk.pkl`,
+and builds `steps` and `hooks` from the module's `steps` and
+`hooks(installCommand)`, adding its own; devkit imports `pkl/hk.pkl` by
+relative path, so its own hooks run every change before it is released. The
+`setup-devkit` skill sets up a repository on the standard and aligns an
+existing one.
 
 The Hook Baseline contains:
 
@@ -26,7 +29,7 @@ The Hook Baseline contains:
   `perf`, `refactor`, and `revert`, because git-cliff turns the marker into a
   major release and a change such as `ci!:` does not affect users;
 - `post-checkout` (branch switches), `post-merge`, and `post-rewrite` (rebases)
-  hooks that run the repository's `installCommand` with a frozen lockfile.
+  hooks that run the repository's install command with a frozen lockfile.
 
 Linters, formatters, tests, and the `check` hook stay in the repository, because
 their toolchains differ.
@@ -43,24 +46,31 @@ their toolchains differ.
   semantic version, changelog, or checksum.
 - **Generate the configuration with a `devkit` command.** Generated copies
   drift again unless a second check compares them.
+- **The repository amends the module** (built first). Rejected: hk's embedded
+  evaluator (pklr) evaluates the baseline wrongly when the module amends hk's
+  `Config.pkl`, so the module had to repeat hk's top-level settings and follow
+  `Config.pkl` on every hk upgrade; `hk validate` warned about the
+  `installCommand` parameter on every run; and the repository's file no longer
+  read as an hk configuration.
 - **Let each repository pick its own fix mode, secret scanner, or commit-message
   tool.** Rejected: these were the divergences the standard removes. supi drops
   commitlint, and devkit and supi lose fixing on commit.
 
 ## Consequences
 
-- The Hook Baseline fixes the hk version of every consuming repository: a new
-  hk version is released by devkit first, and Renovate then updates hk and the
-  import together in the `hk` group of the preset, without a cooldown for the
-  import.
-- Every consuming repository pins hk, pkl, and gitleaks in mise.
-- hk evaluates `hk.pkl` with its embedded Pkl evaluator (pklr), not the `pkl`
-  CLI, and pklr evaluates the baseline wrongly when the module amends or
-  extends hk's `Config.pkl`. The module is therefore an open module that a
-  repository amends, not a library it imports, and it repeats hk's top-level
-  settings, which must follow `Config.pkl` on every hk upgrade.
-- `hk validate` warns that it ignores `installCommand`, because pklr renders a
-  hidden property once the amending file sets it.
+- The Hook Baseline evaluates against the hk version each repository pins,
+  at least 2.15.0, the first with `hk:` URIs. The module and the repository
+  must import hk's modules by the same URI, so no hk version appears in either
+  file. The module uses a newer builtin only when the repositories have the hk
+  version that provides it.
+- The Renovate preset is to update the devkit import without a cooldown, like
+  `@mrclrchtr/devkit` (#20).
+- Every consuming repository pins hk and gitleaks in mise. hk evaluates
+  `hk.pkl` itself; the `pkl` CLI and editors need `hk read` as an external
+  module reader for `hk:`, and pkl-lsp does not resolve `hk:` yet.
+- The baseline applies only where a repository assigns `steps` and `hooks` from
+  the module; an override of a baseline step needs the amend expression
+  `(devkit.steps) { ... }`.
 - gitleaks with `scan = "staged"` scans only the index, so `hk check --all`
-  in CI scans no secrets through it.
-- Running `hk check --all` in CI is not part of the standard yet.
+  in CI scans no secrets through it (#22).
+- Running `hk check --all` in CI is not part of the standard yet (#22).
