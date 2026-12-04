@@ -18,24 +18,48 @@ export const SCHEMA = {
 
 const isText = (value) => typeof value === "string" && value.trim() !== "";
 
-function check(table, keys, values) {
+function check(table, keys, values, source) {
   if (typeof values !== "object" || values === null || Array.isArray(values)) {
-    throw new Error(`${CONFIG_FILE}: [${table}] must be a table.`);
+    throw new Error(`${source}: [${table}] must be a table.`);
   }
   for (const [key, value] of Object.entries(values)) {
     const type = keys[key];
     if (!type) {
       throw new Error(
-        `${CONFIG_FILE}: unknown key ${table}.${key}; known keys: ${Object.keys(keys).join(", ")}.`,
+        `${source}: unknown key ${table}.${key}; known keys: ${Object.keys(keys).join(", ")}.`,
       );
     }
     const valid = type === "strings" ? Array.isArray(value) && value.every(isText) : isText(value);
     if (!valid) {
       throw new Error(
-        `${CONFIG_FILE}: ${table}.${key} must be ${type === "strings" ? "a list of non-empty strings" : "a non-empty string"}.`,
+        `${source}: ${table}.${key} must be ${type === "strings" ? "a list of non-empty strings" : "a non-empty string"}.`,
       );
     }
   }
+}
+
+/**
+ * The tables of a `devkit.toml` text, each present, checked against SCHEMA.
+ * `source` names the file in errors.
+ */
+export function parseConfig(text, source = CONFIG_FILE) {
+  const config = Object.fromEntries(Object.keys(SCHEMA).map((table) => [table, {}]));
+  let parsed;
+  try {
+    parsed = parse(text);
+  } catch (error) {
+    throw new Error(`${source}: ${error.message}`, { cause: error });
+  }
+  for (const [table, values] of Object.entries(parsed)) {
+    if (!SCHEMA[table]) {
+      throw new Error(
+        `${source}: unknown table [${table}]; known tables: ${Object.keys(SCHEMA).join(", ")}.`,
+      );
+    }
+    check(table, SCHEMA[table], values, source);
+    config[table] = values;
+  }
+  return config;
 }
 
 /**
@@ -43,23 +67,6 @@ function check(table, keys, values) {
  * worktree, with every table present. Command-line options override it.
  */
 export function loadConfig(root = git(["rev-parse", "--show-toplevel"])) {
-  const config = Object.fromEntries(Object.keys(SCHEMA).map((table) => [table, {}]));
   const file = join(root, CONFIG_FILE);
-  if (!existsSync(file)) return config;
-  let parsed;
-  try {
-    parsed = parse(readFileSync(file, "utf8"));
-  } catch (error) {
-    throw new Error(`${CONFIG_FILE}: ${error.message}`, { cause: error });
-  }
-  for (const [table, values] of Object.entries(parsed)) {
-    if (!SCHEMA[table]) {
-      throw new Error(
-        `${CONFIG_FILE}: unknown table [${table}]; known tables: ${Object.keys(SCHEMA).join(", ")}.`,
-      );
-    }
-    check(table, SCHEMA[table], values);
-    config[table] = values;
-  }
-  return config;
+  return parseConfig(existsSync(file) ? readFileSync(file, "utf8") : "");
 }

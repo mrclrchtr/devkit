@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, it } from "node:test";
 
-import { devkit, gitIn, isolatedEnv, standIn, temporaryDirectory } from "./helpers.mjs";
+import { devkit, isolatedEnv, pushedRepository, standIn, temporaryDirectory } from "./helpers.mjs";
 
 const DRAFT =
   "## [1.1.0](https://example.invalid/compare/v1.0.0...v1.1.0) (2026-12-04)\n\n### Features\n\n* two";
@@ -39,24 +39,10 @@ function fixture({ files = {}, tag = true } = {}) {
   writeFileSync(join(root, "draft"), `${DRAFT}\n`);
   writeFileSync(join(root, "package-draft"), "## [1.1.0]\n\n### Features\n\n* **a:** two\n");
   const env = isolatedEnv(tools);
-  const git = gitIn(repo, env);
-  const write = (file, content) => {
-    mkdirSync(join(repo, file, ".."), { recursive: true });
-    writeFileSync(join(repo, file), content);
-  };
-  const read = (file) => readFileSync(join(repo, file), "utf8");
-  const commit = (message, file = `${message.replace(/\W+/g, "-")}.txt`) => {
-    if (file) write(file, `${message}\n`);
-    git("add", "-A");
-    git("commit", "-q", "--allow-empty", "--no-verify", "-m", message);
-    git("push", "-q", "origin", "main");
-    return git("rev-parse", "HEAD");
-  };
-  gitIn(root, env)("init", "-q", "--bare", "origin.git");
-  gitIn(root, env)("init", "-q", "-b", "main", "repo");
-  git("config", "user.name", "Release test");
-  git("config", "user.email", "release@example.invalid");
-  git("remote", "add", "origin", join(root, "origin.git"));
+  const { git, write, read, commit: commitFiles } = pushedRepository(root, env);
+  // Commits a file named after the message unless `file` is null.
+  const commit = (message, file = `${message.replace(/\W+/g, "-")}.txt`) =>
+    commitFiles(message, file ? { [file]: `${message}\n` } : {});
   write("package.json", '{\n  "name": "root",\n  "version": "1.0.0"\n}\n');
   write(
     "CHANGELOG.md",

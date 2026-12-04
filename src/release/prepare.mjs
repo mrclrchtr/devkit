@@ -13,16 +13,17 @@
  * its working directory when that is a subdirectory.
  */
 import { spawnSync } from "node:child_process";
-import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 
-import { CONFIG_FILE, loadConfig } from "../config.mjs";
+import { loadConfig } from "../config.mjs";
 import { git, runGit } from "../git.mjs";
 import { tail } from "../text.mjs";
+import { readJson, releasePackages, workingTree } from "./packages.mjs";
 import {
   compareVersions,
-  firstSectionVersion,
+  firstSection,
   hasNotes,
   insertSection,
   releaseSubjectVersion,
@@ -53,46 +54,13 @@ function runTool(root, args, unchanged) {
   return result.stdout;
 }
 
-function readJson(path) {
+/** Run `read`; a failure states that nothing changed. */
+function unchangedOnError(read) {
   try {
-    return JSON.parse(readFileSync(path, "utf8"));
+    return read();
   } catch (error) {
-    throw new Error(`${path} is not readable JSON: ${error.message}. ${UNCHANGED}`, {
-      cause: error,
-    });
+    throw new Error(`${error.message} ${UNCHANGED}`, { cause: error });
   }
-}
-
-/**
- * The directories of the public packages that share the release version. An
- * entry of `packages` is a directory, or `dir/*` for each subdirectory with a
- * `package.json`.
- */
-function lockstepPackages(root, patterns) {
-  const directories = patterns.flatMap((pattern) => {
-    if (!pattern.endsWith("/*")) return [pattern];
-    const parent = pattern.slice(0, -2);
-    if (!existsSync(join(root, parent))) {
-      throw new Error(
-        `${CONFIG_FILE}: release.packages names ${pattern}, but ${parent} is missing. ${UNCHANGED}`,
-      );
-    }
-    return readdirSync(join(root, parent), { withFileTypes: true })
-      .filter((entry) => entry.isDirectory())
-      .map((entry) => `${parent}/${entry.name}`)
-      .filter((directory) => existsSync(join(root, directory, "package.json")))
-      .sort();
-  });
-  for (const directory of directories) {
-    if (!existsSync(join(root, directory, "package.json"))) {
-      throw new Error(
-        `${CONFIG_FILE}: release.packages names ${directory}, which has no package.json. ${UNCHANGED}`,
-      );
-    }
-  }
-  return directories.filter(
-    (directory) => readJson(join(root, directory, "package.json")).private !== true,
-  );
 }
 
 function requireCleanMain() {
@@ -190,7 +158,10 @@ function setVersion(path, version) {
 function plan(root, requested) {
   const config = loadConfig(root).release;
   requireCleanMain();
-  const packages = lockstepPackages(root, config.packages ?? []);
+  const tree = workingTree(root);
+  const packages = unchangedOnError(() =>
+    releasePackages(tree, config.packages ?? []).map(({ directory }) => directory),
+  );
   const changelogPath = join(root, CHANGELOG);
   const changelog = existsSync(changelogPath)
     ? readFileSync(changelogPath, "utf8")
@@ -199,10 +170,10 @@ function plan(root, requested) {
   const version = selectVersion(
     root,
     requested,
-    readJson(join(root, "package.json")).version,
+    unchangedOnError(() => readJson(tree, "package.json")).version,
     previous,
   );
-  const firstVersion = firstSectionVersion(changelog);
+  const firstVersion = firstSection(changelog).version;
   if (firstVersion !== version && isPending(firstVersion, previous)) {
     throw new Error(
       `${CHANGELOG} starts with untagged ${firstVersion}; rename that heading to ${version} and commit, or prepare ${firstVersion}. ${UNCHANGED}`,

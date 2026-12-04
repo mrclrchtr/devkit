@@ -255,6 +255,56 @@ devkit release prepare [--version <X.Y.Z>]
   `bun install --lockfile-only`. If that fails, the error names the files
   already changed.
 
+## `devkit release plan`
+
+Plan a GitHub Actions run of CI: whether it only checks, releases a Release
+Commit, or retries publishing. Later jobs check out the planned commit.
+
+```sh
+devkit release plan
+```
+
+- **Plans.** It appends `mode`, `sha`, and `version` to `GITHUB_OUTPUT`:
+  - `checks` for a pull request, an ordinary push, and a manual run without
+    inputs;
+  - `release` for a push to `main` whose tip is a valid Release Commit, and for
+    a manual run on `main` with the input `release_sha` (an untagged Release
+    Commit on `main`, or one whose tag points at it);
+  - `publish` for a manual run on `main` with the input `publish_tag`, a tag
+    with a published GitHub release, to retry publishing.
+- **Rules.** The commit is a Release Commit (`GLOSSARY.md`), read from the
+  commit itself, including the `devkit.toml` it contains. `main` contains it,
+  and `vX.Y.Z` is absent or points at it. Without the tag, no later Release
+  Commit for `X.Y.Z` may follow it on `main`; with the tag at the commit, the
+  tag decides, so a retry can still finish it.
+- **Failures.** A push whose tip subject starts with `chore: release` but
+  breaks a rule, as a squash title `chore: release 1.2.0 (#7)`, fails instead
+  of running as an ordinary push.
+- **Environment.** It reads `GITHUB_EVENT_NAME`, `GITHUB_EVENT_PATH`,
+  `GITHUB_REF`, `GITHUB_REPOSITORY`, `GITHUB_SHA`, and `GITHUB_OUTPUT`, and
+  reads tags and releases through an authenticated `gh`. The checkout must be
+  `GITHUB_SHA` with the full history (`fetch-depth: 0`).
+
+## `devkit release create`
+
+Tag a verified Release Commit and create its GitHub release.
+
+```sh
+devkit release create --sha <commit>
+```
+
+- **Checks.** The same rules as `release plan`, against `origin/main`, before
+  it creates anything; a draft release of the version also stops it.
+- **Tag and release.** It creates `vX.Y.Z` at the commit, then a published
+  GitHub release whose body is the first `CHANGELOG.md` section. GitHub keeps
+  the highest version as "Latest". Run again, it creates only what is missing;
+  when the release fails after the tag, the error says so. It never moves a
+  tag.
+- **Environment.** It needs a checkout with the commit and `origin/main`, and
+  an authenticated `gh` whose token may create the tag; in this repository
+  only the release GitHub App may (see `infra/README.md`). The repository is
+  `GITHUB_REPOSITORY`, else the checkout's GitHub repository.
+
 ## Renovate preset
 
 `default.json` is the Renovate standard of our repositories:

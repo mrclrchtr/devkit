@@ -9,36 +9,15 @@
  * the API, retries transient GitHub errors, strips timestamps and ANSI codes,
  * and prints the Vitest failure section or the lines around each error marker.
  */
-import { execFileSync } from "node:child_process";
 import { parseArgs } from "node:util";
 
 import { git } from "../git.mjs";
+import { currentRepository, gh, ghJson } from "./gh.mjs";
 
 export const USAGE = "Usage: devkit github run failures [<run-id>] [--attempt <n>]";
 
 const MAX_EXCERPT_LINES = 150;
 const ERROR_MARKER = /##\[error\]|AssertionError|^\s*FAIL\s|^\s*×|Error: |^npm error code /;
-
-function gh(args, { retries = 3 } = {}) {
-  for (let attempt = 1; ; attempt++) {
-    try {
-      return execFileSync("gh", args, {
-        encoding: "utf8",
-        maxBuffer: 256 * 1024 * 1024,
-        stdio: ["ignore", "pipe", "pipe"],
-      });
-    } catch (error) {
-      const detail = String(error.stderr || error.message);
-      const transient = /HTTP 5\d\d|stream error|timeout|ECONNRESET/i.test(detail);
-      if (!transient || attempt >= retries) {
-        throw new Error(`gh ${args.join(" ")}: ${detail.trim()}`, { cause: error });
-      }
-      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, attempt * 5000);
-    }
-  }
-}
-
-const ghJson = (args) => JSON.parse(gh(args));
 
 /** Log lines without ANSI codes, timestamps, and trailing whitespace. */
 export function clean(log) {
@@ -154,9 +133,7 @@ export function runFailures(argv, log = console.log) {
   const options = parse(argv);
   const runId = options.runId ?? headRunId(log);
   if (!runId) return;
-  const repo =
-    process.env.GITHUB_REPOSITORY ||
-    gh(["repo", "view", "--json", "nameWithOwner", "--jq", ".nameWithOwner"]).trim();
+  const repo = currentRepository();
   const run = ghJson(["api", `repos/${repo}/actions/runs/${runId}`]);
   const attempt = options.attempt ?? run.run_attempt;
   log(`Run ${runId} attempt ${attempt}: ${run.status} ${run.conclusion ?? ""} (${run.html_url})`);

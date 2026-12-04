@@ -16,7 +16,7 @@ A linked Git worktree in the sibling directory `<repository>-wtN`, on a branch o
 _Avoid_: Feature branch, checkout
 
 **Release Commit**:
-A commit on `main` whose subject is exactly `chore: release X.Y.Z`, whose root `package.json` version is `X.Y.Z`, and whose `CHANGELOG.md` starts with a section for `X.Y.Z` with notes. Pushing it releases `X.Y.Z`; its `vX.Y.Z` tag consumes the version.
+A commit on `main` whose subject is exactly `chore: release X.Y.Z`, whose root `package.json` and the public packages of `release.packages` in `devkit.toml` carry version `X.Y.Z`, and whose `CHANGELOG.md` starts with a section for `X.Y.Z` with notes. Pushing it releases `X.Y.Z`; its `vX.Y.Z` tag consumes the version.
 _Avoid_: Release PR, version bump
 
 **Run Failures**:

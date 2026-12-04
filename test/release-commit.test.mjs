@@ -3,7 +3,7 @@ import { describe, it } from "node:test";
 
 import {
   compareVersions,
-  firstSectionVersion,
+  firstSection,
   hasNotes,
   insertSection,
   releaseSubjectVersion,
@@ -22,10 +22,16 @@ describe("release commit rules", () => {
     assert.equal(releaseSubjectVersion("feat: release notes"), "");
   });
 
-  it("reads the version of the first section in both heading forms", () => {
-    assert.equal(firstSectionVersion("# Changelog\n\n## [1.2.0](link) (date)\n\n* a\n"), "1.2.0");
-    assert.equal(firstSectionVersion("## 1.1.0\n\n* a\n## 1.0.0\n"), "1.1.0");
-    assert.equal(firstSectionVersion("# Changelog\n"), "");
+  it("reads the version and notes of the first section in both heading forms", () => {
+    assert.deepEqual(firstSection("# Changelog\n\n## [1.2.0](link) (date)\n\n* a\n"), {
+      version: "1.2.0",
+      notes: "* a",
+    });
+    assert.deepEqual(firstSection("## 1.1.0\n\n* b\n## 1.0.0\n\n* a\n"), {
+      version: "1.1.0",
+      notes: "* b",
+    });
+    assert.deepEqual(firstSection("# Changelog\n"), { version: "", notes: "" });
   });
 
   it("inserts a section below the title and above older sections", () => {

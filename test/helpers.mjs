@@ -1,6 +1,14 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach } from "node:test";
@@ -51,6 +59,35 @@ export function gitIn(cwd, env) {
     assert.equal(result.status, 0, result.stderr);
     return result.stdout.trim();
   };
+}
+
+/**
+ * A repository `repo` on `main` in `root` whose `origin` is the bare
+ * `origin.git`, with helpers to write and read files and to commit everything
+ * and push it to `origin/main`.
+ */
+export function pushedRepository(root, env) {
+  const repo = join(root, "repo");
+  gitIn(root, env)("init", "-q", "--bare", "origin.git");
+  gitIn(root, env)("init", "-q", "-b", "main", "repo");
+  const git = gitIn(repo, env);
+  git("config", "user.name", "Devkit test");
+  git("config", "user.email", "devkit@example.invalid");
+  git("remote", "add", "origin", join(root, "origin.git"));
+  const write = (file, content) => {
+    mkdirSync(join(repo, file, ".."), { recursive: true });
+    writeFileSync(join(repo, file), content);
+  };
+  const read = (file) => readFileSync(join(repo, file), "utf8");
+  /** Commit `files` (written first) and everything else, push, and return the SHA. */
+  const commit = (message, files = {}) => {
+    for (const [file, content] of Object.entries(files)) write(file, content);
+    git("add", "-A");
+    git("commit", "-q", "--allow-empty", "--no-verify", "-m", message);
+    git("push", "-q", "origin", "main");
+    return git("rev-parse", "HEAD");
+  };
+  return { repo, git, write, read, commit };
 }
 
 /** Run `devkit <args>` in `cwd`. */

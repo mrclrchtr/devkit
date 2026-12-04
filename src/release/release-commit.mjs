@@ -7,6 +7,9 @@
 export const STABLE_VERSION = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
 
 const RELEASE_SUBJECT = /^chore: release (\S+)$/;
+// Any subject a Release Commit could be meant by, such as a squash title
+// `chore: release 1.2.0 (#7)`: CI fails it instead of treating it as ordinary.
+const RELEASE_SHAPED = /^chore: release\b/;
 
 /** Negative, zero, or positive as stable version `a` sorts before, with, or after `b`. */
 export function compareVersions(a, b) {
@@ -15,16 +18,22 @@ export function compareVersions(a, b) {
   return left.map((part, index) => part - right[index]).find((difference) => difference) ?? 0;
 }
 
+/** Whether a subject starts with `chore: release`, valid or not. */
+export const isReleaseShaped = (subject) => RELEASE_SHAPED.test(subject);
+
 /** The version a `chore: release X.Y.Z` subject names, or "" for any other subject. */
 export function releaseSubjectVersion(subject) {
   return RELEASE_SUBJECT.exec(subject)?.[1] ?? "";
 }
 
-/** The version of the first `## X.Y.Z` or `## [X.Y.Z](…)` section of a changelog, or "". */
-export function firstSectionVersion(changelog) {
-  const heading = changelog.split(/^## /m)[1]?.split("\n")[0] ?? "";
+/**
+ * The version and notes of the first `## X.Y.Z` or `## [X.Y.Z](…)` section of
+ * a changelog; an empty version when it has none.
+ */
+export function firstSection(changelog) {
+  const [heading, ...body] = (changelog.split(/^## /m)[1] ?? "").split("\n");
   const match = /^(?:\[([^\]]+)\]|(\S+))/.exec(heading);
-  return match?.[1] ?? match?.[2] ?? "";
+  return { version: match?.[1] ?? match?.[2] ?? "", notes: body.join("\n").trim() };
 }
 
 /** The changelog with `section` before its first `## ` section, so a title stays on top. */
