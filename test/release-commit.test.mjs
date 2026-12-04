@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
+import { packageChangelogProblems } from "../src/release/package-changelog.mjs";
 import {
   compareVersions,
   firstSection,
@@ -40,6 +41,29 @@ describe("release commit rules", () => {
       "# Changelog\n\nIntro.\n\n## 1.1.0\n\n* b\n\n## 1.0.0\n\n* a\n",
     );
     assert.equal(insertSection("", "## 1.0.0\n\n* a"), "## 1.0.0\n\n* a\n");
+  });
+
+  it("checks the structure of a package changelog", () => {
+    assert.deepEqual(
+      packageChangelogProblems("## 1.1.0\n\n* b\n\n## [1.0.0](x)\n\n* a\n", "1.1.0"),
+      [],
+    );
+    assert.deepEqual(packageChangelogProblems("# Changelog\n", "1.0.0"), [
+      "it has no `## X.Y.Z` section",
+    ]);
+    assert.deepEqual(
+      packageChangelogProblems(
+        "## 1.2.0\n\n* c\n\n## 1.0.0\n\n## 1.1.0\n\n* b\n\n## 1.1.0\n\n* b\n\n## Next\n\n* d\n",
+        "1.1.0",
+      ),
+      [
+        "1.2.0 is newer than the release 1.1.0",
+        "1.0.0 has no notes",
+        "1.1.0 follows 1.0.0; newest comes first",
+        "1.1.0 appears twice",
+        '"## Next" is not a version heading',
+      ],
+    );
   });
 
   it("finds notes in either bullet style", () => {

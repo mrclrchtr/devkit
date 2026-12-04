@@ -7,11 +7,9 @@
  * It needs a gh token that may create the tag; the `release tag creation`
  * ruleset lets only the release GitHub App do that.
  */
-import { parseArgs } from "node:util";
-
 import { runGit } from "../git.mjs";
 import { currentRepository, ghPost } from "../github/gh.mjs";
-import { releaseCommit, releaseOf, requireReleasable, short } from "./release-state.mjs";
+import { releaseCommit, releaseOf, requireReleasable, shaOption, short } from "./release-state.mjs";
 
 const ORIGIN_MAIN = "origin/main";
 const NOTHING = "Nothing was tagged or released.";
@@ -77,15 +75,7 @@ export function createRelease(sha) {
 }
 
 export function releaseCreate(argv, log = console.log) {
-  let values;
-  try {
-    ({ values } = parseArgs({ args: argv, options: { sha: { type: "string" } } }));
-  } catch (error) {
-    throw new Error(`${error.message}\n${USAGE}`, { cause: error });
-  }
-  if (!values.sha) throw new Error(USAGE);
-  const sha = runGit(["rev-parse", "--verify", "--quiet", `${values.sha}^{commit}`]).stdout.trim();
-  if (!sha) throw new Error(`Unknown commit: ${values.sha}; fetch it first.\n${NOTHING}`);
+  const { sha } = shaOption(argv, USAGE, NOTHING);
   const { tag, created } = createRelease(sha);
   log(
     created.length > 0

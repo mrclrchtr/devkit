@@ -41,6 +41,12 @@ absent-paths = ["supabase/functions/.env"]
 # Package directories that share the root's release version; dir/* names each
 # subdirectory with a package.json. Private packages keep their version.
 packages = ["packages/*"]
+# Check the CHANGELOG.md in each tarball of release.packages before publishing.
+package-changelogs = true
+# Shell command that packs one package instead of the package manager.
+pack = "node scripts/pack-staged.mjs \"$DEVKIT_PACKAGE_DIR\" --out-dir \"$DEVKIT_PACK_DESTINATION\""
+# Shell command that checks one packed tarball before anything is published.
+verify = "node scripts/verify-tarball.mjs \"$DEVKIT_TARBALL\""
 ```
 
 ## `devkit worktree`
@@ -304,6 +310,48 @@ devkit release create --sha <commit>
   an authenticated `gh` whose token may create the tag; in this repository
   only the release GitHub App may (see `infra/README.md`). The repository is
   `GITHUB_REPOSITORY`, else the checkout's GitHub repository.
+
+## `devkit release publish`
+
+Publish the packages of a released Release Commit to npm, or with `--check`
+only pack and check them.
+
+```sh
+devkit release publish --sha <commit> [--check]
+```
+
+- **Packages.** The root package unless it is private, and the public packages
+  of `release.packages`, each after the packages among them it depends on
+  (`dependencies`, `peerDependencies`, `optionalDependencies`).
+- **Checks first.** It packs and checks every package before it publishes the
+  first. The checkout is the commit and clean, the commit is a Release Commit,
+  and without `--check` the tag `vX.Y.Z` points at it. Each tarball holds only
+  `package/` entries without `..`, a `package.json` with the name and version
+  and no `workspace:` range, and the files of its `bin` and `main`.
+- **Package changelogs.** With `package-changelogs = true`, each tarball of
+  `release.packages` must contain a `CHANGELOG.md` (the package's `files`
+  must include it) with at least one section; every `## ` heading is
+  `## X.Y.Z` or `## [X.Y.Z](…)` with notes, unique, newest first, and not
+  newer than the release. An `## Unreleased` heading is refused.
+- **`--check`.** It stops after the checks and publishes nothing; it needs
+  neither the tag nor a registry. CI runs it before the tag, because the tag
+  consumes the version.
+- **Pack and verify.** Without `pack` it packs with the package manager of the
+  lockfile (`pnpm pack`, `bun pm pack`, else `npm pack`); pnpm and bun replace
+  `workspace:` ranges. `pack` runs through mise in the repository root with
+  `DEVKIT_PACKAGE_DIR` and `DEVKIT_PACK_DESTINATION`, an empty directory that
+  must receive exactly one `.tgz`. `verify` runs after the built-in checks with
+  `DEVKIT_PACKAGE_DIR` and `DEVKIT_TARBALL`.
+- **Publish.** `npm publish <tarball> --access public` publishes exactly the
+  checked tarball. The dist-tag is `latest`, or `release-X.Y.Z` when npm has a
+  newer stable version, so a retry of an older version keeps `latest`. A
+  version on npm is skipped, so a rerun finishes a partial publish; a publish
+  that fails but reached npm counts as published, and a failure names what was
+  already published.
+- **Environment.** npm authenticates itself: in GitHub Actions through trusted
+  publishing, which needs `id-token: write` and npm 11.5.1 or later. The tag is
+  read through an authenticated `gh` from `GITHUB_REPOSITORY`, else the
+  checkout's GitHub repository.
 
 ## Renovate preset
 

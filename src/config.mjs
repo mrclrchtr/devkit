@@ -13,10 +13,23 @@ export const SCHEMA = {
   land: { each: "string", "failure-pattern": "string", "remove-labels": "strings" },
   worktree: { setup: "strings", teardown: "strings" },
   docs: { ignore: "strings", "absent-paths": "strings" },
-  release: { packages: "strings" },
+  release: {
+    packages: "strings",
+    "package-changelogs": "boolean",
+    pack: "string",
+    verify: "string",
+  },
 };
 
 const isText = (value) => typeof value === "string" && value.trim() !== "";
+const TYPES = {
+  string: { valid: isText, name: "a non-empty string" },
+  strings: {
+    valid: (value) => Array.isArray(value) && value.every(isText),
+    name: "a list of non-empty strings",
+  },
+  boolean: { valid: (value) => typeof value === "boolean", name: "true or false" },
+};
 
 function check(table, keys, values, source) {
   if (typeof values !== "object" || values === null || Array.isArray(values)) {
@@ -29,11 +42,8 @@ function check(table, keys, values, source) {
         `${source}: unknown key ${table}.${key}; known keys: ${Object.keys(keys).join(", ")}.`,
       );
     }
-    const valid = type === "strings" ? Array.isArray(value) && value.every(isText) : isText(value);
-    if (!valid) {
-      throw new Error(
-        `${source}: ${table}.${key} must be ${type === "strings" ? "a list of non-empty strings" : "a non-empty string"}.`,
-      );
+    if (!TYPES[type].valid(value)) {
+      throw new Error(`${source}: ${table}.${key} must be ${TYPES[type].name}.`);
     }
   }
 }

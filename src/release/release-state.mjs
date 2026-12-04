@@ -3,6 +3,8 @@
  * of its version on GitHub. CI planning and release creation share these
  * reads, so both apply the same rules to the same commit.
  */
+import { parseArgs } from "node:util";
+
 import { CONFIG_FILE, parseConfig } from "../config.mjs";
 import { git, runGit } from "../git.mjs";
 import { ghFind, ghJson } from "../github/gh.mjs";
@@ -10,6 +12,29 @@ import { commitTree, readJson, releasePackages } from "./packages.mjs";
 import { firstSection, releaseSubjectVersion, STABLE_VERSION } from "./release-commit.mjs";
 
 export const short = (sha) => sha.slice(0, 9);
+
+/**
+ * The full SHA of `--sha` and the boolean `flags` of a release command's
+ * arguments; `nothing` ends the error of an unknown commit.
+ */
+export function shaOption(argv, usage, nothing, flags = []) {
+  let values;
+  try {
+    ({ values } = parseArgs({
+      args: argv,
+      options: {
+        sha: { type: "string" },
+        ...Object.fromEntries(flags.map((flag) => [flag, { type: "boolean", default: false }])),
+      },
+    }));
+  } catch (error) {
+    throw new Error(`${error.message}\n${usage}\n${nothing}`, { cause: error });
+  }
+  if (!values.sha) throw new Error(`${usage}\n${nothing}`);
+  const sha = runGit(["rev-parse", "--verify", "--quiet", `${values.sha}^{commit}`]).stdout.trim();
+  if (!sha) throw new Error(`Unknown commit: ${values.sha}; fetch it first.\n${nothing}`);
+  return { ...values, sha };
+}
 export const subjectOf = (sha) => git(["log", "-1", "--format=%s", sha]);
 
 /**

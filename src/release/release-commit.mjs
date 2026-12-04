@@ -27,13 +27,25 @@ export function releaseSubjectVersion(subject) {
 }
 
 /**
- * The version and notes of the first `## X.Y.Z` or `## [X.Y.Z](…)` section of
- * a changelog; an empty version when it has none.
+ * Every `## ` section of a changelog as `{ heading, version, notes }`:
+ * `version` is the bracketed text of `## [X.Y.Z](…)` or the first word of the
+ * heading, which callers check against STABLE_VERSION.
  */
+export function changelogSections(changelog) {
+  return changelog
+    .split(/^## /m)
+    .slice(1)
+    .map((section) => {
+      const [heading, ...body] = section.split("\n");
+      const match = /^(?:\[([^\]]+)\]|(\S+))/.exec(heading);
+      return { heading, version: match?.[1] ?? match?.[2] ?? "", notes: body.join("\n").trim() };
+    });
+}
+
+/** The version and notes of a changelog's first section; an empty version when it has none. */
 export function firstSection(changelog) {
-  const [heading, ...body] = (changelog.split(/^## /m)[1] ?? "").split("\n");
-  const match = /^(?:\[([^\]]+)\]|(\S+))/.exec(heading);
-  return { version: match?.[1] ?? match?.[2] ?? "", notes: body.join("\n").trim() };
+  const { version = "", notes = "" } = changelogSections(changelog)[0] ?? {};
+  return { version, notes };
 }
 
 /** The changelog with `section` before its first `## ` section, so a title stays on top. */

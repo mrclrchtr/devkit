@@ -12,14 +12,13 @@
  * Every tool runs in the repository root: git-cliff drafts only the commits of
  * its working directory when that is a subdirectory.
  */
-import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 
 import { loadConfig } from "../config.mjs";
 import { git, runGit } from "../git.mjs";
-import { tail } from "../text.mjs";
+import { miseExec, outputTail } from "../mise.mjs";
 import { readJson, releasePackages, workingTree } from "./packages.mjs";
 import {
   compareVersions,
@@ -38,18 +37,14 @@ export const USAGE = "Usage: devkit release prepare [--version <X.Y.Z>]";
 
 /** Run a tool through mise in `root` and return its stdout; `unchanged` ends the error. */
 function runTool(root, args, unchanged) {
-  const result = spawnSync("mise", ["exec", "--", ...args], {
-    cwd: root,
-    encoding: "utf8",
-    maxBuffer: 64 * 1024 * 1024,
-  });
-  if (result.error) {
-    throw new Error(`mise could not start: ${result.error.message}. ${unchanged}`);
+  let result;
+  try {
+    result = miseExec(args, { cwd: root });
+  } catch (error) {
+    throw new Error(`${error.message} ${unchanged}`, { cause: error });
   }
   if (result.status !== 0) {
-    throw new Error(
-      `${args.join(" ")} failed. ${unchanged}\n${tail(`${result.stdout}\n${result.stderr}`, 20)}`,
-    );
+    throw new Error(`${args.join(" ")} failed. ${unchanged}\n${outputTail(result)}`);
   }
   return result.stdout;
 }
