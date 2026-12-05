@@ -20,7 +20,7 @@ Rules for review that no automated check enforces. Bun's linter and formatter, h
 - Other tools (`mise`, `hk`, `gh`) are stand-in scripts first in `PATH`; a test never needs the network or an installed tool.
 - Every refusal of a command has a test that also asserts what stayed unchanged.
 - A test added for a fix reproduces the reported failure: it fails against the code before the fix.
-- Shared fixture code lives in one helper module, not in copies per test file.
+- Shared fixture code lives in one helper module, `test/helpers.mjs` (for example `isolatedEnv`, `standIn`, `gitIn`, `devkit`), not in copies per test file.
 
 ## Comments and documents
 
