@@ -22,6 +22,10 @@ Rules for review that no automated check enforces. Bun's linter and formatter, h
 - A test added for a fix reproduces the reported failure: it fails against the code before the fix.
 - Shared fixture code lives in one helper module, `test/helpers.mjs` (for example `isolatedEnv`, `standIn`, `gitIn`, `devkit`), not in copies per test file.
 
+## Git
+
+- An hk step, a script, or a command that runs git on a repository other than the current one first removes the variables of `git rev-parse --local-env-vars`, such as `unset $(git rev-parse --local-env-vars)`. A Git hook sets `GIT_DIR`, so `git -C <other> init` there reinitializes the current repository and can set `core.bare = true` in the config that every worktree shares.
+
 ## Comments and documents
 
 - A comment states why the code is as it is; the code states what it does.
