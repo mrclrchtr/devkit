@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import {
   chmodSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -124,4 +125,10 @@ export function pklStandIn(tools, root) {
     `printf '{"version":"%s","packageZipUrl":"https://example.invalid/%s%s/devkit@%s.zip"}' "$version" "$prefix" "$version" "$version" > "$out/devkit@$version"`,
     'for end in .sha256 .zip .zip.sha256; do echo x > "$out/devkit@$version$end"; done',
   ]);
+}
+
+/** The calls `pklStandIn` logged in `root`, one line each; [] before the first. */
+export function pklCalls(root) {
+  const log = join(root, "pkl.log");
+  return existsSync(log) ? readFileSync(log, "utf8").trim().split("\n") : [];
 }

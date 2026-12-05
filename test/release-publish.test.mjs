@@ -7,6 +7,7 @@ import {
   devkit,
   isolatedEnv,
   PKL_UNIT_FILES,
+  pklCalls,
   pklStandIn,
   pushedRepository,
   standIn,
@@ -392,16 +393,12 @@ describe("devkit release publish", () => {
         ...PKL_UNIT_FILES,
         ...files,
       });
-      const pklCalls = () =>
-        existsSync(join(root, "pkl.log"))
-          ? readFileSync(join(root, "pkl.log"), "utf8").trim().split("\n")
-          : [];
       const publish = (...args) => devkit(repo, env, "release", "publish", ...args);
-      return { root, git, sha, publish, pklCalls };
+      return { root, git, sha, publish };
     };
 
     it("with --check builds the Pkl package of the commit and checks it", () => {
-      const { sha, publish, pklCalls } = pklFixture();
+      const { root, sha, publish } = pklFixture();
 
       const result = publish("--sha", sha, "--check");
 
@@ -410,11 +407,11 @@ describe("devkit release publish", () => {
         result.stdout,
         "✓ pkl-v0.1.0 Pkl package devkit@0.1.0, devkit@0.1.0.sha256, devkit@0.1.0.zip, devkit@0.1.0.zip.sha256 is ready to release\n",
       );
-      assert.deepEqual(pklCalls(), ["pkl project package pkl -e VERSION=0.1.0 --output-path"]);
+      assert.deepEqual(pklCalls(root), ["pkl project package pkl -e VERSION=0.1.0 --output-path"]);
     });
 
     it("without --check publishes nothing and says so", () => {
-      const { sha, publish, pklCalls } = pklFixture();
+      const { root, sha, publish } = pklFixture();
 
       const result = publish("--sha", sha);
 
@@ -423,7 +420,7 @@ describe("devkit release publish", () => {
         result.stdout,
         "✓ pkl-v0.1.0 has no npm package; release create attaches its Pkl package\n",
       );
-      assert.deepEqual(pklCalls(), []);
+      assert.deepEqual(pklCalls(root), []);
     });
 
     it("refuses with --check when pkl's publish check fails", () => {
@@ -448,12 +445,12 @@ describe("devkit release publish", () => {
       assert.equal(result.status, 1);
       assert.match(
         result.stderr,
-        /The Pkl package of pkl is broken:\n {2}packageZipUrl \S+\/v0\.1\.0\/devkit@0\.1\.0\.zip does not end with \/pkl-v0\.1\.0\/devkit@0\.1\.0\.zip\n/,
+        /The Pkl package of pkl is broken:\n {2}packageZipUrl \S+\/v0\.1\.0\/devkit@0\.1\.0\.zip does not end with \/pkl-v0\.1\.0\/devkit@0\.1\.0\.zip\n[\s\S]*\nNothing was published\.\n$/,
       );
     });
 
     it("refuses with --check when the commit lacks its PklProject", () => {
-      const { git, publish, pklCalls } = pklFixture();
+      const { root, git, publish } = pklFixture();
       git("rm", "-q", "pkl/PklProject");
       git("commit", "-q", "--no-verify", "-m", "chore(pkl): release 0.1.0");
 
@@ -462,9 +459,9 @@ describe("devkit release publish", () => {
       assert.equal(result.status, 1);
       assert.match(
         result.stderr,
-        /Release Commit \w+ for pkl 0\.1\.0: pkl\/PklProject is missing; release\.pkl names the directory of the PklProject\. Prepare pkl 0\.1\.0 again/,
+        /Release Commit \w+ for pkl 0\.1\.0: pkl\/PklProject is missing; release\.pkl names the directory of the PklProject\. Prepare pkl 0\.1\.0 again[^\n]*\nNothing was published\.\n$/,
       );
-      assert.deepEqual(pklCalls(), []);
+      assert.deepEqual(pklCalls(root), []);
     });
   });
 

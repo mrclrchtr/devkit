@@ -7,6 +7,7 @@ import {
   devkit,
   isolatedEnv,
   PKL_UNIT_FILES,
+  pklCalls,
   pklStandIn,
   pushedRepository,
   standIn,
@@ -588,9 +589,9 @@ describe("devkit release create", () => {
         publish,
         `repos/${REPO}/releases/pkl-v0.1.0 {"draft":false,"make_latest":"false"}`,
       );
-      assert.equal(
-        readFileSync(join(root, "pkl.log"), "utf8"),
-        "pkl project package pkl -e VERSION=0.1.0 --output-path\n".repeat(2),
+      assert.deepEqual(
+        pklCalls(root),
+        Array(2).fill("pkl project package pkl -e VERSION=0.1.0 --output-path"),
       );
       assert.equal(second.status, 0, second.stderr);
       assert.match(second.stdout, /✓ pkl-v0\.1\.0 and its release exist at \w+; nothing to do/);
