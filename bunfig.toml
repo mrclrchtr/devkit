@@ -9,3 +9,15 @@ ignorePatterns = [".agents/", ".pi/", "skills-lock.json"]
 
 [lint]
 ignorePatterns = [".agents/", ".pi/"]
+
+# Every step land runs under the Land Lock goes through runStep in
+# src/land/step.mjs, which limits its time and stops its whole process group,
+# so a hung step cannot hold the lock forever.
+[[lint.overrides]]
+files = ["src/land/land.mjs"]
+
+[lint.overrides.rules]
+"no-restricted-imports" = ["error", { paths = [
+  { name = "node:child_process", message = "Run a land step through runStep (src/land/step.mjs), which applies --timeout and stops the step's process group." },
+  { name = "child_process", message = "Run a land step through runStep (src/land/step.mjs), which applies --timeout and stops the step's process group." },
+] }]
