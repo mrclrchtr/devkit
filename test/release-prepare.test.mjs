@@ -478,7 +478,7 @@ describe("devkit release prepare", () => {
         refuses(
           { "devkit.toml": '[release]\npkl = "pkl"\n' },
           () => ["--unit", "pkl"],
-          /pkl\/PklProject is missing; release\.pkl names the directory of the PklProject/,
+          /pkl\/PklProject is missing; add it, or set release\.pkl in devkit\.toml to the directory of the PklProject/,
         ),
       );
 

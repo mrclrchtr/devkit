@@ -459,7 +459,7 @@ describe("devkit release publish", () => {
       assert.equal(result.status, 1);
       assert.match(
         result.stderr,
-        /Release Commit \w+ for pkl 0\.1\.0: pkl\/PklProject is missing; release\.pkl names the directory of the PklProject\. Prepare pkl 0\.1\.0 again[^\n]*\nNothing was published\.\n$/,
+        /Release Commit \w+ for pkl 0\.1\.0: pkl\/PklProject is missing; add it, or set release\.pkl in devkit\.toml to the directory of the PklProject\. Prepare pkl 0\.1\.0 again[^\n]*\nNothing was published\.\n$/,
       );
       assert.deepEqual(pklCalls(root), []);
     });

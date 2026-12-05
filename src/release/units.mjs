@@ -116,7 +116,7 @@ function pklUnit(directory) {
     read(tree) {
       if (tree.readText(`${directory}/PklProject`) === null) {
         throw new Error(
-          `${directory}/PklProject is missing; release.pkl names the directory of the PklProject.`,
+          `${directory}/PklProject is missing; add it, or set release.pkl in ${CONFIG_FILE} to the directory of the PklProject.`,
         );
       }
       return {
