@@ -57,6 +57,18 @@ function hooks(installCommand: String): Mapping<String, Config.Hook> = new {
     fix = true
     stash = "none"
   }
+  // The commits that a push sends. `devkit commits check` and `devkit land` run
+  // this hook over their range, in CI too: the pre-commit scan misses commits made
+  // with --no-verify and a secret that a later commit removes. scan = "commits"
+  // needs one ref range, so a push that updates several refs fails; push them
+  // one at a time.
+  ["pre-push"] {
+    steps {
+      ["gitleaks"] = (Builtins.gitleaks) {
+        scan = "commits"
+      }
+    }
+  }
   ["commit-msg"] {
     steps {
       ["check-conventional-commit"] = Builtins.check_conventional_commit
