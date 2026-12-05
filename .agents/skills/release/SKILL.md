@@ -3,6 +3,8 @@ name: release
 description: "Prepare, curate, and ship a devkit release of the npm package or the Pkl package from main."
 disable-model-invocation: true
 compatibility: Requires Git, mise, and an authenticated gh CLI.
+metadata:
+  internal: true
 ---
 
 # Release
@@ -81,10 +83,22 @@ Done when `git rev-parse origin/main` prints the Release Commit and its subject 
    gh release view pkl-vX.Y.Z --json url,isDraft,assets --jq '.url, "draft=\(.isDraft)", (.assets[].name)'
    ```
 
-   Report the release URL.
-3. Failure: print the excerpts with `node bin/devkit.mjs github run failures <id>`, classify the failure as code or transient, and propose the matching row of the recovery table in `docs/release.md`. A pkl release left as a draft or without all four files is finished by `release_sha`, never by `publish_tag`.
+   Then confirm a repository can import the released package: a scratch repository whose `hk.pkl` amends the same `Config.pkl` URI as the released `pkl/hk.pkl` and imports the package passes `hk validate --deny-warnings` with devkit's pinned hk. Run it in the devkit checkout, with X.Y.Z filled in:
 
-Done when the run is green and the release is complete (npm: `gh release view vX.Y.Z` succeeds and `npm view @mrclrchtr/devkit version` prints X.Y.Z; pkl: `draft=false` and all four files listed), or when a recovery row is proposed to the user.
+   ```sh
+   hk=$(mise which hk); git fetch -q origin tag pkl-vX.Y.Z
+   config=$(git show pkl-vX.Y.Z:pkl/hk.pkl | sed -n 's|^import \("[^"]*/Config\.pkl"\).*|\1|p')
+   dir=$(mktemp -d) && git -C "$dir" init -q
+   printf '%s\n' "amends $config" "" \
+     'import "package://github.com/mrclrchtr/devkit/releases/download/pkl-vX.Y.Z/devkit@X.Y.Z#/hk.pkl" as devkit' "" \
+     'steps = devkit.steps' 'hooks = devkit.hooks("true")' > "$dir/hk.pkl"
+   (cd "$dir" && "$hk" validate --deny-warnings); echo "exit=$?"; rm -rf "$dir"
+   ```
+
+   Report the release URL.
+3. Failure: print the excerpts with `node bin/devkit.mjs github run failures <id>`, classify the failure as code or transient, and propose the matching row of the recovery table in `docs/release.md`. A pkl release left as a draft or without all four files is finished by `release_sha`; `publish_tag` takes only npm tags.
+
+Done when the run is green and the release is complete (npm: `gh release view vX.Y.Z` succeeds and `npm view @mrclrchtr/devkit version` prints X.Y.Z; pkl: `draft=false`, all four files listed, and the scratch `hk validate` printed `exit=0`), or when a recovery row is proposed to the user.
 
 ## Watching a run
 

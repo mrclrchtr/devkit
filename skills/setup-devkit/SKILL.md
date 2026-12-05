@@ -73,12 +73,15 @@ Check: `<pm> exec devkit` prints the usage with the command list.
 
 ### 4. `hk.pkl` on the Hook Baseline
 
-Target: a normal hk configuration that imports the Hook Baseline, the released Pkl package `devkit`. Take the newest `pkl-vX.Y.Z` tag of `git ls-remote --tags --refs https://github.com/mrclrchtr/devkit.git 'pkl-v*'`. The baseline's steps and hooks are in README section "Hook Baseline".
+Target: a normal hk configuration that imports the Hook Baseline, the released Pkl package `devkit`. The baseline's steps and hooks are in README section "Hook Baseline". Take the highest `pkl-vX.Y.Z` tag by version sort:
+
+```sh
+git ls-remote --tags --refs https://github.com/mrclrchtr/devkit.git 'pkl-v*' | sed 's|.*refs/tags/||' | sort -V | tail -1
+```
 
 ```pkl
 amends "hk:/Config.pkl"
 
-import "hk:/Builtins.pkl"
 import "package://github.com/mrclrchtr/devkit/releases/download/pkl-vX.Y.Z/devkit@X.Y.Z#/hk.pkl" as devkit
 
 steps = (devkit.steps) {
@@ -95,10 +98,7 @@ Moving an existing file onto it:
 - **hk's URIs.** `hk:/Config.pkl` and `hk:/Builtins.pkl` replace the `package://github.com/jdx/hk/...` URLs; the module needs the same URIs.
 - **Own steps stay**, with their comments. Shared pre-commit steps go into `steps`, which hk runs in `pre-commit`, `fix`, and `check`; a step for one hook only goes into that hook's `steps`. hk's top-level settings such as `exclude` and `env` stay.
 - **Baseline steps leave the file**: every step and hook setting that README section "Hook Baseline" lists, including the repository's install steps in `post-checkout`, `post-merge`, and `post-rewrite`, whatever their names. A parameter the repository changed stays as an override inside `(devkit.steps) { ... }`, for example `["check-added-large-files"] { exclude = List("fixtures/**") }`; a spread such as `...devkit.steps` followed by the same key fails.
-- **Replaced tools**, removed only after the maintainer's yes in step 2, together with their configuration files and dependencies:
-  - commitlint, by `check-conventional-commit` and `breaking-type` (`!` or a `BREAKING CHANGE:` footer only on `feat`, `fix`, `perf`, `refactor`, `revert`); name the commitlint rules beyond these;
-  - `detect-private-key`, by gitleaks on the staged content;
-  - fixing on commit (`fix = true` in `pre-commit`), by the read-only pre-commit hook and an explicit `hk fix`.
+- **Replaced tools**: README section "Hook Baseline" lists what the baseline replaces in an existing repository. Remove them only after the maintainer's yes in step 2, together with their configuration files and dependencies. Name the commitlint rules beyond `check-conventional-commit` and `breaking-type`. gitleaks scans only the staged content at commit time, so neither `devkit land` nor `hk check --all` scans for secrets ([#22](https://github.com/mrclrchtr/devkit/issues/22)); name a secret scan of the repository's CI or full check that this drops.
 - **Install command**: the frozen install of the lockfile, the same table as `devkit worktree add`. Keep the flags of an existing frozen install command, such as `--no-progress`.
 
   | Lockfile | Install command |
