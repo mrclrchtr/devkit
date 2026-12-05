@@ -19,11 +19,12 @@
 /// - take what the repository provides as a function argument: pklr does not
 ///   see a property that an amending module overrides;
 /// - compare both evaluators after a change: `hk validate` and
-///   `pkl eval -f json hk.pkl` in devkit's root.
+///   `pkl eval -f json --external-module-reader 'hk=hk read' hk.pkl` in
+///   devkit's root.
 module devkit.hk
 
-import "package://github.com/jdx/hk/releases/download/v2.14.0/hk@2.14.0#/Config.pkl"
-import "package://github.com/jdx/hk/releases/download/v2.14.0/hk@2.14.0#/Builtins.pkl"
+import "hk:/Config.pkl"
+import "hk:/Builtins.pkl"
 
 // With a plain `new { ... }`, the `pkl` CLI fails on a repository's
 // `(devkit.steps) { ... }` override.

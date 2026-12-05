@@ -1,9 +1,9 @@
 // The Hook Baseline (pkl/hk.pkl) provides the shared steps, the read-only
 // pre-commit hook, the commit-msg checks, and the install hooks; this file adds
 // devkit's own steps and hooks.
-amends "package://github.com/jdx/hk/releases/download/v2.14.0/hk@2.14.0#/Config.pkl"
+amends "hk:/Config.pkl"
 
-import "package://github.com/jdx/hk/releases/download/v2.14.0/hk@2.14.0#/Builtins.pkl"
+import "hk:/Builtins.pkl"
 import "pkl/hk.pkl" as devkit
 
 // Keep the files other tools write in step with `ignorePatterns` in bunfig.toml,
