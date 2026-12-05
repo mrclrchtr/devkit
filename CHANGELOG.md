@@ -1,5 +1,22 @@
 # Changelog
 
+## [1.1.0](https://github.com/mrclrchtr/devkit/compare/v1.0.0...v1.1.0) (2026-12-05)
+
+devkit can release a Pkl package as a second Release Unit next to the npm packages, and the Renovate preset updates the Hook Baseline import.
+
+### devkit release
+
+* With `pkl = "<dir>"` in the `[release]` table of `devkit.toml`, the PklProject in that directory becomes the Release Unit `pkl`, with `pkl-vX.Y.Z` tags, the Release Commit `chore(pkl): release X.Y.Z`, and the changelog `<dir>/CHANGELOG.md`. Without the key, releases work as before.
+* `devkit release prepare --unit pkl` drafts the version and notes from the commits that change the unit's directory only. With `pkl` set, the npm unit skips commits that change only that directory; a commit that changes both counts for both.
+* `devkit release plan` writes the additional output `unit` (`npm` or `pkl`).
+* `devkit release create` tags a pkl Release Commit and attaches the four files of `pkl project package` to its GitHub release, which stays a draft until all files are uploaded and never becomes "Latest". A rerun uploads only what is missing.
+* `devkit release publish --check` builds and checks the Pkl package of a pkl Release Commit before the tag consumes the version; without `--check` it publishes nothing for the pkl unit.
+* The first changelog section of a unit without an earlier tag links its release instead of a broken compare link. A repository that enables the pkl unit drops the `pkl-` prefix in its `cliff.toml` heading as it drops `v` (see the README).
+
+### Renovate preset
+
+* The preset updates the Hook Baseline import (`package://github.com/mrclrchtr/devkit/releases/download/pkl-vX.Y.Z/…`) in a repository's `hk.pkl` from the `pkl-v*` releases, without the cooldown, in its own pull request without automerge, because a new Hook Baseline can change what a repository's hooks reject. ([#20](https://github.com/mrclrchtr/devkit/issues/20))
+
 ## [1.0.0](https://github.com/mrclrchtr/devkit/compare/v0.1.0...v1.0.0) (2026-12-04)
 
 devkit grows from `devkit land` into the shared toolkit of our repositories: new commands for releases, worktrees, commit messages, Markdown links, and CI failures, an optional `devkit.toml`, a shared Renovate preset, and a stricter `devkit land`.
