@@ -1,6 +1,14 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { spawn, spawnSync } from "node:child_process";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, it } from "node:test";
@@ -52,8 +60,36 @@ function fixture() {
       encoding: "utf8",
     });
   };
+  // A land that runs in the background: `output` resolves once stdout matches.
+  const landAsync = (...args) => {
+    const child = spawn(process.execPath, [bin, "land", ...args], { cwd: feature, env });
+    let stdout = "";
+    let stderr = "";
+    const waiters = [];
+    child.stdout.setEncoding("utf8").on("data", (chunk) => {
+      stdout += chunk;
+      for (const waiter of waiters.splice(0)) {
+        if (waiter.pattern.test(stdout)) waiter.resolve();
+        else waiters.push(waiter);
+      }
+    });
+    child.stderr.setEncoding("utf8").on("data", (chunk) => (stderr += chunk));
+    const done = new Promise((resolve) =>
+      child.on("close", (status) => resolve({ status, stdout, stderr })),
+    );
+    const output = (pattern) =>
+      pattern.test(stdout)
+        ? Promise.resolve()
+        : new Promise((resolve, reject) => {
+            waiters.push({ pattern, resolve });
+            done.then((result) =>
+              reject(new Error(`land exited first:\n${result.stdout}${result.stderr}`)),
+            );
+          });
+    return { output, done };
+  };
   const head = (cwd) => git(cwd, "rev-parse", "HEAD");
-  return { main, feature, git, commit, land, head };
+  return { main, feature, git, commit, land, landAsync, head };
 }
 
 describe("devkit land", () => {
@@ -122,15 +158,92 @@ describe("devkit land", () => {
     assert.equal(head(main), mainBefore);
   });
 
-  it("names a main that moved during the check as the cause of a failed fast-forward", () => {
-    const { main, git, land } = fixture();
+  it("rebases and checks again when main moves during the check, then lands", () => {
+    const { main, feature, git, land, head } = fixture();
+    const marker = join(main, "..", "moved");
 
-    const moved = `echo b > ${join(main, "b.txt")} && git -C ${main} add b.txt && git -C ${main} commit -q --no-verify -m 'feat: b'`;
-    const result = land("--", moved);
+    // Only the first check moves main.
+    const moveOnce = `test -e ${marker} || { touch ${marker} && echo b > ${join(main, "b.txt")} && git -C ${main} add b.txt && git -C ${main} commit -q --no-verify -m 'feat: b'; }`;
+    const result = land("--", moveOnce);
 
-    assert.equal(result.status, 1);
-    assert.match(result.stderr, /main did not fast-forward: main moved during the check/);
-    assert.equal(git(main, "log", "-1", "--format=%s"), "feat: b");
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(
+      result.stdout,
+      /→ main moved during the check; these commits arrived:\n {2}\w+ feat: b\n→ retry 1 of 1: rebase and check again\n→ rebase feature onto main \(1 new commit on main\)/,
+    );
+    assert.equal(head(main), head(feature));
+    assert.equal(git(main, "log", "--format=%s", "-2"), "feat: change a.txt\nfeat: b");
+  });
+
+  it("stops when main still moves after the last retry and names the commits that arrived", () => {
+    const { main, feature, git, land, head } = fixture();
+
+    const moveAlways = `git -C ${main} commit -q --no-verify --allow-empty -m 'chore: moved'`;
+    const once = land("--retries", "0", "--", moveAlways);
+    assert.equal(once.status, 1);
+    assert.match(
+      once.stderr,
+      /main did not fast-forward: main moved during the check; these commits arrived:\n {2}\w+ chore: moved\nThe checked commit lacks them, so this branch is not landed\. Run land again\.\n$/,
+    );
+    assert.doesNotMatch(once.stdout, /retry/);
+
+    const twice = land("--", moveAlways);
+    assert.equal(twice.status, 1);
+    assert.match(twice.stdout, /retry 1 of 1/);
+    assert.match(twice.stderr, /not landed after 1 retry\. Run land again/);
+    assert.equal(
+      git(main, "log", "--format=%s", "-4"),
+      "chore: moved\nchore: moved\nchore: moved\nfeat: change a.txt",
+    );
+    assert.notEqual(head(main), head(feature));
+  });
+
+  it("waits for the land lock of a running land and releases its own", async () => {
+    const { main, feature, landAsync, head } = fixture();
+    const lock = join(main, ".git", "devkit-land.lock");
+    const holder = { pid: process.pid, branch: "other", worktree: "/elsewhere" };
+    writeFileSync(lock, JSON.stringify(holder));
+
+    const running = landAsync("--", "true");
+    await running.output(/→ wait for the land of other in \/elsewhere \(pid \d+\)/);
+    assert.notEqual(head(main), head(feature));
+    rmSync(lock);
+    const result = await running.done;
+
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(head(main), head(feature));
+    assert.equal(existsSync(lock), false);
+  });
+
+  it("refuses a land lock that names no process", () => {
+    const { main, feature, land, head } = fixture();
+    const lock = join(main, ".git", "devkit-land.lock");
+    const mainBefore = head(main);
+    const featureBefore = head(feature);
+
+    for (const content of ["{", "null"]) {
+      writeFileSync(lock, content);
+      const result = land("--", "true");
+      assert.equal(result.status, 1);
+      assert.ok(result.stderr.includes(`Cannot read the land lock ${lock}`), result.stderr);
+      assert.match(result.stderr, /main unchanged\. Remove the file if no land runs/);
+    }
+    assert.equal(head(main), mainBefore);
+    assert.equal(head(feature), featureBefore);
+  });
+
+  it("takes over the land lock of a land that no longer runs", () => {
+    const { main, feature, land, head } = fixture();
+    const lock = join(main, ".git", "devkit-land.lock");
+    const { pid } = spawnSync(process.execPath, ["-e", ""]);
+    writeFileSync(lock, JSON.stringify({ pid, branch: "other", worktree: "/elsewhere" }));
+
+    const result = land("--", "true");
+
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stdout, /→ take over the land lock of the land of other in \/elsewhere/);
+    assert.equal(head(main), head(feature));
+    assert.equal(existsSync(lock), false);
   });
 
   it("prints the commands that close the issues the landed commits close", () => {
@@ -155,6 +268,10 @@ describe("devkit land", () => {
     const expect = land("--expect", "2", "--", "true");
     assert.equal(expect.status, 1);
     assert.match(expect.stderr, /Expected 2 commits, found 1; main unchanged/);
+
+    const retries = land("--retries", "two", "--", "true");
+    assert.equal(retries.status, 1);
+    assert.match(retries.stderr, /--retries needs a number of 0 or more/);
 
     writeFileSync(join(feature, "stray.txt"), "stray\n");
     const untracked = land("--", "true");

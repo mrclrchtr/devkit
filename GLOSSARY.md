@@ -15,6 +15,10 @@ _Avoid_: Shared hk config, hk preset
 Moving the commits of a branch other than `main` onto local `main` after they passed the checks in their final, rebased form.
 _Avoid_: Merge, integrate
 
+**Land Lock**:
+The lock that lets one **Land** of a repository run at a time, from the rebase to the fast-forward of `main`, so that a second **Land** waits instead of moving `main` under the first one's checks.
+_Avoid_: Merge queue, land mutex
+
 **Numbered Worktree**:
 A linked Git worktree in the sibling directory `<repository>-wtN`, on a branch of the same name, where `N` is the next free number. It is the standard place to work, but not a condition to **Land**.
 _Avoid_: Feature branch, checkout

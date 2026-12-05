@@ -26,6 +26,12 @@
  * `--each` and `--failure-pattern` default to `each` and `failure-pattern` in
  * the `[land]` table of the repository's `devkit.toml`.
  *
+ * From the rebase to the fast-forward it holds the Land Lock of the
+ * repository, so a second land waits instead of moving `main` under the
+ * checks. When `main` moves anyway, by a commit outside land, it rebases and
+ * checks again, `--retries <n>` times (default 1), and reports the commits that
+ * arrived on `main`.
+ *
  * After the fast-forward it prints the `gh` commands that close the issues the
  * closing keywords of the landed messages name, removing the labels of
  * `remove-labels` in the `[land]` table; it does not run them.
@@ -40,12 +46,13 @@ import { CONFIG_FILE, loadConfig } from "../config.mjs";
 import { git, runGit, worktreeOf } from "../git.mjs";
 import { indent, plural, tail } from "../text.mjs";
 import { closeCommand, closedIssues, issueName } from "./closing-refs.mjs";
+import { acquireLandLock } from "./lock.mjs";
 import { undoneBaseCommits } from "./revert-guard.mjs";
 
 const MAIN = "main";
 
 export const USAGE =
-  'Usage: devkit land [--expect <n>] [--each "<command>"] [--allow-undo] [--failure-pattern <regex>] -- <check command...>';
+  'Usage: devkit land [--expect <n>] [--each "<command>"] [--allow-undo] [--failure-pattern <regex>] [--retries <n>] -- <check command...>';
 
 function parse(argv) {
   const separator = argv.indexOf("--");
@@ -60,6 +67,7 @@ function parse(argv) {
         each: { type: "string" },
         "allow-undo": { type: "boolean", default: false },
         "failure-pattern": { type: "string" },
+        retries: { type: "string", default: "1" },
       },
       strict: true,
       allowPositionals: false,
@@ -70,6 +78,9 @@ function parse(argv) {
   if (values.expect !== undefined && !/^[1-9]\d*$/.test(values.expect)) {
     throw new Error(`--expect needs a positive number.\n${USAGE}`);
   }
+  if (!/^\d+$/.test(values.retries)) {
+    throw new Error(`--retries needs a number of 0 or more.\n${USAGE}`);
+  }
   if (values.each !== undefined && !values.each.trim()) {
     throw new Error(`--each needs a command.\n${USAGE}`);
   }
@@ -78,6 +89,7 @@ function parse(argv) {
     expect: values.expect === undefined ? undefined : Number(values.expect),
     each: values.each,
     allowUndo: values["allow-undo"],
+    retries: Number(values.retries),
     failurePattern: toPattern(values["failure-pattern"], "--failure-pattern"),
   };
 }
@@ -241,13 +253,8 @@ async function runCheck(check, failurePattern) {
   }
 }
 
-/** The error of a failed fast-forward, naming its cause when it is known. */
+/** The error of a failed fast-forward onto a `main` that did not move. */
 function fastForwardError(target, checked, merge) {
-  if (runGit(["merge-base", "--is-ancestor", MAIN, checked]).status !== 0) {
-    return new Error(
-      `${MAIN} did not fast-forward: ${MAIN} moved during the check, so the checked commit lacks its new commits; this branch is not landed. Run land again.`,
-    );
-  }
   const blocking = blockingChanges(target, MAIN, checked);
   if (blocking.length > 0) {
     return new Error(
@@ -259,10 +266,67 @@ function fastForwardError(target, checked, merge) {
   );
 }
 
+/**
+ * Rebase onto `main`, check the result, and fast-forward `main` to it; repeat
+ * while `main` moved during the check and retries are left. Returns the issues
+ * the landed messages close.
+ */
+async function rebaseCheckAndFastForward(options, log) {
+  const { check, each, allowUndo, failurePattern, retries, branch, target } = options;
+  for (let attempt = 0; ; attempt++) {
+    const incoming = git(["rev-list", "--count", `HEAD..${MAIN}`]);
+    log(
+      `→ rebase ${branch} onto ${MAIN} (${plural(Number(incoming), "new commit")} on ${MAIN})${each ? `, running \`${each}\` after each commit` : ""}`,
+    );
+    rebase(each);
+
+    if (!allowUndo) {
+      const undone = undoneBaseCommits(MAIN);
+      if (undone.length > 0) {
+        throw new Error(
+          [
+            `The branch reverts most of these commits on ${MAIN}; ${MAIN} unchanged:`,
+            ...undone.map((entry) => `  ${entry.slice(0, 9)}${entry.slice(40)}`),
+            `A squash or amend onto a ${MAIN} that moved carries their reverse. Rebuild the branch on git merge-base HEAD ${MAIN} and land again; if the revert is intended, add --allow-undo.`,
+          ].join("\n"),
+        );
+      }
+    }
+
+    runPreCommit(log);
+    assertClean("after the pre-commit steps");
+
+    const checked = git(["rev-parse", "HEAD"]);
+    log(`→ check: ${check.join(" ")}`);
+    await runCheck(check, failurePattern);
+    if (git(["rev-parse", "HEAD"]) !== checked) {
+      throw new Error(`HEAD moved during the check; ${MAIN} unchanged. Run land again.`);
+    }
+    assertClean("after the check");
+    // Read before the fast-forward, which empties the range.
+    const messages = git(["log", "-z", "--reverse", "--format=%B", `${MAIN}..${checked}`]);
+
+    log(`→ fast-forward ${MAIN} in ${target}`);
+    const merge = runGit(["-C", target, "merge", "--ff-only", checked]);
+    if (merge.status === 0) return closedIssues(messages.split("\0"));
+    if (runGit(["merge-base", "--is-ancestor", MAIN, checked]).status === 0) {
+      throw fastForwardError(target, checked, merge);
+    }
+    const arrived = git(["log", "--oneline", "--reverse", `${checked}..${MAIN}`]);
+    const moved = `${MAIN} moved during the check; these commits arrived:\n${indent(arrived)}`;
+    if (attempt === retries) {
+      throw new Error(
+        `${MAIN} did not fast-forward: ${moved}\nThe checked commit lacks them, so this branch is not landed${retries > 0 ? ` after ${retries === 1 ? "1 retry" : `${retries} retries`}` : ""}. Run land again.`,
+      );
+    }
+    log(`→ ${moved}\n→ retry ${attempt + 1} of ${retries}: rebase and check again`);
+  }
+}
+
 export async function land(argv, log = console.log) {
   const options = parse(argv);
   const defaults = loadConfig().land;
-  const { check, expect, allowUndo } = options;
+  const { expect } = options;
   const each = options.each ?? defaults.each;
   const failurePattern =
     options.failurePattern ??
@@ -302,42 +366,24 @@ export async function land(argv, log = console.log) {
     );
   }
 
-  const incoming = git(["rev-list", "--count", `HEAD..${MAIN}`]);
-  log(
-    `→ rebase ${branch} onto ${MAIN} (${plural(Number(incoming), "new commit")} on ${MAIN})${each ? `, running \`${each}\` after each commit` : ""}`,
+  const lockPath = join(
+    git(["rev-parse", "--path-format=absolute", "--git-common-dir"]),
+    "devkit-land.lock",
   );
-  rebase(each);
-
-  if (!allowUndo) {
-    const undone = undoneBaseCommits(MAIN);
-    if (undone.length > 0) {
-      throw new Error(
-        [
-          `The branch reverts most of these commits on ${MAIN}; ${MAIN} unchanged:`,
-          ...undone.map((entry) => `  ${entry.slice(0, 9)}${entry.slice(40)}`),
-          `A squash or amend onto a ${MAIN} that moved carries their reverse. Rebuild the branch on git merge-base HEAD ${MAIN} and land again; if the revert is intended, add --allow-undo.`,
-        ].join("\n"),
-      );
-    }
+  const release = await acquireLandLock(
+    lockPath,
+    { branch, worktree: git(["rev-parse", "--show-toplevel"]) },
+    log,
+  );
+  let issues;
+  try {
+    issues = await rebaseCheckAndFastForward(
+      { ...options, each, failurePattern, branch, target },
+      log,
+    );
+  } finally {
+    release();
   }
-
-  runPreCommit(log);
-  assertClean("after the pre-commit steps");
-
-  const checked = git(["rev-parse", "HEAD"]);
-  log(`→ check: ${check.join(" ")}`);
-  await runCheck(check, failurePattern);
-  if (git(["rev-parse", "HEAD"]) !== checked) {
-    throw new Error(`HEAD moved during the check; ${MAIN} unchanged. Run land again.`);
-  }
-  assertClean("after the check");
-  // Read before the fast-forward, which empties the range.
-  const messages = git(["log", "-z", "--reverse", "--format=%B", `${MAIN}..${checked}`]);
-  const issues = closedIssues(messages.split("\0"));
-
-  log(`→ fast-forward ${MAIN} in ${target}`);
-  const merge = runGit(["-C", target, "merge", "--ff-only", checked]);
-  if (merge.status !== 0) throw fastForwardError(target, checked, merge);
   log(`✓ ${MAIN} is at ${git(["rev-parse", "--short", MAIN])}`);
   if (issues.length > 0) {
     const labels = defaults["remove-labels"] ?? [];

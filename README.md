@@ -82,7 +82,7 @@ Land the current worktree branch on local `main`, so that `main` only receives
 commits that passed the checks in their final form.
 
 ```sh
-devkit land [--expect <n>] [--each "<command>"] [--allow-undo] [--failure-pattern <regex>] -- <check command...>
+devkit land [--expect <n>] [--each "<command>"] [--allow-undo] [--failure-pattern <regex>] [--retries <n>] -- <check command...>
 ```
 
 ```mermaid
@@ -90,12 +90,14 @@ flowchart TD
   A["Clean worktree on a branch other than main"] --> B["List commits; --expect must match"]
   B --> C["Run the repository's commit-msg hook on every message"]
   C --> T["Refuse local changes in main's checkout that overlap the branch"]
-  T --> D["Rebase onto main (--each runs after every commit)"]
+  T --> L["Take the Land Lock (wait while another land holds it)"]
+  L --> D["Rebase onto main (--each runs after every commit)"]
   D --> E["Refuse reverts of recent main commits (unless --allow-undo)"]
   E --> P["Run the hk pre-commit steps on the changed files"]
   P --> F["Run the check on the rebased tip"]
   F --> G["HEAD and worktree unchanged?"]
   G --> H["Fast-forward main to the checked commit in its worktree"]
+  H -->|"main moved during the check, retries left"| D
   H --> I["Print the commands that close the issues the landed commits close"]
 ```
 
@@ -113,6 +115,16 @@ Every step must pass; any failure leaves `main` unchanged.
   changes the same paths, because `git merge --ff-only` would refuse them after
   the checks; the error names the paths. Changes to other paths stay and do
   not block.
+- **Land Lock.** One land per repository runs from the rebase to the
+  fast-forward; another land waits, printing which branch, worktree, and
+  process holds the lock, again every minute. The lock is the file
+  `devkit-land.lock` in the Git common directory
+  (`git rev-parse --git-common-dir`), shared by all worktrees. Every land
+  releases it when it ends, also when it fails. A land takes over the lock of a
+  process that no longer runs; if another process got the dead holder's process
+  ID, remove the file the wait message names. The lock only saves checks: the
+  fast-forward still refuses a `main` that moved, so a lost race never lands an
+  unchecked commit.
 - **Rebase.** A conflict or a failing `--each` command aborts the rebase and
   leaves the branch as it was; the error names the conflicting files or the
   failing commit.
@@ -149,9 +161,15 @@ Every step must pass; any failure leaves `main` unchanged.
   of `devkit.toml`; the check is named on every call, because it depends on the
   change.
 - **Fast-forward.** `main` moves to the exact commit that was checked, in the
-  worktree that has `main` checked out. If it fails, the error names the cause:
-  `main` moved during the check, or local changes in its checkout that appeared
-  during the check overlap the branch (with the paths).
+  worktree that has `main` checked out. If it fails because local changes in
+  its checkout that appeared during the check overlap the branch, the error
+  names the paths.
+- **`--retries <n>`** (default 1): when `main` moved during the check, for
+  example by a `git pull` in its checkout, land prints the commits that arrived
+  and starts again at the rebase, so the checks pass on the new `main` before it
+  moves; it stops as usual on a conflict, a revert, or a failed check. After `n`
+  retries it stops with the commits that arrived; `--retries 0` stops at the
+  first move.
 - **Closed issues.** GitHub closes an issue that a closing keyword names
   (`Closes #8`, `fixes: owner/repo#8`, `Resolves https://github.com/owner/repo/issues/8`)
   only when the commit is pushed. After the fast-forward, land prints a
