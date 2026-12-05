@@ -106,6 +106,47 @@ describe("devkit land", () => {
     assert.equal(head(main), head(feature));
   });
 
+  it("refuses core.bare = true in the shared Git config of a checkout", () => {
+    const { main, feature, git, land, head } = fixture();
+    const mainBefore = head(main);
+    git(main, "config", "core.bare", "true");
+
+    const result = land("--", "touch ran");
+
+    assert.equal(result.status, 1);
+    assert.ok(
+      result.stderr.includes(
+        `is damaged, as by a git init that inherited a hook's GIT_DIR; repair it and run land again. main unchanged.\n  core.bare = true, though ${main} is a checkout: git config --file "${join(main, ".git", "config")}" core.bare false`,
+      ),
+      result.stderr,
+    );
+    assert.equal(git(main, "config", "--get", "core.bare"), "true");
+    assert.equal(head(main), mainBefore);
+    assert.equal(existsSync(join(feature, "ran")), false);
+  });
+
+  it("refuses a core.worktree in the shared Git config, also of a removed worktree", () => {
+    const { main, feature, git, land, head } = fixture();
+    const mainBefore = head(main);
+    const gone = join(main, "..", "gone");
+    git(main, "worktree", "add", "-q", "-b", "gone", gone);
+    git(main, "worktree", "remove", gone);
+    git(main, "config", "core.worktree", gone);
+
+    const result = land("--", "touch ran");
+
+    assert.equal(result.status, 1);
+    assert.ok(
+      result.stderr.includes(
+        `core.worktree = ${gone}, not the checkout ${main}: git config --file "${join(main, ".git", "config")}" --unset core.worktree`,
+      ),
+      result.stderr,
+    );
+    assert.equal(git(main, "config", "--get", "core.worktree"), gone);
+    assert.equal(head(main), mainBefore);
+    assert.equal(existsSync(join(feature, "ran")), false);
+  });
+
   it("refuses before the checks when changes in main's checkout overlap the branch", () => {
     const { main, feature, git, commit, land, head } = fixture();
     commit(feature, "b.txt", "b\n");

@@ -4,6 +4,9 @@
  * that has it checked out. Every step must pass, so `main` only receives
  * checked commits.
  *
+ * Before it looks for `main`'s worktree it refuses a shared Git config with
+ * `core.bare = true` or a `core.worktree` that is not the checkout of the Git
+ * directory, and names the repair.
  * Before the rebase it lists the commits to land, stops on `--expect <n>`
  * mismatches, runs the repository's own `commit-msg` hook on every message
  * (commits made with `--no-verify` skipped it), and runs its hk `pre-push` hook
@@ -39,8 +42,8 @@
  * `remove-labels` in the `[land]` table; it does not run them.
  */
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, realpathSync } from "node:fs";
+import { basename, dirname, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 
 import { prePushResult, rejectedMessages } from "../commits/check.mjs";
@@ -325,6 +328,37 @@ async function rebaseCheckAndFastForward(options, log) {
   }
 }
 
+const real = (path) => (existsSync(path) ? realpathSync(path) : path);
+
+/**
+ * The damage that a `git init` with a hook's inherited `GIT_DIR` leaves in the
+ * config every worktree shares (jdx/hk#1888), one line each with its repair:
+ * `core.bare = true` hides the main checkout, so no worktree has `main`, and a
+ * `core.worktree` makes the main checkout, and so the fast-forward, work on the
+ * files of another folder, often a linked worktree that is gone by now. Only a
+ * Git directory `<dir>/.git` is checked, whose checkout is `<dir>`.
+ */
+function sharedConfigDamage() {
+  const common = git(["rev-parse", "--path-format=absolute", "--git-common-dir"]);
+  if (basename(common) !== ".git") return [];
+  const checkout = dirname(common);
+  const config = join(common, "config");
+  const get = (key) => runGit(["config", "--file", config, "--get", key]).stdout.trim();
+  const damage = [];
+  if (get("core.bare") === "true") {
+    damage.push(
+      `core.bare = true, though ${checkout} is a checkout: git config --file "${config}" core.bare false`,
+    );
+  }
+  const worktree = get("core.worktree");
+  if (worktree && real(resolve(common, worktree)) !== real(checkout)) {
+    damage.push(
+      `core.worktree = ${worktree}, not the checkout ${checkout}: git config --file "${config}" --unset core.worktree`,
+    );
+  }
+  return damage;
+}
+
 export async function land(argv, log = console.log) {
   const options = parse(argv);
   const defaults = loadConfig().land;
@@ -337,6 +371,15 @@ export async function land(argv, log = console.log) {
   if (!branch || branch === MAIN) {
     throw new Error(
       `Run land on a worktree branch other than ${MAIN}, not ${branch || "a detached HEAD"}.`,
+    );
+  }
+  const damage = sharedConfigDamage();
+  if (damage.length > 0) {
+    throw new Error(
+      [
+        `The Git config that all worktrees share is damaged, as by a git init that inherited a hook's GIT_DIR; repair it and run land again. ${MAIN} unchanged.`,
+        ...damage,
+      ].join("\n  "),
     );
   }
   const target = worktreeOf(MAIN);

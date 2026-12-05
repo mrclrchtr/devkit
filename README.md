@@ -87,7 +87,7 @@ devkit land [--expect <n>] [--each "<command>"] [--allow-undo] [--failure-patter
 
 ```mermaid
 flowchart TD
-  A["Clean worktree on a branch other than main"] --> B["List commits; --expect must match"]
+  A["Undamaged shared Git config; clean worktree on a branch other than main"] --> B["List commits; --expect must match"]
   B --> C["Run the repository's commit-msg hook on every message and its pre-push hook over the commits"]
   C --> T["Refuse local changes in main's checkout that overlap the branch"]
   T --> L["Take the Land Lock (wait while another land holds it)"]
@@ -103,6 +103,13 @@ flowchart TD
 
 Every step must pass; any failure leaves `main` unchanged.
 
+- **Shared Git config.** A `git init` that inherits a hook's `GIT_DIR` writes
+  into the config every worktree shares
+  ([jdx/hk#1888](https://github.com/jdx/hk/issues/1888)): `core.bare = true`
+  hides the main checkout, and a `core.worktree` other than the main checkout
+  makes the fast-forward work on another folder's files. land refuses both
+  before it looks for `main`'s worktree and prints the `git config` command
+  that repairs each.
 - **Clean worktree.** Uncommitted and untracked files block landing, so a check
   cannot pass on files that are not part of the landed commits.
 - **`--expect <n>`** stops unless exactly `n` commits are ahead of `main`, so
