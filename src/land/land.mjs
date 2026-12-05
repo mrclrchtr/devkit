@@ -6,8 +6,11 @@
  *
  * Before the rebase it lists the commits to land, stops on `--expect <n>`
  * mismatches, and runs the repository's own `commit-msg` hook on every message
- * (commits made with `--no-verify` skipped it). A failed rebase (a conflict or
- * a failed `--each` command) is aborted, so the branch is left as it was.
+ * (commits made with `--no-verify` skipped it). It also stops when uncommitted
+ * or untracked files in `main`'s checkout overlap the files the branch changes,
+ * because the fast-forward would fail on them after the checks. A failed rebase
+ * (a conflict or a failed `--each` command) is aborted, so the branch is left
+ * as it was.
  * `--each` runs without the repository-local Git variables, such as `GIT_DIR`,
  * that `git rebase --exec` exports in a linked worktree. After
  * the rebase it refuses a branch that reverts recent commits on `main` unless
@@ -96,6 +99,36 @@ function assertClean(when) {
       `The worktree has uncommitted or untracked files ${when}; commit or remove them first (see git status). ${MAIN} unchanged.`,
     );
   }
+}
+
+/**
+ * The uncommitted and untracked paths in `target` that the diff of `revisions`
+ * also touches: these make `git merge --ff-only` refuse, other local changes do
+ * not. `-uall` lists the files inside untracked directories, and `--no-renames`
+ * lists both paths of a rename. A file where the other side has a directory
+ * (`x` and `x/y`) blocks as well.
+ */
+function blockingChanges(target, ...revisions) {
+  const changed = git(["diff", "--name-only", "-z", "--no-renames", ...revisions, "--"])
+    .split("\0")
+    .filter(Boolean);
+  // Untrimmed: the status of a path changed only in the work tree starts with a space.
+  const status = runGit(["-C", target, "status", "--porcelain", "-z", "-uall", "--no-renames"]);
+  if (status.status !== 0) {
+    throw new Error(
+      `git status failed in ${target}; ${MAIN} unchanged. Repair that worktree, then run land again.\n${tail(status.stderr, 20)}`,
+    );
+  }
+  const overlaps = (a, b) => a === b || a.startsWith(`${b}/`) || b.startsWith(`${a}/`);
+  return status.stdout
+    .split("\0")
+    .map((entry) => entry.slice(3))
+    .filter((path) => path && changed.some((other) => overlaps(path, other)));
+}
+
+/** The advice and path list that end both errors about blocking changes. */
+function blockingAdvice(paths) {
+  return `Commit or move them there (they may belong to another session), then run land again:\n${indent(paths.join("\n"))}`;
 }
 
 /**
@@ -208,6 +241,24 @@ async function runCheck(check, failurePattern) {
   }
 }
 
+/** The error of a failed fast-forward, naming its cause when it is known. */
+function fastForwardError(target, checked, merge) {
+  if (runGit(["merge-base", "--is-ancestor", MAIN, checked]).status !== 0) {
+    return new Error(
+      `${MAIN} did not fast-forward: ${MAIN} moved during the check, so the checked commit lacks its new commits; this branch is not landed. Run land again.`,
+    );
+  }
+  const blocking = blockingChanges(target, MAIN, checked);
+  if (blocking.length > 0) {
+    return new Error(
+      `${MAIN} did not fast-forward: local changes in ${target} block the merge; ${MAIN} unchanged. ${blockingAdvice(blocking)}`,
+    );
+  }
+  return new Error(
+    `${MAIN} did not fast-forward; ${MAIN} unchanged. Run land again.\n${tail(`${merge.stdout}\n${merge.stderr}`, 20)}`,
+  );
+}
+
 export async function land(argv, log = console.log) {
   const options = parse(argv);
   const defaults = loadConfig().land;
@@ -238,6 +289,16 @@ export async function land(argv, log = console.log) {
   if (rejected.length > 0) {
     throw new Error(
       `The commit-msg hook rejects these messages; reword them (git rebase -i ${MAIN}) and run land again. ${MAIN} unchanged.\n${rejected.join("\n")}`,
+    );
+  }
+
+  // Checked before the rebase, so neither it nor the checks run for a landing
+  // whose fast-forward would fail. The rebase can only drop paths whose change
+  // main already has, so this check may refuse too often but never too rarely.
+  const blocking = blockingChanges(target, `${MAIN}...HEAD`);
+  if (blocking.length > 0) {
+    throw new Error(
+      `Local changes in ${target} overlap files the branch changes, so ${MAIN} cannot fast-forward; ${MAIN} unchanged. ${blockingAdvice(blocking)}`,
     );
   }
 
@@ -276,11 +337,7 @@ export async function land(argv, log = console.log) {
 
   log(`→ fast-forward ${MAIN} in ${target}`);
   const merge = runGit(["-C", target, "merge", "--ff-only", checked]);
-  if (merge.status !== 0) {
-    throw new Error(
-      `${MAIN} did not fast-forward: it moved again or its checkout blocks the merge. Run land again.\n${tail(`${merge.stdout}\n${merge.stderr}`, 20)}`,
-    );
-  }
+  if (merge.status !== 0) throw fastForwardError(target, checked, merge);
   log(`✓ ${MAIN} is at ${git(["rev-parse", "--short", MAIN])}`);
   if (issues.length > 0) {
     const labels = defaults["remove-labels"] ?? [];

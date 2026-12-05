@@ -70,6 +70,69 @@ describe("devkit land", () => {
     assert.equal(head(main), head(feature));
   });
 
+  it("refuses before the checks when changes in main's checkout overlap the branch", () => {
+    const { main, feature, git, commit, land, head } = fixture();
+    commit(feature, "b.txt", "b\n");
+    mkdirSync(join(feature, "new"));
+    commit(feature, "new/c.txt", "c\n");
+    mkdirSync(join(feature, "dir"));
+    commit(feature, "dir/d.txt", "d\n");
+    writeFileSync(join(main, "a.txt"), "local\n");
+    mkdirSync(join(main, "new"));
+    writeFileSync(join(main, "new", "c.txt"), "untracked\n");
+    // A file where the branch adds a directory.
+    writeFileSync(join(main, "dir"), "untracked\n");
+    const mainBefore = head(main);
+
+    const result = land("--", "touch ran");
+
+    assert.equal(result.status, 1);
+    assert.ok(result.stderr.includes(`Local changes in ${main} overlap`), result.stderr);
+    assert.match(result.stderr, /main unchanged\..*\n {2}a\.txt\n {2}dir\n {2}new\/c\.txt\n$/);
+    assert.doesNotMatch(result.stdout, /→ check/);
+    assert.equal(head(main), mainBefore);
+    assert.equal(git(main, "status", "--porcelain", "-uall"), "M a.txt\n?? dir\n?? new/c.txt");
+  });
+
+  it("lands while main's checkout has changes the branch does not touch", () => {
+    const { main, feature, git, commit, land, head } = fixture();
+    commit(main, "z.txt", "z\n");
+    writeFileSync(join(main, "z.txt"), "local\n");
+    writeFileSync(join(main, "stray.txt"), "stray\n");
+
+    const result = land("--", "true");
+
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(head(main), head(feature));
+    assert.equal(git(main, "status", "--porcelain"), "M z.txt\n?? stray.txt");
+  });
+
+  it("names the changes in main's checkout that block the fast-forward", () => {
+    const { main, land, head } = fixture();
+    const mainBefore = head(main);
+
+    // The checkout becomes dirty only while the check runs.
+    const result = land("--", `echo local > ${join(main, "a.txt")}`);
+
+    assert.equal(result.status, 1);
+    assert.match(
+      result.stderr,
+      /main did not fast-forward: local changes in .* block the merge; main unchanged\. .*\n {2}a\.txt\n$/,
+    );
+    assert.equal(head(main), mainBefore);
+  });
+
+  it("names a main that moved during the check as the cause of a failed fast-forward", () => {
+    const { main, git, land } = fixture();
+
+    const moved = `echo b > ${join(main, "b.txt")} && git -C ${main} add b.txt && git -C ${main} commit -q --no-verify -m 'feat: b'`;
+    const result = land("--", moved);
+
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /main did not fast-forward: main moved during the check/);
+    assert.equal(git(main, "log", "-1", "--format=%s"), "feat: b");
+  });
+
   it("prints the commands that close the issues the landed commits close", () => {
     const { main, feature, commit, land, head } = fixture();
     commit(feature, "devkit.toml", "[land]\nremove-labels = ['claimed']\n", "fix: x\n\nCloses #8");

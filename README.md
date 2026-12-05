@@ -89,7 +89,8 @@ devkit land [--expect <n>] [--each "<command>"] [--allow-undo] [--failure-patter
 flowchart TD
   A["Clean worktree on a branch other than main"] --> B["List commits; --expect must match"]
   B --> C["Run the repository's commit-msg hook on every message"]
-  C --> D["Rebase onto main (--each runs after every commit)"]
+  C --> T["Refuse local changes in main's checkout that overlap the branch"]
+  T --> D["Rebase onto main (--each runs after every commit)"]
   D --> E["Refuse reverts of recent main commits (unless --allow-undo)"]
   E --> P["Run the hk pre-commit steps on the changed files"]
   P --> F["Run the check on the rebased tip"]
@@ -107,6 +108,11 @@ Every step must pass; any failure leaves `main` unchanged.
 - **Commit messages.** Each message runs through the repository's
   `commit-msg` hook, as in [`devkit commits check`](#devkit-commits-check), so
   commits made with `--no-verify` meet the repository's own rules.
+- **Main's checkout.** Uncommitted and untracked files in the worktree that
+  has `main` checked out stop the landing before the rebase when the branch
+  changes the same paths, because `git merge --ff-only` would refuse them after
+  the checks; the error names the paths. Changes to other paths stay and do
+  not block.
 - **Rebase.** A conflict or a failing `--each` command aborts the rebase and
   leaves the branch as it was; the error names the conflicting files or the
   failing commit.
@@ -143,7 +149,9 @@ Every step must pass; any failure leaves `main` unchanged.
   of `devkit.toml`; the check is named on every call, because it depends on the
   change.
 - **Fast-forward.** `main` moves to the exact commit that was checked, in the
-  worktree that has `main` checked out.
+  worktree that has `main` checked out. If it fails, the error names the cause:
+  `main` moved during the check, or local changes in its checkout that appeared
+  during the check overlap the branch (with the paths).
 - **Closed issues.** GitHub closes an issue that a closing keyword names
   (`Closes #8`, `fixes: owner/repo#8`, `Resolves https://github.com/owner/repo/issues/8`)
   only when the commit is pushed. After the fast-forward, land prints a
