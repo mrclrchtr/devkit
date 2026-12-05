@@ -15,7 +15,7 @@ import { afterEach, describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { failureSummary } from "../src/land/land.mjs";
-import { isolatedEnv } from "./helpers.mjs";
+import { isolatedEnv, standIn } from "./helpers.mjs";
 
 const bin = fileURLToPath(new URL("../bin/devkit.mjs", import.meta.url));
 const directories = [];
@@ -385,6 +385,28 @@ describe("devkit land", () => {
 
     assert.equal(landed.status, 0, landed.stderr);
     assert.equal(head(main), head(feature));
+  });
+
+  it("refuses before the rebase when the hk pre-push hook rejects the commits", () => {
+    const { main, feature, commit, land, head } = fixture();
+    // A stand-in for mise that prints its arguments; pre-push fails while leak.txt exists.
+    const bin = join(main, "..", "bin");
+    standIn(bin, "mise", ['echo "mise $*"', 'case "$*" in *pre-push*) test ! -f leak.txt ;; esac']);
+    const env = { PATH: `${bin}:${process.env.PATH}` };
+    commit(main, "b.txt", "b\n");
+    commit(feature, "hk.pkl", "// hk configuration\n");
+    commit(feature, "leak.txt", "secret\n");
+    const mainBefore = head(main);
+    const featureBefore = head(feature);
+
+    const result = land({ env }, "--", "touch ran");
+
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /The pre-push hook rejects the commits; .* main unchanged\./);
+    assert.match(result.stderr, /mise exec -- hk run pre-push --from-ref main --to-ref HEAD/);
+    assert.equal(head(main), mainBefore);
+    assert.equal(head(feature), featureBefore);
+    assert.equal(existsSync(join(feature, "ran")), false);
   });
 
   it("takes each and failure-pattern from devkit.toml unless the command line sets them", () => {

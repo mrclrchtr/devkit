@@ -54,7 +54,7 @@ jobs:
           # With the full history, checkout takes the branch tip at fetch time;
           # the release plan needs the event commit even when main moved since.
           ref: ${{ github.sha }}
-          # The commit message check and the release plan need the history.
+          # The commit check and the release plan need the history.
           fetch-depth: 0
           persist-credentials: false
       - name: Install pinned tools from mise.toml
@@ -80,10 +80,11 @@ jobs:
           SHA: ${{ steps.plan.outputs.sha }}
           MISE_EXEC_AUTO_INSTALL: "false"
         run: git switch --detach "$SHA" && mise install && mise exec -- bun install --frozen-lockfile
-      # The local commit-msg hook only covers commits made with hk installed.
-      # A new branch push or a manual run has no previous tip; then only the
-      # planned commit is checked.
-      - name: Check commit messages
+      # The local commit-msg and pre-push hooks only cover commits made and
+      # pushed with hk installed: every message, and a secret scan of every
+      # commit. A new branch push or a manual run has no previous tip; then only
+      # the planned commit is checked.
+      - name: Check the commits
         env:
           FROM_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
           TO_SHA: ${{ github.event.pull_request.head.sha || steps.plan.outputs.sha }}

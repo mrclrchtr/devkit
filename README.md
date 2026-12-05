@@ -88,7 +88,7 @@ devkit land [--expect <n>] [--each "<command>"] [--allow-undo] [--failure-patter
 ```mermaid
 flowchart TD
   A["Clean worktree on a branch other than main"] --> B["List commits; --expect must match"]
-  B --> C["Run the repository's commit-msg hook on every message"]
+  B --> C["Run the repository's commit-msg hook on every message and its pre-push hook over the commits"]
   C --> T["Refuse local changes in main's checkout that overlap the branch"]
   T --> L["Take the Land Lock (wait while another land holds it)"]
   L --> D["Rebase onto main (--each runs after every commit)"]
@@ -107,9 +107,11 @@ Every step must pass; any failure leaves `main` unchanged.
   cannot pass on files that are not part of the landed commits.
 - **`--expect <n>`** stops unless exactly `n` commits are ahead of `main`, so
   unrelated work on the branch never lands by accident.
-- **Commit messages.** Each message runs through the repository's
-  `commit-msg` hook, as in [`devkit commits check`](#devkit-commits-check), so
-  commits made with `--no-verify` meet the repository's own rules.
+- **Commits.** Each message runs through the repository's `commit-msg` hook,
+  and the commits of `main..HEAD` through its hk `pre-push` hook, as in
+  [`devkit commits check`](#devkit-commits-check), so commits made with
+  `--no-verify` meet the repository's own rules, and the Hook Baseline scans
+  every commit for secrets.
 - **Main's checkout.** Uncommitted and untracked files in the worktree that
   has `main` checked out stop the landing before the rebase when the branch
   changes the same paths, because `git merge --ff-only` would refuse them after
@@ -149,10 +151,9 @@ Every step must pass; any failure leaves `main` unchanged.
 - **Pre-commit steps.** In a repository with `hk.pkl`, land runs
   `hk run pre-commit --check --from-ref main --to-ref HEAD` through mise: the
   read-only steps of the pre-commit hook on every file the branch changes, so
-  commits made with `--no-verify` meet them too, except the secret scan: the
-  Hook Baseline's gitleaks step scans only the staged content at commit time
-  (see [Hook Baseline](#hook-baseline)). The check command need not repeat
-  these steps.
+  commits made with `--no-verify` meet them too. The Hook Baseline's gitleaks
+  step scans only the staged content there; the `pre-push` hook above scans the
+  commits. The check command need not repeat these steps.
 - **Check.** A single argument runs through the shell (`-- "a && b"`); several
   arguments run as one program without a shell. Its output streams; on failure
   the error repeats the last 20 lines, or only the lines matching
@@ -188,10 +189,12 @@ devkit land -- "bun run lint && bun run test"
 
 ## `devkit commits check`
 
-Check the commit messages of a range against the repository's `commit-msg`
-hook. The hook is the single source of the message rules: the standard rules
-are the steps of the [Hook Baseline](#hook-baseline), and a repository adds its
-own rules as further steps of the hook.
+Check the commits of a range against the repository's hooks: every message
+against the `commit-msg` hook, and the range against the hk `pre-push` hook,
+where the [Hook Baseline](#hook-baseline) scans every commit for secrets. The
+hooks are the single source of the rules: the standard rules are the steps of
+the Hook Baseline, and a repository adds its own rules as further steps of the
+hooks.
 
 ```sh
 devkit commits check --from <commit> [--to <commit>]
@@ -199,20 +202,19 @@ devkit commits check --from <commit> [--to <commit>]
 
 - **Range.** Every non-merge commit in `<from>..<to>`; `--to` defaults to
   `HEAD`. When `--from` is not a commit in the checkout, as the all-zero
-  previous tip of a new branch's push, only the `--to` commit is checked.
-- **Hook.** In a repository with `hk.pkl` each message runs through
+  previous tip of a new branch's push, only the `--to` commit is checked
+  (`<to>^..<to>` for the `pre-push` hook, none for a root commit).
+- **commit-msg.** In a repository with `hk.pkl` each message runs through
   `hk run commit-msg` with mise, which needs no installed Git hooks; otherwise
   through `git hook run --ignore-missing commit-msg`.
-- **CI.** The local hook only covers commits made with the hooks installed.
-  A workflow needs the history (`fetch-depth: 0`) and one step:
-
-  ```yaml
-  - name: Check commit messages
-    env:
-      FROM_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
-      TO_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
-    run: mise exec -- pnpm exec devkit commits check --from "$FROM_SHA" --to "$TO_SHA"
-  ```
+- **pre-push.** In a repository with `hk.pkl` the range runs through
+  `hk run pre-push --from-ref <from> --to-ref <to>` with mise, as a push of
+  these commits would. Without `hk.pkl`, or when `hk.pkl` has no `pre-push`
+  hook, it warns and runs none.
+- **Errors.** It reports the rejections of both hooks, each with the end of
+  the hook's output.
+- **CI.** The local hooks only cover commits made and pushed with the hooks
+  installed; see [CI](#ci) for the workflow step.
 
 ## `devkit docs links`
 
@@ -428,6 +430,11 @@ the Pkl module `pkl/hk.pkl`, released as the Pkl package `devkit` with the
 - **Steps.** `check-merge-conflict`, `check-added-large-files`,
   `trailing-whitespace`, and gitleaks on the staged files. hk runs the
   top-level `steps` in the `pre-commit`, `fix`, and `check` hooks.
+- **pre-push.** gitleaks on every commit of the pushed range
+  (`scan = "commits"`), so a secret that a later commit removes still fails.
+  The scan needs one range: a `git push` that updates several refs at once
+  fails; push them one at a time. `devkit commits check` and `devkit land` run
+  this hook over their range.
 - **commit-msg.** hk's `check-conventional-commit` and `breaking-type`, which
   allows `!` or a `BREAKING CHANGE:` footer only on `feat`, `fix`, `perf`,
   `refactor`, and `revert`, because the marker forces a major release.
@@ -513,18 +520,53 @@ In an existing repository, the baseline replaces:
 
 - commitlint, by `check-conventional-commit` and `breaking-type`; commitlint
   rules beyond these have no replacement;
-- `detect-private-key`, by gitleaks on the staged content;
+- `detect-private-key`, by gitleaks on the staged content and on the commits
+  of a push;
 - fixing on commit (`fix = true` in `pre-commit`), by the read-only pre-commit
   hook and an explicit `hk fix`;
 - the repository's own install steps in `post-checkout`, `post-merge`, and
   `post-rewrite`, by `devkit.hooks(...)` with its install command.
 
-gitleaks scans the staged content at commit time only, so neither
-[`devkit land`](#devkit-land) nor `hk check --all` scans for secrets; issue
-[#22](https://github.com/mrclrchtr/devkit/issues/22) tracks a scan in CI.
+hk installs one Git hook per hook of `hk.pkl`, so a clone runs a hook that a
+new Hook Baseline adds, such as `pre-push`, only after `mise run hooks` again.
 
 devkit's own `hk.pkl` imports `pkl/hk.pkl` by relative path, so its hooks run
 every change of the module before it is released.
+
+## CI
+
+A repository's CI runs the checks of [`devkit land`](#devkit-land) on every
+pull request and push to `main`, so they pass or fail as on a laptop
+([ADR 0003](docs/adr/0003-ci-runs-the-land-checks.md)):
+
+```yaml
+- uses: actions/checkout@<sha> # v7
+  with:
+    # devkit commits check reads the commits of the range.
+    fetch-depth: 0
+    persist-credentials: false
+- uses: jdx/mise-action@<sha> # v5
+- run: pnpm install --frozen-lockfile
+- name: Check the commits
+  env:
+    FROM_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+    TO_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+  run: mise exec -- pnpm exec devkit commits check --from "$FROM_SHA" --to "$TO_SHA"
+- name: Run hk checks
+  run: mise exec -- hk check --all
+```
+
+- **`devkit commits check`** runs the `commit-msg` hook on every message and
+  the `pre-push` hook over the commits, which scans them for secrets (see
+  [`devkit commits check`](#devkit-commits-check)).
+- **`hk check --all`** runs the checks that need only the files: the top-level
+  `steps` and the repository's `check` hook. It is also the landing's check
+  (`devkit land -- "mise exec -- hk check --all --quiet"`); a further check
+  goes into the `check` hook, so CI runs it only through `hk check --all`, not
+  in a job of its own.
+- **Other jobs.** A check that needs its own environment, such as an
+  operating-system matrix, a database, or end-to-end tests, stays a job of its
+  own.
 
 ## Renovate preset
 
@@ -548,7 +590,8 @@ The preset updates the [Hook Baseline](#hook-baseline) import in the root
 `hk.pkl` to the latest `pkl-vX.Y.Z` release as the dependency
 `devkit-hook-baseline`; the npm releases `vX.Y.Z` do not count. Each update
 gets its own pull request, outside the routine group and without automerge,
-because it changes the repository's hooks and CI does not run them yet. It
+because it changes the repository's hooks and a new check can fail on existing
+files. It
 does not move with hk: the module evaluates against the hk version the
 repository pins.
 
@@ -562,10 +605,10 @@ The agent skill `setup-devkit` sets up a new repository on the devkit standard
 and aligns an existing one. It surveys the mise configuration, the package
 manager's release cooldown, the `@mrclrchtr/devkit` devDependency and
 `devkit.toml`, `hk.pkl` on the [Hook Baseline](#hook-baseline), the
-[Renovate preset](#renovate-preset), and the agent workflow in `AGENTS.md` or
-`CLAUDE.md`. It shows each deviation, asks before it removes or replaces
-existing behavior, applies the changes, and runs each area's check. CI is not
-part of it.
+[Renovate preset](#renovate-preset), the agent workflow in `AGENTS.md` or
+`CLAUDE.md`, and the [CI](#ci) checks. It shows each deviation, asks before it
+removes or replaces existing behavior, applies the changes, and runs each
+area's check.
 
 Install it into the repository with the [skills CLI](https://github.com/vercel-labs/skills)
 and invoke it by name (`/setup-devkit`); it is user-invoked only:
@@ -583,7 +626,7 @@ mise install                   # pinned tools from mise.toml
 bun install --frozen-lockfile  # dependencies
 mise run hooks                 # install the hk Git hooks
 node --test                    # or: bun test
-hk check --all                 # all CI checks except commit messages and the online workflow audit
+hk check --all                 # all CI checks except the commit check and the online workflow audit
 ```
 
 `hk.pkl` imports the [Hook Baseline](#hook-baseline) from `pkl/hk.pkl` and

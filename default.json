@@ -97,7 +97,7 @@
       "matchDepNames": ["biome", "@biomejs/biome"]
     },
     {
-      "description": "Propose each Hook Baseline update in its own PR and merge it by hand: it changes the repository's hooks, and a new check can fail on existing files while CI does not run the hooks yet. Keep this rule after the routine group, which it leaves; hk updates on its own, because the module evaluates against the hk version each repository pins.",
+      "description": "Propose each Hook Baseline update in its own PR and merge it by hand: it changes the repository's hooks, and a new check can fail on existing files. Keep this rule after the routine group, which it leaves; hk updates on its own, because the module evaluates against the hk version each repository pins.",
       "matchDepNames": ["devkit-hook-baseline"],
       "groupName": null,
       "commitMessageTopic": "devkit Hook Baseline",

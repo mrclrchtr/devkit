@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { isolatedEnv } from "./helpers.mjs";
+import { isolatedEnv, standIn } from "./helpers.mjs";
 
 const bin = fileURLToPath(new URL("../bin/devkit.mjs", import.meta.url));
 const directories = [];
@@ -19,19 +19,27 @@ afterEach(() => {
 
 /**
  * A repository with hk.pkl and three commits: `feat: base`, `wip`, `feat: last`.
- * A stand-in for mise accepts `hk run commit-msg <file>` for `feat` messages only.
+ * A stand-in for mise accepts `hk run commit-msg <file>` for `feat` messages
+ * only, and `hk run pre-push --from-ref <from> --to-ref <to>` when no commit of
+ * the range has `leak` in its message; while `no-pre-push` exists, hk.pkl has
+ * no pre-push hook.
  */
 function fixture() {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "devkit-commits-test-")));
   directories.push(root);
   const repo = join(root, "repo");
   const tools = join(root, "bin");
-  mkdirSync(tools);
-  writeFileSync(
-    join(tools, "mise"),
-    '#!/bin/sh\n[ "$*" = "exec -- hk run commit-msg $6" ] || exit 2\ngrep -q "^feat" "$6" || { echo "not feat"; exit 1; }\n',
-  );
-  chmodSync(join(tools, "mise"), 0o755);
+  standIn(tools, "mise", [
+    'if [ "$*" = "exec -- hk run commit-msg $6" ]; then',
+    '  grep -q "^feat" "$6" || { echo "not feat"; exit 1; }',
+    'elif [ "$*" = "exec -- hk run pre-push --from-ref $7 --to-ref $9" ]; then',
+    "  [ -f no-pre-push ] && { echo \"Error: Hook 'pre-push' not found. Defined hooks: check\"; exit 1; }",
+    '  git log --format=%s "$7..$9" | grep -q leak && { echo "WRN leaks found: 1"; exit 1; }',
+    "  exit 0",
+    "else",
+    "  exit 2",
+    "fi",
+  ]);
   const env = isolatedEnv(tools);
   const git = (...args) => {
     const result = spawnSync("git", args, { cwd: repo, env, encoding: "utf8" });
@@ -56,7 +64,7 @@ function fixture() {
       env,
       encoding: "utf8",
     });
-  return { base, wip, last, check };
+  return { repo, base, wip, last, commit, check };
 }
 
 describe("devkit commits check", () => {
@@ -81,5 +89,44 @@ describe("devkit commits check", () => {
     assert.equal(tip.status, 0, tip.stderr);
     assert.match(tip.stdout, /checking only HEAD\.\n.*accepts 1 commit message\./);
     assert.equal(rejected.status, 1);
+  });
+
+  it("runs the pre-push hook over the range and reports both hooks' rejections", () => {
+    const { base, commit, check } = fixture();
+    const leak = commit("c.txt", "feat: leak a token");
+    commit("c.txt", "feat: remove it");
+
+    const rejected = check("--from", base);
+    const accepted = check("--from", leak);
+
+    assert.equal(rejected.status, 1);
+    assert.match(rejected.stderr, /The commit-msg hook rejects 1 of 4 commit messages:/);
+    assert.ok(
+      rejected.stderr.includes(
+        `The pre-push hook rejects ${base}..HEAD; remove what it names from these commits (git rebase -i ${base}) and rotate a leaked secret:\n  WRN leaks found: 1`,
+      ),
+      rejected.stderr,
+    );
+    assert.equal(accepted.status, 0, accepted.stderr);
+    assert.ok(accepted.stdout.includes(`pre-push hook accepts ${leak}..HEAD.`), accepted.stdout);
+  });
+
+  it("scans the tip's own commit when --from is not a commit", () => {
+    const { check } = fixture();
+
+    const result = check("--from", "0".repeat(40));
+
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stdout, /pre-push hook accepts HEAD\^\.\.HEAD\./);
+  });
+
+  it("warns and passes when hk.pkl has no pre-push hook", () => {
+    const { repo, wip, check } = fixture();
+    writeFileSync(join(repo, "no-pre-push"), "");
+
+    const result = check("--from", wip);
+
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stdout, /! hk\.pkl has no pre-push hook, so no secret scan ran/);
   });
 });

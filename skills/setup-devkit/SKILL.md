@@ -7,7 +7,7 @@ compatibility: Requires Git, mise, and a repository with Node.js or Bun (pnpm, B
 
 # Set up devkit
 
-Bring the repository onto the devkit standard: a new one gets each area's target state; an existing one keeps its own tools and checks and loses only what the standard replaces. Out of scope: CI, glossary and ADR conventions, and shared skills.
+Bring the repository onto the devkit standard: a new one gets each area's target state; an existing one keeps its own tools and checks and loses only what the standard replaces. Out of scope: glossary and ADR conventions, and shared skills.
 
 devkit's README is the reference for details: `node_modules/@mrclrchtr/devkit/README.md` once area 3 is done, before that <https://github.com/mrclrchtr/devkit/blob/main/README.md>. `<pm>` below is the repository's package manager (`pnpm`, `bun`, or `npm`).
 
@@ -98,7 +98,7 @@ Moving an existing file onto it:
 - **hk's URIs.** `hk:/Config.pkl` and `hk:/Builtins.pkl` replace the `package://github.com/jdx/hk/...` URLs; the module needs the same URIs.
 - **Own steps stay**, with their comments. Shared pre-commit steps go into `steps`, which hk runs in `pre-commit`, `fix`, and `check`; a step for one hook only goes into that hook's `steps`. hk's top-level settings such as `exclude` and `env` stay.
 - **Baseline steps leave the file**: every step and hook setting that README section "Hook Baseline" lists, including the repository's install steps in `post-checkout`, `post-merge`, and `post-rewrite`, whatever their names. A parameter the repository changed stays as an override inside `(devkit.steps) { ... }`, for example `["check-added-large-files"] { exclude = List("fixtures/**") }`; a spread such as `...devkit.steps` followed by the same key fails.
-- **Replaced tools**: README section "Hook Baseline" lists what the baseline replaces in an existing repository. Remove them only after the maintainer's yes in step 2, together with their configuration files and dependencies. Name the commitlint rules beyond `check-conventional-commit` and `breaking-type`. gitleaks scans only the staged content at commit time, so neither `devkit land` nor `hk check --all` scans for secrets ([#22](https://github.com/mrclrchtr/devkit/issues/22)); name a secret scan of the repository's CI or full check that this drops.
+- **Replaced tools**: README section "Hook Baseline" lists what the baseline replaces in an existing repository. Remove them only after the maintainer's yes in step 2, together with their configuration files and dependencies. Name the commitlint rules beyond `check-conventional-commit` and `breaking-type`. gitleaks scans the staged content at commit time and, in the baseline's `pre-push` hook, the commits of a push; area 7 runs that hook in CI. A `pre-push` hook of the repository's own goes into the `(devkit.hooks(...))` amend.
 - **Install command**: the frozen install of the lockfile, the same table as `devkit worktree add`. Keep the flags of an existing frozen install command, such as `--no-progress`.
 
   | Lockfile | Install command |
@@ -113,7 +113,8 @@ Check, all through `mise exec --`:
 2. `hk run pre-commit --all --plan` lists the repository's own steps and the baseline's, and none of the removed ones.
 3. With a change staged, `hk run pre-commit` passes.
 4. A message file with `ci!: test` makes `hk run commit-msg <file>` fail with the breaking-type error; `feat: test` passes.
-5. `mise run hooks` installs the Git hooks (hk records them as `hook.hk-*` entries of the Git config, not in `.git/hooks`); `git commit --allow-empty -m 'ci!: test'` then fails in the commit-msg hook.
+5. `hk run pre-push --from-ref HEAD~1 --to-ref HEAD` runs the baseline's `gitleaks` step and passes.
+6. `mise run hooks` installs the Git hooks (hk records them as `hook.hk-*` entries of the Git config, not in `.git/hooks`), including `hook.hk-pre-push`; `git commit --allow-empty -m 'ci!: test'` then fails in the commit-msg hook.
 
 ### 5. Renovate
 
@@ -127,8 +128,26 @@ Target, in `AGENTS.md` or `CLAUDE.md`, whichever the repository has (`AGENTS.md`
 
 - Work in a Numbered Worktree: `<pm> exec devkit worktree add`; in an existing one, first `git merge --ff-only main`.
 - Before landing, run the code-review skill on the branch against `main`.
-- Land with `<pm> exec devkit land --expect <n> -- "<check>"`, where `<check>` is the repository's full check, for example `mise exec -- hk check --all --quiet`.
+- Land with `<pm> exec devkit land --expect <n> -- "mise exec -- hk check --all --quiet"`: the same check as CI (area 7). A further check of the landing goes into the `check` hook of `hk.pkl`, not onto this command line.
 
 A worktree or landing script of the repository's own is replaced only after step 2 listed what it does beyond `devkit worktree add`, `devkit worktree remove`, and `devkit land`, and the maintainer agreed; commands it runs in a new or removed worktree map to `setup` and `teardown` in `devkit.toml` (README section "`devkit worktree`").
 
 Check: `<pm> exec devkit worktree add` creates `<repository>-wtN` with the dependencies installed; remove it with `<pm> exec devkit worktree remove <N>` from the main checkout.
+
+### 7. CI
+
+Target: one GitHub Actions job on every pull request and push to `main` runs the landing's checks, as in devkit's README section "CI": checkout with `fetch-depth: 0`, mise, the frozen install, then
+
+- `mise exec -- <pm> exec devkit commits check --from "$FROM_SHA" --to "$TO_SHA"`, which runs the `commit-msg` hook on every message and the `pre-push` hook (the secret scan) over the range;
+- `mise exec -- hk check --all`.
+
+Map each existing CI job:
+
+- A check that the landing's check runs (lint, format, typecheck, fast tests, workflow lint) moves into the `check` hook or the top-level `steps` of `hk.pkl`, and its CI job or step goes; CI runs it through `hk check --all`.
+- A commit-message check (commitlint, a shell loop over the commits) goes; `devkit commits check` replaces it.
+- A secret scan of the repository's own goes once `devkit commits check` runs.
+- A job that needs its own environment (an operating-system matrix, a database, end-to-end tests, a deployment, a release) stays.
+
+Keep the repository's action pins, runners, and job names; a job name that a branch ruleset requires as a status check stays, or the ruleset changes with it.
+
+Check: in a pull request, both steps run and pass, and the job log of `devkit commits check` shows `✓ The pre-push hook accepts`.

@@ -5,9 +5,11 @@
  * checked commits.
  *
  * Before the rebase it lists the commits to land, stops on `--expect <n>`
- * mismatches, and runs the repository's own `commit-msg` hook on every message
- * (commits made with `--no-verify` skipped it). It also stops when uncommitted
- * or untracked files in `main`'s checkout overlap the files the branch changes,
+ * mismatches, runs the repository's own `commit-msg` hook on every message
+ * (commits made with `--no-verify` skipped it), and runs its hk `pre-push` hook
+ * over the commits, where the Hook Baseline scans them for secrets. It also
+ * stops when uncommitted or untracked files in `main`'s checkout overlap the
+ * files the branch changes,
  * because the fast-forward would fail on them after the checks. A failed rebase
  * (a conflict or a failed `--each` command) is aborted, so the branch is left
  * as it was.
@@ -41,7 +43,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 
-import { rejectedMessages } from "../commits/check.mjs";
+import { prePushResult, rejectedMessages } from "../commits/check.mjs";
 import { CONFIG_FILE, loadConfig } from "../config.mjs";
 import { git, runGit, worktreeOf } from "../git.mjs";
 import { indent, plural, tail } from "../text.mjs";
@@ -355,6 +357,13 @@ export async function land(argv, log = console.log) {
       `The commit-msg hook rejects these messages; reword them (git rebase -i ${MAIN}) and run land again. ${MAIN} unchanged.\n${rejected.join("\n")}`,
     );
   }
+  const prePush = prePushResult(MAIN, "HEAD");
+  if (prePush.failure) {
+    throw new Error(
+      `The pre-push hook rejects the commits; fix the commits that it names (git rebase -i ${MAIN}), rotate a leaked secret, and run land again. ${MAIN} unchanged.\n${prePush.failure}`,
+    );
+  }
+  if (prePush.skipped) log(`! ${prePush.skipped}`);
 
   // Checked before the rebase, so neither it nor the checks run for a landing
   // whose fast-forward would fail. The rebase can only drop paths whose change
