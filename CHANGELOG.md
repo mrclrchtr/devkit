@@ -1,5 +1,33 @@
 # Changelog
 
+## [1.2.0](https://github.com/mrclrchtr/devkit/compare/v1.1.0...v1.2.0) (2026-12-05)
+
+`devkit land` gets safe for parallel and unattended use: lands queue behind a lock, recheck when `main` moves, and stop hung steps; `devkit commits check` and `devkit land` now scan every commit for secrets through the `pre-push` hook.
+
+### devkit land
+
+* Lands of one repository queue: a land holds the Land Lock from the rebase to the fast-forward, and another land waits, printing which branch, worktree, and process holds it. ([#3](https://github.com/mrclrchtr/devkit/issues/3))
+* When `main` moves during the check, for example by a `git pull` in its checkout, land prints the commits that arrived, rebases, and checks again. `--retries <n>` (default 1) limits this; `--retries 0` stops at the first move. ([#3](https://github.com/mrclrchtr/devkit/issues/3))
+* Each step under the lock (the rebase with `--each`, the pre-commit steps, and the check) now stops after `--timeout <min>` minutes, default 15, also `[land] timeout` in `devkit.toml`. A check that runs longer now fails: set a higher timeout for it. A stopped step gets SIGTERM and 10 seconds later SIGKILL, so a hung test no longer blocks every later land; Ctrl-C still stops it.
+* The steps run without a terminal and the pre-commit steps without stdin, so a step that prompts fails instead of waiting.
+* A land takes over the lock of a crashed holder, also when its process ID was reused by a newer process.
+* Uncommitted or untracked files in `main`'s checkout that overlap the branch now stop the land before the rebase, naming the paths, instead of failing the fast-forward after the full check. Changes to other paths do not block. A failed fast-forward names its cause. ([#23](https://github.com/mrclrchtr/devkit/issues/23))
+* land refuses a shared Git config that a `git init` with a hook's `GIT_DIR` damaged (`core.bare = true`, or a `core.worktree` pointing elsewhere), which could fast-forward `main` on another folder's files, and prints the `git config` command that repairs it. ([#25](https://github.com/mrclrchtr/devkit/issues/25))
+* A failed check keeps more of its output for the summary (the last 200,000 instead of 20,000 characters).
+
+### devkit commits check
+
+* `devkit commits check` and `devkit land` run the repository's hk `pre-push` hook over their range next to the `commit-msg` hook, so the Hook Baseline's secret scan covers every commit, also in CI and commits made with `--no-verify`. `commits check` reports the rejections of both hooks together. Without `hk.pkl` or a `pre-push` hook, both warn and skip it. ([#22](https://github.com/mrclrchtr/devkit/issues/22))
+
+### Documentation and setup
+
+* The README has a new CI section: the standard CI is `devkit commits check` plus `hk check --all`, the same checks as a landing.
+* The `setup-devkit` skill now also aligns a repository's CI and checks the `pre-push` hook of the Hook Baseline.
+
+### Renovate preset
+
+* The description of the Hook Baseline rule no longer claims that CI does not run the hooks; the rule itself is unchanged.
+
 ## [1.1.0](https://github.com/mrclrchtr/devkit/compare/v1.0.0...v1.1.0) (2026-12-05)
 
 devkit can release a Pkl package as a second Release Unit next to the npm packages, and the Renovate preset updates the Hook Baseline import.
