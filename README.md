@@ -483,6 +483,16 @@ hk.pkl`), and pkl-lsp does not resolve `hk:` yet. The `breaking-type` step
 sets the environment variable `DEVKIT_BREAKING_TYPE_AWK` to its awk program for
 its own command.
 
+In an existing repository, the baseline replaces:
+
+- commitlint, by `check-conventional-commit` and `breaking-type`; commitlint
+  rules beyond these have no replacement;
+- `detect-private-key`, by gitleaks on the staged content;
+- fixing on commit (`fix = true` in `pre-commit`), by the read-only pre-commit
+  hook and an explicit `hk fix`;
+- the repository's own install steps in `post-checkout`, `post-merge`, and
+  `post-rewrite`, by `devkit.hooks(...)` with its install command.
+
 gitleaks scans the staged content at commit time only, so neither
 [`devkit land`](#devkit-land) nor `hk check --all` scans for secrets; issue
 [#22](https://github.com/mrclrchtr/devkit/issues/22) tracks a scan in CI.
@@ -552,17 +562,21 @@ hk check --all                 # all CI checks except commit messages and the on
 
 `hk.pkl` imports the [Hook Baseline](#hook-baseline) from `pkl/hk.pkl` and
 adds devkit's own steps. The pre-commit hook only checks; `hk fix` applies the
-fixes. The Git hooks run `bun install --frozen-lockfile` after branch switches,
-merges (including `git pull`), and rebases, so `node_modules` follows
-`bun.lock`.
+fixes. The Git hooks run `bun install --frozen-lockfile --no-progress` after
+branch switches, merges (including `git pull`), and rebases, so `node_modules`
+follows `bun.lock`.
 
 ## Releasing
 
-devkit releases itself with its own `devkit release` commands: the maintainer
-prepares and pushes a Release Commit, and CI tags it, creates the GitHub
-release, and publishes to npm. [docs/release.md](docs/release.md) describes the
-steps, the rules, and what to do when a step fails; the `release` skill walks
-an agent through them.
+devkit releases itself with its own `devkit release` commands, as two Release
+Units with their own versions: the npm package `@mrclrchtr/devkit` (tags
+`vX.Y.Z`) and the Pkl package `devkit` of the [Hook Baseline](#hook-baseline)
+(tags `pkl-vX.Y.Z`). The maintainer prepares and pushes a Release Commit of
+one unit, and CI tags it and creates the GitHub release; for the npm unit it
+then publishes to npm, for the pkl unit the release carries the package files.
+[docs/release.md](docs/release.md) describes the steps of both units, the
+rules, and what to do when a step fails; the `release` skill walks an agent
+through them.
 
 Renovate proposes each new version in the consuming repositories. Apply the
-wrapper changes its release notes name in the same pull request.
+wrapper or `hk.pkl` changes its release notes name in the same pull request.

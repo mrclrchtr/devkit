@@ -76,6 +76,11 @@ one after the other.
      the package before the tag; the `release` job tags, creates a draft
      release, attaches the files, and publishes the release last, because an
      import resolves only through them. The `publish` job does not run.
+     Then a scratch repository whose `hk.pkl` amends the `Config.pkl` URI of
+     the released `pkl/hk.pkl` and imports
+     `package://github.com/mrclrchtr/devkit/releases/download/pkl-vX.Y.Z/devkit@X.Y.Z#/hk.pkl`
+     with `steps = devkit.steps` and `hooks = devkit.hooks("true")` passes
+     `hk validate --deny-warnings`; the `release` skill has the commands.
 6. **Update consumers.** Renovate proposes the new version in each consuming
    repository without a cooldown: the npm version in `package.json`, the Pkl
    package in the import of `hk.pkl`. Apply wrapper or `hk.pkl` changes the
