@@ -18,9 +18,8 @@
 ///   evaluators reject the steps as a different type;
 /// - take what the repository provides as a function argument: pklr does not
 ///   see a property that an amending module overrides;
-/// - compare both evaluators after a change: `hk validate` and
-///   `pkl eval -f json --external-module-reader 'hk=hk read' hk.pkl` in
-///   devkit's root.
+/// - keep devkit's `pkl-eval` step passing: it runs both evaluators on this
+///   module through devkit's `hk.pkl` and the README examples.
 module devkit.hk
 
 import "hk:/Config.pkl"

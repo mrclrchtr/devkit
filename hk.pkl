@@ -58,6 +58,30 @@ steps = (devkit.steps) {
   }
   // Offline audits; online audits would need a GitHub token in every hk step.
   ["zizmor"] = Builtins.zizmor
+  // hk's embedded Pkl evaluator (pklr) and the `pkl` CLI differ, and a released
+  // Hook Baseline that one of them rejects breaks every repository that imports
+  // it. Both evaluate devkit's hk.pkl and each `pkl` example of the README, with
+  // the Hook Baseline imported from pkl/hk.pkl instead of a release.
+  ["pkl-eval"] {
+    glob = List("hk.pkl", "pkl/**", "README.md")
+    check = #"""
+      set -eu
+      pkl eval -f json --external-module-reader 'hk=hk read' hk.pkl > /dev/null
+      dir=$(mktemp -d)
+      trap 'rm -rf "$dir"' EXIT
+      count=$(grep -c '^```pkl$' README.md)
+      i=1
+      while [ "$i" -le "$count" ]; do
+        awk -v want="$i" '/^```pkl$/ { n++; on = (n == want); next } /^```$/ { on = 0 } on' README.md |
+          sed "s|package://github.com/mrclrchtr/devkit/releases/download/pkl-vX.Y.Z/devkit@X.Y.Z#/hk.pkl|file://$PWD/pkl/hk.pkl|" > "$dir/hk.pkl"
+        echo "README pkl example $i"
+        hk --cd "$dir" validate --deny-warnings
+        pkl eval -f json --external-module-reader 'hk=hk read' "$dir/hk.pkl" > /dev/null
+        i=$((i + 1))
+      done
+      """#
+    stomp = true
+  }
 }
 
 // The tests see the variables of a GitHub Actions run also on a laptop, so a test
