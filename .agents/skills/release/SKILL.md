@@ -1,63 +1,90 @@
 ---
 name: release
-description: "Prepare, curate, and ship a devkit release from main."
+description: "Prepare, curate, and ship a devkit release of the npm package or the Pkl package from main."
 disable-model-invocation: true
 compatibility: Requires Git, mise, and an authenticated gh CLI.
 ---
 
 # Release
 
-Pushing a Release Commit (`chore: release X.Y.Z` on `main`) is the release: CI tags it, creates the GitHub release from the first `CHANGELOG.md` section, and publishes to npm. Read the Rules of `docs/release.md` before curating, and its Recovery table when a step fails. The user's invocation of this skill and their yes in step 3 authorize the push of `main`.
+devkit has two Release Units: **npm** (`@mrclrchtr/devkit`, tags `vX.Y.Z`, `CHANGELOG.md`) and **pkl** (the Hook Baseline's Pkl package `devkit`, tags `pkl-vX.Y.Z`, `pkl/CHANGELOG.md`). Pushing a Release Commit of one unit on `main` is the release: `chore: release X.Y.Z` makes CI tag it, create the GitHub release from the first changelog section, and publish to npm; `chore(pkl): release X.Y.Z` makes CI tag it and attach the package to the GitHub release. Read the Rules of `docs/release.md` before curating, and its Recovery table when a step fails. The user's invocation of this skill and their yes in step 3 authorize the push of `main`.
 
-You are the editor: git-cliff writes a commit list, you turn it into notes a user of devkit wants to read.
+You are the editor: git-cliff writes a commit list, you turn it into notes the unit's user wants to read.
 
 ## 1. Prepare
 
 1. Work in the worktree that has `main` checked out (`git worktree list`). Run `git pull --ff-only`; stop and report when the tree is dirty.
 2. Confirm CI passed for the tip: `gh run list --workflow ci.yml --commit $(git rev-parse HEAD) --limit 1 --json databaseId,status,conclusion,url`. Wait for a running one with [Watching a run](#watching-a-run). Stop on a failed one and report its excerpts (`node bin/devkit.mjs github run failures <id>`), or on none (the tip is not pushed).
-3. Run `node bin/devkit.mjs release prepare`, with `--version X.Y.Z` only when the user named a version. Keep its output: the draft and the commit range are your input.
-4. On an error, report it verbatim and stop.
+3. Pick the unit. List each unit's commits since its latest tag:
 
-Done when `package.json` carries the new version and `CHANGELOG.md` starts with its section.
+   ```sh
+   git log --format='%h %s' "$(git describe --tags --abbrev=0 --match 'v[0-9]*')..HEAD" -- . ':(exclude)pkl'
+   tag=$(git describe --tags --abbrev=0 --match 'pkl-v[0-9]*' 2>/dev/null); git log --format='%h %s' ${tag:+"$tag"..}HEAD -- pkl
+   ```
+
+   A unit is releasable when its list has a `feat`, `fix`, `perf`, or `revert` commit, or a breaking one (`!` or a `BREAKING CHANGE:` footer). A commit that changes both `pkl/` and other files counts for both. Release the unit the user named. When the user named none and both are releasable, show both lists and ask which unit to release first; one Release Commit releases one unit. When neither is releasable, report that and stop.
+4. Run `node bin/devkit.mjs release prepare` for npm or `node bin/devkit.mjs release prepare --unit pkl` for pkl, with `--version X.Y.Z` only when the user named a version. The first pkl release, when no `pkl-v` tag exists, is `--unit pkl --version 1.0.0`. Keep the output: the draft and the commit range are your input.
+5. On an error, report it verbatim and stop.
+
+Done when the unit's changelog starts with the new version's section and, for npm, `package.json` carries the version.
 
 ## 2. Curate
 
-Rewrite the body of the first `CHANGELOG.md` section; keep its heading line exactly. When the output says **Re-prepared**, keep the curated notes and work in the newly listed commits.
+Rewrite the body of the first section of the unit's changelog; keep its heading line exactly. When the output says **Re-prepared**, keep the curated notes and work in the newly listed commits.
 
 - Open with one sentence naming the release's themes.
-- Group bullets under `###` headings by command (`devkit land`, `devkit release`, …) or area (Renovate preset, infra), largest first.
 - Each bullet states the user-visible effect, not the implementation. Merge commits that deliver one change.
-- Put `### ⚠ BREAKING CHANGES` first when present, each with its migration step, including wrapper or CI changes a consuming repository needs.
+- Put `### ⚠ BREAKING CHANGES` first when present, each with its migration step.
 - Keep issue links; drop commit hashes.
 
-Done when every commit in `git log --oneline v<previous>..HEAD` is covered by a bullet or deliberately dropped as internal. The draft lists only `feat`, `fix`, `perf`, `revert`, and breaking commits; read every other commit in the range too, because a `chore` or `docs` commit can change what a user sees.
+**npm**, for a user of devkit's commands and presets:
+
+- Group bullets under `###` headings by command (`devkit land`, `devkit release`, …) or area (Renovate preset, infra), largest first.
+- A migration step names the wrapper or CI changes a consuming repository needs.
+
+**pkl**, for a repository whose `hk.pkl` imports the Hook Baseline:
+
+- Group bullets under `###` headings by hook (`pre-commit`, `commit-msg`, install hooks) or by `steps`, largest first.
+- Each bullet says what changes in that repository's hooks: a step that is added or removed, a commit or message that is now rejected or accepted, a parameter it can now override.
+- A change the repository must make in its `hk.pkl` is breaking; its migration step shows the Pkl lines to change, before and after.
+- When the minimum hk version rises, the first bullet names the new minimum and the `hk` pin to set in `mise.toml`; raising it is breaking.
+
+Done when every commit in the unit's list from step 1.3 is covered by a bullet or deliberately dropped as internal. The draft lists only `feat`, `fix`, `perf`, `revert`, and breaking commits; read every other commit in the range too, because a `chore`, `refactor`, or `docs` commit can change what a user sees.
 
 ## 3. Review with the user
 
-Show the version, the commit range, the curated section in full, `git status --short`, and `git diff --stat` (the first release creates `CHANGELOG.md` untracked). Pushing publishes to npm: apply requested edits and show the result again.
+Show the unit, the version, the commit range, the curated section in full, `git status --short`, and `git diff --stat` (a unit's first release creates its changelog untracked). Pushing publishes: to npm, or the Pkl package that every importing repository receives through Renovate. Apply requested edits and show the result again.
 
 Done when the user answered an explicit yes to the shown state.
 
 ## 4. Commit and push
 
-1. `git add -A && git commit -m "chore: release X.Y.Z"` with hooks enabled (the first release creates `CHANGELOG.md`); add `--allow-empty` when a re-prepare left nothing to commit.
+1. Commit with hooks enabled; add `--allow-empty` when a re-prepare left nothing to commit:
+   - npm: `git add -A && git commit -m "chore: release X.Y.Z"`
+   - pkl: `git add -A && git commit -m "chore(pkl): release X.Y.Z"`
 2. `git push origin main`.
 
-Done when `git rev-parse origin/main` prints the Release Commit.
+Done when `git rev-parse origin/main` prints the Release Commit and its subject is exactly the one above.
 
 ## 5. Watch CI
 
 1. Wait for the run of the Release Commit with [Watching a run](#watching-a-run); right after the push it can take a minute to appear.
-2. Success: confirm `gh release view vX.Y.Z --json url`, then wait for npm, which can lag a few minutes:
+2. Success for **npm**: confirm `gh release view vX.Y.Z --json url`, then wait for npm, which can lag a few minutes:
 
    ```sh
    until [ "$(npm view @mrclrchtr/devkit version --prefer-online)" = X.Y.Z ]; do sleep 30; done
    ```
 
-   Report the release URL.
-3. Failure: print the excerpts with `node bin/devkit.mjs github run failures <id>`, classify the failure as code or transient, and propose the matching row of the recovery table in `docs/release.md`.
+   Success for **pkl**: the `publish` job is skipped. Confirm the release is published and carries the four package files `devkit@X.Y.Z`, `devkit@X.Y.Z.sha256`, `devkit@X.Y.Z.zip`, and `devkit@X.Y.Z.zip.sha256`:
 
-Done when the run is green, `gh release view vX.Y.Z` succeeds, and `npm view @mrclrchtr/devkit version` prints X.Y.Z, or when a recovery row is proposed to the user.
+   ```sh
+   gh release view pkl-vX.Y.Z --json url,isDraft,assets --jq '.url, "draft=\(.isDraft)", (.assets[].name)'
+   ```
+
+   Report the release URL.
+3. Failure: print the excerpts with `node bin/devkit.mjs github run failures <id>`, classify the failure as code or transient, and propose the matching row of the recovery table in `docs/release.md`. A pkl release left as a draft or without all four files is finished by `release_sha`, never by `publish_tag`.
+
+Done when the run is green and the release is complete (npm: `gh release view vX.Y.Z` succeeds and `npm view @mrclrchtr/devkit version` prints X.Y.Z; pkl: `draft=false` and all four files listed), or when a recovery row is proposed to the user.
 
 ## Watching a run
 
