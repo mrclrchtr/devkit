@@ -5,6 +5,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readFileSync,
   realpathSync,
   rmSync,
   writeFileSync,
@@ -12,6 +13,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, it } from "node:test";
+import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 
 import { failureSummary } from "../src/land/land.mjs";
@@ -21,6 +23,16 @@ const bin = fileURLToPath(new URL("../bin/devkit.mjs", import.meta.url));
 const directories = [];
 // Enough distinct lines for the revert guard to judge a commit.
 const lines = Array.from({ length: 12 }, (_, index) => `line ${index}`).join("\n");
+
+/** Whether the process whose ID `pid` holds still runs. */
+function running(pid) {
+  try {
+    process.kill(Number(pid), 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 afterEach(() => {
   for (const directory of directories.splice(0)) {
@@ -86,7 +98,7 @@ function fixture() {
               reject(new Error(`land exited first:\n${result.stdout}${result.stderr}`)),
             );
           });
-    return { output, done };
+    return { output, done, kill: (signal) => child.kill(signal) };
   };
   const head = (cwd) => git(cwd, "rev-parse", "HEAD");
   return { main, feature, git, commit, land, landAsync, head };
@@ -256,6 +268,109 @@ describe("devkit land", () => {
     assert.equal(existsSync(lock), false);
   });
 
+  it("takes over the land lock when its process ID belongs to a process started later", () => {
+    const { main, feature, land, head } = fixture();
+    const lock = join(main, ".git", "devkit-land.lock");
+    // This test process runs, but started long after the recorded time.
+    const holder = {
+      pid: process.pid,
+      branch: "other",
+      worktree: "/elsewhere",
+      since: "2000-01-01T00:00:00Z",
+    };
+    writeFileSync(lock, JSON.stringify(holder));
+
+    const result = land("--", "true");
+
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stdout, /→ take over the land lock of the land of other in \/elsewhere/);
+    assert.equal(head(main), head(feature));
+  });
+
+  it("stops a check that runs longer than --timeout with every process it started", () => {
+    const { main, feature, land, head } = fixture();
+    const pidFile = join(main, "..", "sleep.pid");
+    const mainBefore = head(main);
+    const featureBefore = head(feature);
+
+    const result = land("--timeout", "0.03", "--", `sleep 300 & echo $! > ${pidFile}; wait`);
+
+    assert.equal(result.status, 1);
+    assert.match(
+      result.stderr,
+      /Check stopped: it did not finish within 0\.03 min; main unchanged\. Find what hangs, or raise --timeout or land\.timeout in devkit\.toml, then run land again\./,
+    );
+    assert.equal(running(readFileSync(pidFile, "utf8")), false);
+    assert.equal(head(main), mainBefore);
+    assert.equal(head(feature), featureBefore);
+    assert.equal(existsSync(join(main, ".git", "devkit-land.lock")), false);
+  });
+
+  it("stops an --each command after the timeout of devkit.toml and aborts the rebase", () => {
+    const { main, feature, git, commit, land, head } = fixture();
+    commit(main, "b.txt", "b\n");
+    commit(feature, "devkit.toml", "[land]\ntimeout = 0.03\n");
+    const mainBefore = head(main);
+    const featureBefore = head(feature);
+
+    const result = land("--each", "sleep 300", "--", "true");
+
+    assert.equal(result.status, 1);
+    assert.match(
+      result.stderr,
+      /Rebase onto main aborted; main and this branch unchanged\. Cause: `sleep 300` after \w+ feat: change a\.txt was stopped: it did not finish within 0\.03 min per commit\. Find what hangs/,
+    );
+    assert.equal(head(main), mainBefore);
+    assert.equal(head(feature), featureBefore);
+    assert.equal(git(feature, "status", "--porcelain"), "");
+  });
+
+  it("stops pre-commit steps that run longer than --timeout", () => {
+    const { main, feature, commit, land, head } = fixture();
+    const bin = join(main, "..", "bin");
+    standIn(bin, "mise", ['case "$*" in *pre-commit*) sleep 300 ;; esac']);
+    commit(feature, "hk.pkl", "// hk configuration\n");
+    const mainBefore = head(main);
+
+    const result = land(
+      { env: { PATH: `${bin}:${process.env.PATH}` } },
+      "--timeout",
+      "0.03",
+      "--",
+      "touch ran",
+    );
+
+    assert.equal(result.status, 1);
+    assert.match(
+      result.stderr,
+      /The pre-commit steps were stopped: it did not finish within 0\.03 min; main unchanged\. Find what hangs/,
+    );
+    assert.doesNotMatch(result.stdout, /→ check/);
+    assert.equal(head(main), mainBefore);
+  });
+
+  it("forwards a signal to the running check and releases the land lock", async () => {
+    const { main, feature, landAsync, head } = fixture();
+    const pidFile = join(main, "..", "sleep.pid");
+    const mainBefore = head(main);
+
+    const landing = landAsync("--", `sleep 300 & echo $! > ${pidFile}; wait`);
+    await landing.output(/→ check/);
+    while (!existsSync(pidFile) || !readFileSync(pidFile, "utf8").trim()) await sleep(20);
+    landing.kill("SIGTERM");
+    const result = await landing.done;
+
+    assert.equal(result.status, 1);
+    assert.match(
+      result.stderr,
+      /Check stopped: land received SIGTERM; main unchanged\. Run land again\./,
+    );
+    assert.equal(running(readFileSync(pidFile, "utf8")), false);
+    assert.equal(head(main), mainBefore);
+    assert.notEqual(head(main), head(feature));
+    assert.equal(existsSync(join(main, ".git", "devkit-land.lock")), false);
+  });
+
   it("refuses a land lock that names no process", () => {
     const { main, feature, land, head } = fixture();
     const lock = join(main, ".git", "devkit-land.lock");
@@ -309,6 +424,10 @@ describe("devkit land", () => {
     const expect = land("--expect", "2", "--", "true");
     assert.equal(expect.status, 1);
     assert.match(expect.stderr, /Expected 2 commits, found 1; main unchanged/);
+
+    const timeout = land("--timeout", "0", "--", "true");
+    assert.equal(timeout.status, 1);
+    assert.match(timeout.stderr, /--timeout needs a positive number of minutes/);
 
     const retries = land("--retries", "two", "--", "true");
     assert.equal(retries.status, 1);

@@ -6,20 +6,38 @@
  * The lock only spares wasted checks: `git merge --ff-only` still refuses a
  * `main` that moved, so a lost race never lands an unchecked commit.
  */
+import { spawnSync } from "node:child_process";
 import { linkSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
 
 const POLL_MS = 500;
 const REPORT_MS = 60_000;
 
-/** Whether a process with `pid` exists; EPERM means it exists under another user. */
-function alive(pid) {
+/** When the process `pid` started in milliseconds, or null when `ps` cannot tell. */
+function startTime(pid) {
+  const result = spawnSync("ps", ["-o", "lstart=", "-p", String(pid)], {
+    encoding: "utf8",
+    env: { ...process.env, LC_ALL: "C" },
+  });
+  const time = result.status === 0 ? Date.parse(result.stdout.trim()) : Number.NaN;
+  return Number.isNaN(time) ? null : time;
+}
+
+/**
+ * Whether the land that holds the lock still runs. A process ID can be reused
+ * after a crash, so a process that started after the holder took the lock is
+ * another one. `ps` reports whole seconds, hence the second of tolerance.
+ */
+function runs(holder) {
   try {
-    process.kill(pid, 0);
-    return true;
+    process.kill(holder.pid, 0);
   } catch (error) {
-    return error.code === "EPERM";
+    // EPERM: the process exists under another user.
+    if (error.code !== "EPERM") return false;
   }
+  const started = startTime(holder.pid);
+  const since = Date.parse(holder.since);
+  return started === null || Number.isNaN(since) || started <= since + 1000;
 }
 
 /** The holder recorded in the lock file at `path`, or null when the file is gone. */
@@ -90,22 +108,29 @@ function removeStale(path, stale) {
   }
 }
 
-const describe = (holder) =>
-  `the land of ${holder.branch} in ${holder.worktree} (pid ${holder.pid})`;
+function describe(holder) {
+  const since = Date.parse(holder.since);
+  const details = [
+    `pid ${holder.pid}`,
+    ...(Number.isNaN(since) ? [] : [`since ${new Date(since).toTimeString().slice(0, 5)}`]),
+    ...(holder.timeout ? [`each step stops after ${holder.timeout} min`] : []),
+  ];
+  return `the land of ${holder.branch} in ${holder.worktree} (${details.join(", ")})`;
+}
 
 /**
  * Take the lock at `path`, waiting while a live process holds it; take over the
  * lock of a process that no longer runs. Returns the function that releases it.
  */
-export async function acquireLandLock(path, { branch, worktree }, log) {
-  const holder = { pid: process.pid, branch, worktree, since: new Date().toISOString() };
+export async function acquireLandLock(path, { branch, worktree, timeout }, log) {
+  const holder = { pid: process.pid, branch, worktree, timeout, since: new Date().toISOString() };
   const started = Date.now();
   let reported = 0;
   let waitedFor = null;
   while (!tryCreate(path, holder)) {
     const current = readHolder(path);
     if (!current) continue;
-    if (!alive(current.pid)) {
+    if (!runs(current)) {
       log(`→ take over the land lock of ${describe(current)}, which no longer runs`);
       removeStale(path, current);
       continue;

@@ -28,20 +28,22 @@
  * its arguments, without a shell. A failed check's error repeats the end of
  * its output, or with `--failure-pattern <regex>` only the matching lines.
  *
- * `--each` and `--failure-pattern` default to `each` and `failure-pattern` in
- * the `[land]` table of the repository's `devkit.toml`.
+ * `--each`, `--failure-pattern`, and `--timeout` default to `each`,
+ * `failure-pattern`, and `timeout` in the `[land]` table of the repository's
+ * `devkit.toml`.
  *
  * From the rebase to the fast-forward it holds the Land Lock of the
  * repository, so a second land waits instead of moving `main` under the
  * checks. When `main` moves anyway, by a commit outside land, it rebases and
  * checks again, `--retries <n>` times (default 1), and reports the commits that
- * arrived on `main`.
+ * arrived on `main`. Each step under the lock (the rebase with `--each`, the
+ * pre-commit steps, the check) stops after `--timeout <min>` minutes (default
+ * 15), so a hung step cannot hold the lock forever.
  *
  * After the fast-forward it prints the `gh` commands that close the issues the
  * closing keywords of the landed messages name, removing the labels of
  * `remove-labels` in the `[land]` table; it does not run them.
  */
-import { spawn, spawnSync } from "node:child_process";
 import { existsSync, realpathSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
@@ -53,11 +55,13 @@ import { indent, plural, tail } from "../text.mjs";
 import { closeCommand, closedIssues, issueName } from "./closing-refs.mjs";
 import { acquireLandLock } from "./lock.mjs";
 import { undoneBaseCommits } from "./revert-guard.mjs";
+import { runStep, stopReason } from "./step.mjs";
 
 const MAIN = "main";
+const DEFAULT_TIMEOUT_MINUTES = 15;
 
 export const USAGE =
-  'Usage: devkit land [--expect <n>] [--each "<command>"] [--allow-undo] [--failure-pattern <regex>] [--retries <n>] -- <check command...>';
+  'Usage: devkit land [--expect <n>] [--each "<command>"] [--allow-undo] [--failure-pattern <regex>] [--retries <n>] [--timeout <min>] -- <check command...>';
 
 function parse(argv) {
   const separator = argv.indexOf("--");
@@ -73,6 +77,7 @@ function parse(argv) {
         "allow-undo": { type: "boolean", default: false },
         "failure-pattern": { type: "string" },
         retries: { type: "string", default: "1" },
+        timeout: { type: "string" },
       },
       strict: true,
       allowPositionals: false,
@@ -86,6 +91,12 @@ function parse(argv) {
   if (!/^\d+$/.test(values.retries)) {
     throw new Error(`--retries needs a number of 0 or more.\n${USAGE}`);
   }
+  if (
+    values.timeout !== undefined &&
+    !(/^\d+(\.\d+)?$/.test(values.timeout) && Number(values.timeout) > 0)
+  ) {
+    throw new Error(`--timeout needs a positive number of minutes.\n${USAGE}`);
+  }
   if (values.each !== undefined && !values.each.trim()) {
     throw new Error(`--each needs a command.\n${USAGE}`);
   }
@@ -95,6 +106,7 @@ function parse(argv) {
     each: values.each,
     allowUndo: values["allow-undo"],
     retries: Number(values.retries),
+    timeout: values.timeout === undefined ? undefined : Number(values.timeout),
     failurePattern: toPattern(values["failure-pattern"], "--failure-pattern"),
   };
 }
@@ -148,22 +160,31 @@ function blockingAdvice(paths) {
   return `Commit or move them there (they may belong to another session), then run land again:\n${indent(paths.join("\n"))}`;
 }
 
+/** The next step after a step that ran out of time. */
+const TIMEOUT_ADVICE = `Find what hangs, or raise --timeout or land.timeout in ${CONFIG_FILE}, then run land again.`;
+
 /**
  * Run the check commands of the hk `pre-commit` hook on the files that differ
  * from `main`. A repository without `hk.pkl` has no such steps.
  */
-function runPreCommit(log) {
+async function runPreCommit(timeout, log) {
   if (!existsSync(join(git(["rev-parse", "--show-toplevel"]), "hk.pkl"))) return;
   const args = ["exec", "--", "hk", "run", "pre-commit", "--check"];
   args.push("--from-ref", MAIN, "--to-ref", "HEAD");
   log(`→ pre-commit steps: mise ${args.join(" ")}`);
-  const result = spawnSync("mise", args, { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+  const result = await runStep("mise", args, { timeoutMs: timeout * 60_000 });
   if (result.error) {
     throw new Error(`mise could not start: ${result.error.message}; ${MAIN} unchanged.`);
   }
+  const stopped = stopReason(result, `${timeout} min`);
+  if (stopped) {
+    throw new Error(
+      `The pre-commit steps were stopped: ${stopped}; ${MAIN} unchanged. ${result.timedOut ? TIMEOUT_ADVICE : "Run land again."}\n${tail(result.output, 40)}`,
+    );
+  }
   if (result.status !== 0) {
     throw new Error(
-      `The pre-commit steps fail on the changed files; fix them, commit, and run land again. ${MAIN} unchanged.\n${tail(`${result.stdout}\n${result.stderr}`, 40)}`,
+      `The pre-commit steps fail on the changed files; fix them, commit, and run land again. ${MAIN} unchanged.\n${tail(result.output, 40)}`,
     );
   }
 }
@@ -186,26 +207,45 @@ function repositoryVariables() {
     .filter((name) => name && !kept.has(name));
 }
 
-/** Rebase onto `main`; on failure abort the rebase and throw what stopped it. */
-function rebase(each) {
+/**
+ * Rebase onto `main`; on failure abort the rebase and throw what stopped it.
+ * `--each` runs once per commit, so the rebase may take the time limit once per
+ * commit.
+ */
+async function rebase(each, timeout, commits) {
   // In a linked worktree `git rebase --exec` exports GIT_DIR, which sends the git
   // calls of the command, such as a test's `git init` of a fixture, to this
   // repository. The command runs in the worktree root, so git finds this
   // repository by discovery without the variables.
   const exec = each ? ["--exec", `unset ${repositoryVariables().join(" ")}; ${each}`] : [];
-  const result = runGit(["rebase", MAIN, ...exec]);
-  if (result.status === 0) return;
-  const output = `${result.stdout}\n${result.stderr}`;
+  const limit = each ? timeout * commits : timeout;
+  const result = await runStep("git", ["rebase", MAIN, ...exec], { timeoutMs: limit * 60_000 });
+  if (result.error) {
+    throw new Error(`git could not start: ${result.error.message}; ${MAIN} unchanged.`);
+  }
+  const stopped = stopReason(result, each ? `${timeout} min per commit` : `${timeout} min`);
+  if (result.status === 0) {
+    if (!result.interrupted) return;
+    throw new Error(
+      `Land stopped: ${stopped}; ${MAIN} unchanged, this branch is rebased onto ${MAIN}. Run land again.`,
+    );
+  }
+  const { output } = result;
   if (!rebaseInProgress()) {
     const command = `git rebase ${MAIN}${each ? ` --exec ${each}` : ""}`;
-    throw new Error(`${command} failed:\n${output.trim()}`);
+    const advice = stopped && result.timedOut ? TIMEOUT_ADVICE : "Run land again.";
+    throw new Error(
+      `${command} ${stopped ? `was stopped: ${stopped}` : "failed"}; ${MAIN} and this branch unchanged. ${advice}\n${tail(output, 40)}`,
+    );
   }
   const conflicts = git(["diff", "--name-only", "--diff-filter=U"]);
   const stoppedAt = git(["log", "-1", "--format=%h %s"]);
   git(["rebase", "--abort"]);
-  const cause = conflicts
-    ? `conflicts in:\n${indent(conflicts)}\nRebase onto ${MAIN} by hand, resolve them, and run land again.`
-    : `\`${each}\` failed after ${stoppedAt}:\n${tail(output, 40)}`;
+  const cause = stopped
+    ? `${each ? `\`${each}\` after ${stoppedAt}` : "the rebase"} was stopped: ${stopped}. ${result.timedOut ? TIMEOUT_ADVICE : "Run land again."}\n${tail(output, 40)}`
+    : conflicts
+      ? `conflicts in:\n${indent(conflicts)}\nRebase onto ${MAIN} by hand, resolve them, and run land again.`
+      : `\`${each}\` failed after ${stoppedAt}:\n${tail(output, 40)}`;
   throw new Error(
     `Rebase onto ${MAIN} aborted; ${MAIN} and this branch unchanged. Cause: ${cause}`,
   );
@@ -224,37 +264,25 @@ export function failureSummary(output, pattern) {
 // Streams the check's output and keeps its end, so the error can repeat what
 // failed. The pipes hide the terminal from the check, so a terminal run keeps
 // its colors through FORCE_COLOR.
-async function runCheck(check, failurePattern) {
-  const options = {
-    stdio: ["inherit", "pipe", "pipe"],
+async function runCheck(check, failurePattern, timeout) {
+  const result = await runStep(check[0], check.slice(1), {
+    shell: check.length === 1,
+    timeoutMs: timeout * 60_000,
+    stdin: "inherit",
     env: process.stdout.isTTY ? { ...process.env, FORCE_COLOR: "1" } : process.env,
-  };
-  const child =
-    check.length === 1
-      ? spawn(check[0], { ...options, shell: true })
-      : spawn(check[0], check.slice(1), options);
-  child.stdout.setEncoding("utf8");
-  child.stderr.setEncoding("utf8");
-  let output = "";
-  const tee = (target) => (chunk) => {
-    target.write(chunk);
-    output = (output + chunk).slice(-20_000);
-  };
-  child.stdout.on("data", tee(process.stdout));
-  child.stderr.on("data", tee(process.stderr));
-  const { status, signal, error } = await new Promise((resolve) => {
-    child.on("error", (error) => resolve({ error }));
-    child.on("close", (status, signal) => resolve({ status, signal }));
+    echo: true,
   });
-  if (error) {
-    throw new Error(`Check could not start: ${error.message}; ${MAIN} unchanged.`);
+  if (result.error) {
+    throw new Error(`Check could not start: ${result.error.message}; ${MAIN} unchanged.`);
   }
-  if (status !== 0) {
+  const stopped = stopReason(result, `${timeout} min`);
+  if (stopped || result.status !== 0) {
     // eslint-disable-next-line no-control-regex -- strips ANSI color codes.
-    const summary = failureSummary(output.replace(/\x1b\[[0-9;]*m/g, ""), failurePattern);
-    throw new Error(
-      [`Check failed (exit ${status ?? signal}); ${MAIN} unchanged.`, ...summary].join("\n  "),
-    );
+    const summary = failureSummary(result.output.replace(/\x1b\[[0-9;]*m/g, ""), failurePattern);
+    const headline = stopped
+      ? `Check stopped: ${stopped}; ${MAIN} unchanged. ${result.timedOut ? TIMEOUT_ADVICE : "Run land again."}`
+      : `Check failed (exit ${result.status ?? result.signal}); ${MAIN} unchanged.`;
+    throw new Error([headline, ...summary].join("\n  "));
   }
 }
 
@@ -277,13 +305,13 @@ function fastForwardError(target, checked, merge) {
  * the landed messages close.
  */
 async function rebaseCheckAndFastForward(options, log) {
-  const { check, each, allowUndo, failurePattern, retries, branch, target } = options;
+  const { check, each, allowUndo, failurePattern, retries, timeout, branch, target } = options;
   for (let attempt = 0; ; attempt++) {
     const incoming = git(["rev-list", "--count", `HEAD..${MAIN}`]);
     log(
       `→ rebase ${branch} onto ${MAIN} (${plural(Number(incoming), "new commit")} on ${MAIN})${each ? `, running \`${each}\` after each commit` : ""}`,
     );
-    rebase(each);
+    await rebase(each, timeout, Number(git(["rev-list", "--count", `${MAIN}..HEAD`])));
 
     if (!allowUndo) {
       const undone = undoneBaseCommits(MAIN);
@@ -298,12 +326,12 @@ async function rebaseCheckAndFastForward(options, log) {
       }
     }
 
-    runPreCommit(log);
+    await runPreCommit(timeout, log);
     assertClean("after the pre-commit steps");
 
     const checked = git(["rev-parse", "HEAD"]);
     log(`→ check: ${check.join(" ")}`);
-    await runCheck(check, failurePattern);
+    await runCheck(check, failurePattern, timeout);
     if (git(["rev-parse", "HEAD"]) !== checked) {
       throw new Error(`HEAD moved during the check; ${MAIN} unchanged. Run land again.`);
     }
@@ -367,6 +395,7 @@ export async function land(argv, log = console.log) {
   const failurePattern =
     options.failurePattern ??
     toPattern(defaults["failure-pattern"], `${CONFIG_FILE} land.failure-pattern`);
+  const timeout = options.timeout ?? defaults.timeout ?? DEFAULT_TIMEOUT_MINUTES;
   const branch = git(["branch", "--show-current"]);
   if (!branch || branch === MAIN) {
     throw new Error(
@@ -424,13 +453,13 @@ export async function land(argv, log = console.log) {
   );
   const release = await acquireLandLock(
     lockPath,
-    { branch, worktree: git(["rev-parse", "--show-toplevel"]) },
+    { branch, worktree: git(["rev-parse", "--show-toplevel"]), timeout },
     log,
   );
   let issues;
   try {
     issues = await rebaseCheckAndFastForward(
-      { ...options, each, failurePattern, branch, target },
+      { ...options, each, failurePattern, timeout, branch, target },
       log,
     );
   } finally {

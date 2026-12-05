@@ -24,6 +24,8 @@ each = "pnpm typecheck"
 failure-pattern = '^(verify: FAIL|Full log:)'
 # Labels the printed commands remove from the issues the landed commits close.
 remove-labels = ["claimed"]
+# Default for --timeout: minutes each step of a land may run (default 15).
+timeout = 30
 
 [worktree]
 # Shell commands that run in a new worktree after the dependency install.
@@ -82,7 +84,7 @@ Land the current worktree branch on local `main`, so that `main` only receives
 commits that passed the checks in their final form.
 
 ```sh
-devkit land [--expect <n>] [--each "<command>"] [--allow-undo] [--failure-pattern <regex>] [--retries <n>] -- <check command...>
+devkit land [--expect <n>] [--each "<command>"] [--allow-undo] [--failure-pattern <regex>] [--retries <n>] [--timeout <min>] -- <check command...>
 ```
 
 ```mermaid
@@ -130,10 +132,19 @@ Every step must pass; any failure leaves `main` unchanged.
   `devkit-land.lock` in the Git common directory
   (`git rev-parse --git-common-dir`), shared by all worktrees. Every land
   releases it when it ends, also when it fails. A land takes over the lock of a
-  process that no longer runs; if another process got the dead holder's process
-  ID, remove the file the wait message names. The lock only saves checks: the
+  process that no longer runs, or whose process ID now belongs to a process
+  that started after the lock was taken (`ps -o lstart`). The lock only saves checks: the
   fast-forward still refuses a `main` that moved, so a lost race never lands an
   unchecked commit.
+- **`--timeout <min>`** (default 15) limits each step that runs while land
+  holds the Land Lock: the rebase (with `--each`, the limit applies once per
+  commit), the pre-commit steps, and the check. A step that runs longer gets
+  SIGTERM and, 10 seconds later, SIGKILL; land stops with `main` unchanged and
+  releases the lock, so a hung test does not block every later land. Each step
+  runs as its own process group and session, so the signals reach every
+  process it started, and the step has no terminal to prompt on. Land forwards
+  SIGINT, SIGTERM, and SIGHUP to the group, so Ctrl-C still stops it. Decimals
+  are allowed (`--timeout 0.5`).
 - **Rebase.** A conflict or a failing `--each` command aborts the rebase and
   leaves the branch as it was; the error names the conflicting files or the
   failing commit.
@@ -165,7 +176,7 @@ Every step must pass; any failure leaves `main` unchanged.
   arguments run as one program without a shell. Its output streams; on failure
   the error repeats the last 20 lines, or only the lines matching
   `--failure-pattern`.
-- **Defaults.** `--each` and `--failure-pattern` default to the `[land]` table
+- **Defaults.** `--each`, `--failure-pattern`, and `--timeout` default to the `[land]` table
   of `devkit.toml`; the check is named on every call, because it depends on the
   change.
 - **Fast-forward.** `main` moves to the exact commit that was checked, in the

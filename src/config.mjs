@@ -10,7 +10,12 @@ export const CONFIG_FILE = "devkit.toml";
 // Every table and key the file may contain. An unknown name is an error, so a
 // typo does not silently fall back to the default.
 export const SCHEMA = {
-  land: { each: "string", "failure-pattern": "string", "remove-labels": "strings" },
+  land: {
+    each: "string",
+    "failure-pattern": "string",
+    "remove-labels": "strings",
+    timeout: "minutes",
+  },
   worktree: { setup: "strings", teardown: "strings" },
   docs: { ignore: "strings", "absent-paths": "strings" },
   release: {
@@ -30,6 +35,10 @@ const TYPES = {
     name: "a list of non-empty strings",
   },
   boolean: { valid: (value) => typeof value === "boolean", name: "true or false" },
+  minutes: {
+    valid: (value) => typeof value === "number" && Number.isFinite(value) && value > 0,
+    name: "a positive number of minutes",
+  },
 };
 
 function check(table, keys, values, source) {
