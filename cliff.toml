@@ -3,13 +3,15 @@
 # the release commit, and nothing regenerates it afterwards. `devkit release
 # prepare --unit pkl` passes the pkl unit's tag pattern and directory; the
 # heading drops its `pkl-v` tag prefix, so the section names the bare version.
+# The first release of a unit has no previous tag to compare with, so its
+# heading links the release instead of a comparison.
 
 [changelog]
 header = ""
 body = """
 {%- set repo = "https://github.com/mrclrchtr/devkit" -%}
 {% if version -%}
-## [{{ version | trim_start_matches(pat="pkl-") | trim_start_matches(pat="v") }}]({{ repo }}/compare/{{ previous.version }}...{{ version }}) ({{ timestamp | date(format="%Y-%m-%d") }})
+## [{{ version | trim_start_matches(pat="pkl-") | trim_start_matches(pat="v") }}]({% if previous.version %}{{ repo }}/compare/{{ previous.version }}...{{ version }}{% else %}{{ repo }}/releases/tag/{{ version }}{% endif %}) ({{ timestamp | date(format="%Y-%m-%d") }})
 {% else -%}
 ## Unreleased
 {% endif %}
