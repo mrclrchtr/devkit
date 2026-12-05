@@ -20,11 +20,11 @@ A linked Git worktree in the sibling directory `<repository>-wtN`, on a branch o
 _Avoid_: Feature branch, checkout
 
 **Release Commit**:
-A commit on `main` whose subject is exactly `chore: release X.Y.Z`, whose root `package.json` and the public packages of `release.packages` in `devkit.toml` carry version `X.Y.Z`, and whose `CHANGELOG.md` starts with a section for `X.Y.Z` with notes. Pushing it releases `X.Y.Z`; its `vX.Y.Z` tag consumes the version.
+A commit on `main` that releases version `X.Y.Z` of one **Release Unit**: its subject is exactly `chore: release X.Y.Z` for the npm packages or `chore(pkl): release X.Y.Z` for the Pkl package, the unit's changelog starts with a section for `X.Y.Z` with notes, and for the npm packages their manifests carry `X.Y.Z`. Pushing it releases `X.Y.Z`; the unit's tag, `vX.Y.Z` or `pkl-vX.Y.Z`, consumes the version.
 _Avoid_: Release PR, version bump
 
 **Release Unit**:
-What devkit versions and releases on its own: the npm packages, which share one version and the `v*` tags, or the Pkl package with the `pkl-v*` tags.
+What devkit versions and releases on its own: the npm packages, which share one version and the `v*` tags, or the Pkl package with the `pkl-v*` tags. A commit counts for each unit whose files it changes.
 _Avoid_: Release train, component
 
 **Run Failures**:
