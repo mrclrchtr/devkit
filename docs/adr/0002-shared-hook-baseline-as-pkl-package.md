@@ -24,6 +24,7 @@ The Hook Baseline contains:
 - merge-conflict, large-file, and trailing-whitespace checks, and gitleaks on
   the staged files instead of `detect-private-key`, which finds private keys
   but no tokens;
+- the pre-push hook: gitleaks on every commit of the pushed range;
 - the commit-msg hook: hk's `check_conventional_commit` plus the breaking-type
   rule, which allows `!` or a `BREAKING CHANGE` footer only on `feat`, `fix`,
   `perf`, `refactor`, and `revert`, because git-cliff turns the marker into a
@@ -71,6 +72,6 @@ their toolchains differ.
 - The baseline applies only where a repository assigns `steps` and `hooks` from
   the module; an override of a baseline step needs the amend expression
   `(devkit.steps) { ... }`.
-- gitleaks with `scan = "staged"` scans only the index, so `hk check --all`
-  in CI scans no secrets through it (#22).
-- Running `hk check --all` in CI is not part of the standard yet (#22).
+- gitleaks with `scan = "staged"` scans only the index; the commits of a push
+  are scanned by the `pre-push` hook, which CI runs through
+  `devkit commits check` ([ADR 0003](0003-ci-runs-the-land-checks.md)).
