@@ -1,8 +1,9 @@
 /**
  * The Release Units of a repository and what prepare, plan, create, and
  * publish need to know of each: its tag, its Release Commit subject, its
- * changelog, the git-cliff arguments that select its commits and tags, and
- * how a tree carries its version.
+ * changelog, the git-cliff arguments that select its commits and tags, how a
+ * tree carries its version, and what its release delivers. The commands ask
+ * the unit instead of comparing unit names or tag prefixes.
  *
  * The npm unit always exists. The pkl unit exists when `pkl` in the
  * `[release]` table names the directory of a PklProject. Its version has no
@@ -29,23 +30,60 @@ function releaseSubject(prefix) {
 
 const tagPattern = (prefix) => `^${prefix}[0-9]+\\.[0-9]+\\.[0-9]+$`;
 
-export const NPM_SUBJECT = releaseSubject("chore: release");
-export const PKL_SUBJECT = releaseSubject("chore(pkl): release");
+/**
+ * What a unit is in every repository: its name, its tags, its Release Commit
+ * subject, the label of its versions in messages, and `pklPackage`, whether
+ * its GitHub release carries a Pkl package instead of npm publishing packages.
+ * `enabledBy` is the key of the `[release]` table that enables the unit; a
+ * unit without it always exists.
+ */
+function unitKind({ name, tagPrefix, subjectPrefix, label, pklPackage, enabledBy }) {
+  return {
+    name,
+    tagPrefix,
+    tag: (version) => `${tagPrefix}${version}`,
+    ...releaseSubject(subjectPrefix),
+    label,
+    pklPackage,
+    enabledBy,
+  };
+}
+
+export const NPM_UNIT = unitKind({
+  name: "npm",
+  tagPrefix: "v",
+  subjectPrefix: "chore: release",
+  label: (version) => version,
+  pklPackage: false,
+});
+
+export const PKL_UNIT = unitKind({
+  name: "pkl",
+  tagPrefix: "pkl-v",
+  subjectPrefix: "chore(pkl): release",
+  label: (version) => `pkl ${version}`,
+  pklPackage: true,
+  enabledBy: "pkl",
+});
+
+const KINDS = [NPM_UNIT, PKL_UNIT];
+
+/** The unit whose Release Commit `subject` resembles, valid or not, or null. */
+export const unitForSubject = (subject) => KINDS.find((kind) => kind.isShaped(subject)) ?? null;
+
+/** The unit whose tags start like `tag`, whether or not a version follows, or null. */
+export const unitForTag = (tag) => KINDS.find((kind) => tag.startsWith(kind.tagPrefix)) ?? null;
 
 function npmUnit(release, pklDirectory) {
   return {
-    name: "npm",
-    tagPrefix: "v",
-    tag: (version) => `v${version}`,
+    ...NPM_UNIT,
     changelog: "CHANGELOG.md",
-    ...NPM_SUBJECT,
     // With a pkl unit, its tags and the commits that change only its directory
     // belong to it alone; a commit that also changes other files counts for both.
     cliffArgs: pklDirectory
-      ? ["--exclude-path", `${pklDirectory}/**`, "--tag-pattern", tagPattern("v")]
+      ? ["--exclude-path", `${pklDirectory}/**`, "--tag-pattern", tagPattern(NPM_UNIT.tagPrefix)]
       : [],
     cliffEnv: {},
-    label: (version) => version,
     /**
      * The version files of `tree`, the root package.json and the public
      * packages of `release.packages`, with the packages and the root version.
@@ -65,19 +103,15 @@ function npmUnit(release, pklDirectory) {
 }
 
 function pklUnit(directory) {
-  const tagPrefix = "pkl-v";
+  const { tagPrefix } = PKL_UNIT;
   const changelog = `${directory}/CHANGELOG.md`;
   return {
-    name: "pkl",
-    tagPrefix,
-    tag: (version) => `${tagPrefix}${version}`,
+    ...PKL_UNIT,
     changelog,
     directory,
-    ...PKL_SUBJECT,
     cliffArgs: ["--include-path", `${directory}/**`, "--tag-pattern", tagPattern(tagPrefix)],
     // git-cliff's first version must match the tag pattern, or it fails.
     cliffEnv: { GIT_CLIFF__BUMP__INITIAL_TAG: `${tagPrefix}0.1.0` },
-    label: (version) => `pkl ${version}`,
     /** No file carries the version; the first changelog section is the current one. */
     read(tree) {
       if (tree.readText(`${directory}/PklProject`) === null) {
@@ -94,7 +128,7 @@ function pklUnit(directory) {
   };
 }
 
-export const UNIT_NAMES = ["npm", "pkl"];
+export const UNIT_NAMES = KINDS.map((kind) => kind.name);
 
 /**
  * The unit `name` of the `[release]` table `release`; an error names an
@@ -102,8 +136,8 @@ export const UNIT_NAMES = ["npm", "pkl"];
  */
 export function releaseUnit(release, name) {
   const pklDirectory = release.pkl?.replace(/\/+$/, "");
-  if (name === "npm") return npmUnit(release, pklDirectory);
-  if (name !== "pkl") {
+  if (name === NPM_UNIT.name) return npmUnit(release, pklDirectory);
+  if (name !== PKL_UNIT.name) {
     throw new Error(`Unknown unit ${name}; give ${UNIT_NAMES.join(" or ")}.`);
   }
   if (!pklDirectory) {
@@ -112,11 +146,4 @@ export function releaseUnit(release, name) {
     );
   }
   return pklUnit(pklDirectory);
-}
-
-/** The name of the unit whose Release Commit `subject` resembles, valid or not, or "". */
-export function shapedUnitName(subject) {
-  if (NPM_SUBJECT.isShaped(subject)) return "npm";
-  if (PKL_SUBJECT.isShaped(subject)) return "pkl";
-  return "";
 }

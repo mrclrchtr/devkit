@@ -191,7 +191,7 @@ function pack(root, directory, out, config) {
 }
 
 /** Pack and check every package of the npm Release Commit `sha` into `out`; it publishes nothing. */
-function packAll(root, { sha, version, packages }, out, { check }) {
+function packAll(root, { sha, unit, version, packages }, out, { check }) {
   if (git(["rev-parse", "HEAD"]) !== sha) {
     throw new Error(`The checkout is not ${short(sha)}; check out the Release Commit.`);
   }
@@ -201,12 +201,13 @@ function packAll(root, { sha, version, packages }, out, { check }) {
     );
   }
   if (!check) {
-    const tagged = taggedCommit(currentRepository(), `v${version}`);
+    const tag = unit.tag(version);
+    const tagged = taggedCommit(currentRepository(), tag);
     if (tagged !== sha) {
       throw new Error(
         tagged
-          ? `v${version} points at ${short(tagged)}, not ${short(sha)}; publish the tagged commit.`
-          : `v${version} does not exist; create the release first (devkit release create).`,
+          ? `${tag} points at ${short(tagged)}, not ${short(sha)}; publish the tagged commit.`
+          : `${tag} does not exist; create the release first (devkit release create).`,
       );
     }
   }
@@ -281,11 +282,10 @@ export function publishRelease(sha, { check = false } = {}) {
     try {
       const commit = releaseCommit(sha);
       const { unit, version } = commit;
-      if (unit.name === "pkl") {
+      if (unit.pklPackage) {
         const tag = unit.tag(version);
         if (!check) return [`${tag} has no npm package; release create attaches its Pkl package`];
-        const { directory } = unit;
-        const files = buildPackage({ root, sha, directory, version, tag, out });
+        const files = buildPackage({ root, sha, unit, version, out });
         const names = files.map((file) => basename(file)).join(", ");
         return [`${tag} Pkl package ${names} is ready to release`];
       }

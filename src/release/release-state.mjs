@@ -10,7 +10,7 @@ import { git, runGit } from "../git.mjs";
 import { ghFind, ghJson } from "../github/gh.mjs";
 import { commitTree, readJson } from "./packages.mjs";
 import { firstSection, STABLE_VERSION } from "./release-commit.mjs";
-import { NPM_SUBJECT, PKL_SUBJECT, releaseUnit, shapedUnitName } from "./units.mjs";
+import { NPM_UNIT, releaseUnit, unitForSubject } from "./units.mjs";
 
 export const short = (sha) => sha.slice(0, 9);
 
@@ -47,8 +47,9 @@ const configAt = (sha) =>
  * is ordinary in a repository without a pkl unit.
  */
 export function isReleaseShaped(sha) {
-  const name = shapedUnitName(subjectOf(sha));
-  return name === "npm" || (name === "pkl" && Boolean(configAt(sha).release.pkl));
+  const shaped = unitForSubject(subjectOf(sha));
+  if (!shaped) return false;
+  return !shaped.enabledBy || Boolean(configAt(sha).release[shaped.enabledBy]);
 }
 
 /**
@@ -62,15 +63,14 @@ export function isReleaseShaped(sha) {
  */
 export function releaseCommit(sha) {
   const subject = subjectOf(sha);
-  const name = shapedUnitName(subject) === "pkl" ? "pkl" : "npm";
-  const rules = name === "pkl" ? PKL_SUBJECT : NPM_SUBJECT;
-  const version = rules.subjectVersion(subject);
+  const shaped = unitForSubject(subject) ?? NPM_UNIT;
+  const version = shaped.subjectVersion(subject);
   if (!STABLE_VERSION.test(version)) {
     throw new Error(
-      `${short(sha)} "${subject}" is not a Release Commit: its subject must be exactly "${rules.subject("X.Y.Z")}".`,
+      `${short(sha)} "${subject}" is not a Release Commit: its subject must be exactly "${shaped.subject("X.Y.Z")}".`,
     );
   }
-  const label = name === "pkl" ? `pkl ${version}` : version;
+  const label = shaped.label(version);
   const broken = (rule) =>
     new Error(
       `Release Commit ${short(sha)} for ${label}: ${rule} Prepare ${label} again and push a new Release Commit.`,
@@ -79,7 +79,7 @@ export function releaseCommit(sha) {
   let unit;
   let packages;
   try {
-    unit = releaseUnit(configAt(sha).release, name);
+    unit = releaseUnit(configAt(sha).release, shaped.name);
     let manifests;
     ({ manifests, packages } = unit.read(tree));
     for (const path of manifests) {

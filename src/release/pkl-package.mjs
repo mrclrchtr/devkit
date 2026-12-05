@@ -45,11 +45,13 @@ export function packageProblems(directory, names, tag, version) {
 }
 
 /**
- * Package `directory` of commit `sha` as `version` into `out`, an empty
- * temporary directory, and return the paths of the package files; `tag` is
- * the release that will hold them. It runs pkl through mise in `root`.
+ * Package the directory of the pkl `unit` at commit `sha` as `version` into
+ * `out`, an empty temporary directory, and return the paths of the package
+ * files for the release of the unit's tag. It runs pkl through mise in `root`.
  */
-export function buildPackage({ root, sha, directory, version, tag, out }) {
+export function buildPackage({ root, sha, unit, version, out }) {
+  const { directory } = unit;
+  const tag = unit.tag(version);
   const archive = join(out, "source.tar");
   const source = join(out, "source");
   const files = join(out, "package");

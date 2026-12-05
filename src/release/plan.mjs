@@ -25,6 +25,7 @@ import {
   short,
   taggedCommit,
 } from "./release-state.mjs";
+import { NPM_UNIT, unitForTag } from "./units.mjs";
 
 const MAIN_REF = "refs/heads/main";
 const NOTHING = "Nothing was tagged or published.";
@@ -41,15 +42,18 @@ function releasePlan(repo, sha, head) {
 }
 
 function publishPlan(repo, tag, head) {
-  if (tag.startsWith("pkl-v")) {
+  const unit = unitForTag(tag);
+  if (unit?.pklPackage) {
     const sha = taggedCommit(repo, tag) ?? "<the full SHA of its Release Commit>";
     throw new Error(
-      `publish_tag ${tag} names a pkl release, which has nothing to publish; finish its release with release_sha=${sha}.`,
+      `publish_tag ${tag} names a ${unit.name} release, which has nothing to publish; finish its release with release_sha=${sha}.`,
     );
   }
-  const version = tag.replace(/^v/, "");
-  if (!tag.startsWith("v") || !STABLE_VERSION.test(version)) {
-    throw new Error(`publish_tag ${tag} is not a release tag vX.Y.Z; give a tag such as v1.2.0.`);
+  const version = unit ? tag.slice(unit.tagPrefix.length) : "";
+  if (!unit || !STABLE_VERSION.test(version)) {
+    throw new Error(
+      `publish_tag ${tag} is not a release tag ${NPM_UNIT.tag("X.Y.Z")}; give a tag such as ${NPM_UNIT.tag("1.2.0")}.`,
+    );
   }
   const sha = taggedCommit(repo, tag);
   if (!sha) throw new Error(`publish_tag ${tag} does not exist; release with release_sha instead.`);
@@ -59,7 +63,7 @@ function publishPlan(repo, tag, head) {
   }
   requireOnMain(sha, head);
   releaseCommit(sha);
-  return { mode: "publish", sha, version, unit: "npm", tag };
+  return { mode: "publish", sha, version, unit: unit.name, tag };
 }
 
 function dispatchPlan(repo, inputs, checks) {

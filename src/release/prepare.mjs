@@ -114,7 +114,7 @@ function selectVersion(root, unit, requested, current, previous) {
           unit.cliffEnv,
         )
           .trim()
-          .replace(new RegExp(`^(${unit.tagPrefix}|v)`), "");
+          .replace(new RegExp(`^${unit.tagPrefix}`), "");
     // git-cliff answers with the latest tag when nothing since it is release-relevant.
     if (version === previous) {
       throw new Error(`No release-relevant commits since ${unit.tag(previous)}. ${UNCHANGED}`);

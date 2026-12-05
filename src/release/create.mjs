@@ -29,7 +29,7 @@ const NOTHING = "Nothing was tagged or released.";
 export const USAGE = "Usage: devkit release create --sha <commit>";
 
 /** The state of `sha`'s release and what it still needs; it writes nothing but `out`. */
-function check(sha, out) {
+function planRelease(sha, out) {
   const { unit, version, notes } = releaseCommit(sha);
   const head = runGit([
     "rev-parse",
@@ -43,7 +43,7 @@ function check(sha, out) {
   const tag = unit.tag(version);
   const release = releaseOf(repo, tag);
   const state = { repo, unit, tag, notes, tagged, release };
-  if (unit.name !== "pkl") {
+  if (!unit.pklPackage) {
     if (release?.draft) {
       throw new Error(
         `${tag} has a draft release; publish or delete it on GitHub, then run create again.`,
@@ -53,10 +53,21 @@ function check(sha, out) {
   }
   // Built every time: pkl's publish check also compares a published release.
   const root = git(["rev-parse", "--show-toplevel"]);
-  const { directory } = unit;
-  const files = buildPackage({ root, sha, directory, version, tag, out });
+  const files = buildPackage({ root, sha, unit, version, out });
   const attached = new Set((release?.assets ?? []).map((asset) => asset.name));
   return { ...state, files: files.filter((file) => !attached.has(basename(file))) };
+}
+
+/** Create the GitHub release of `tag` with `notes`; it is never a prerelease. */
+function postRelease(repo, tag, notes, { draft, makeLatest }) {
+  return ghPost(`repos/${repo}/releases`, {
+    tag_name: tag,
+    name: tag,
+    body: notes,
+    draft,
+    prerelease: false,
+    make_latest: makeLatest,
+  });
 }
 
 /** Create or finish the draft release of the pkl unit with `files`; returns what it did. */
@@ -64,14 +75,7 @@ function finishPackageRelease({ repo, tag, notes, release, files }) {
   const done = [];
   let draft = release;
   if (!draft) {
-    draft = ghPost(`repos/${repo}/releases`, {
-      tag_name: tag,
-      name: tag,
-      body: notes,
-      draft: true,
-      prerelease: false,
-      make_latest: "false",
-    });
+    draft = postRelease(repo, tag, notes, { draft: true, makeLatest: "false" });
     done.push(`draft release ${tag}`);
   }
   if (files.length > 0) {
@@ -93,7 +97,7 @@ export function createRelease(sha) {
   try {
     let state;
     try {
-      state = check(sha, out);
+      state = planRelease(sha, out);
     } catch (error) {
       throw new Error(`${error.message}\n${NOTHING}`, { cause: error });
     }
@@ -103,7 +107,7 @@ export function createRelease(sha) {
       ghPost(`repos/${repo}/git/refs`, { ref: `refs/tags/${tag}`, sha });
       created.push(`tag ${tag}`);
     }
-    if (unit.name === "pkl") {
+    if (unit.pklPackage) {
       try {
         created.push(...finishPackageRelease(state));
       } catch (error) {
@@ -116,14 +120,7 @@ export function createRelease(sha) {
       try {
         // "legacy" lets GitHub mark the highest version Latest, so a retry of an
         // older version does not take Latest from a newer one.
-        ghPost(`repos/${repo}/releases`, {
-          tag_name: tag,
-          name: tag,
-          body: notes,
-          draft: false,
-          prerelease: false,
-          make_latest: "legacy",
-        });
+        postRelease(repo, tag, notes, { draft: false, makeLatest: "legacy" });
       } catch (error) {
         throw new Error(
           `${error.message}\n${tag} exists at ${short(sha)} without a release; run create again, or dispatch CI with release_sha=${sha}.`,
