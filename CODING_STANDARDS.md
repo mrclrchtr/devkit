@@ -24,6 +24,7 @@ Rules for review that no automated check enforces. Bun's linter and formatter, h
 
 ## Git
 
+- A fix of a change that has not landed yet goes into that change's commit, so the changelog lists only behavior that a release shipped.
 - An hk step, a script, or a command that runs git on a repository other than the current one first removes the variables of `git rev-parse --local-env-vars`, such as `unset $(git rev-parse --local-env-vars)`. A Git hook sets `GIT_DIR`, so `git -C <other> init` there reinitializes the current repository and can set `core.bare = true` in the config that every worktree shares.
 
 ## Comments and documents
