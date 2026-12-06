@@ -14,9 +14,10 @@
  * `core.bare = true` or a `core.worktree` that is not the checkout of the Git
  * directory, and names the repair.
  * Before the rebase it lists the commits to land, stops on `--expect <n>`
- * mismatches, runs the repository's own `commit-msg` hook on every message
- * (commits made with `--no-verify` skipped it), and runs its hk `pre-push` hook
- * over the commits, where the Hook Baseline scans them for secrets. It also
+ * mismatches and names the commits `main` already has under other hashes,
+ * runs the repository's own `commit-msg` hook on every message (commits made
+ * with `--no-verify` skipped it), and runs its hk `pre-push` hook over the
+ * commits, where the Hook Baseline scans them for secrets. It also
  * stops when uncommitted or untracked files in `main`'s checkout overlap the
  * files the branch changes,
  * because the fast-forward would fail on them after the checks. A failed rebase
@@ -481,6 +482,36 @@ async function rebaseCheckAndFastForward(options, log) {
   }
 }
 
+/**
+ * The error for an `--expect` mismatch. It names the branch's commits whose
+ * patch `main` already has under another hash: when `main` was rewritten after
+ * they landed (`git pull --rebase`), the branch still holds the old hashes.
+ * `--cherry-mark` finds them as the rebase does, which drops them.
+ */
+function expectMismatch(expect, count) {
+  const message = `Expected ${plural(expect, "commit")}, found ${count}; ${MAIN} unchanged.`;
+  const copies = git([
+    "log",
+    "--cherry-mark",
+    "--right-only",
+    "--reverse",
+    "--format=%m %h %s",
+    `${MAIN}...HEAD`,
+  ])
+    .split("\n")
+    .filter((line) => line.startsWith("= "))
+    .map((line) => line.slice(2));
+  if (copies.length === 0) return message;
+  const [verb, subject, object] =
+    copies.length === 1 ? ["is", "it", "it"] : ["are", "they", "them"];
+  return [
+    message,
+    `${copies.length} of them ${verb} already on ${MAIN} under other hashes, as when ${MAIN} was rewritten after ${subject} landed:`,
+    ...copies.map((copy) => `  ${copy}`),
+    `Run \`git rebase ${MAIN}\` to drop ${object}, which leaves ${plural(count - copies.length, "commit")}, then land again.`,
+  ].join("\n  ");
+}
+
 const real = (path) => (existsSync(path) ? realpathSync(path) : path);
 
 /**
@@ -551,7 +582,7 @@ export async function land(argv, log = console.log) {
   if (count === 0) throw new Error(`${branch} has no commits ahead of ${MAIN}.`);
   log(`→ land ${plural(count, "commit")}:\n${indent(commits)}`);
   if (expect !== undefined && count !== expect) {
-    throw new Error(`Expected ${plural(expect, "commit")}, found ${count}; ${MAIN} unchanged.`);
+    throw new Error(expectMismatch(expect, count));
   }
 
   const { rejected } = rejectedMessages([`${MAIN}..HEAD`]);

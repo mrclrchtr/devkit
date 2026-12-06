@@ -135,7 +135,9 @@ Every step must pass; any failure leaves `main` unchanged.
   land refuses a landing whose rebase would change one of them, that is when
   the branch or `main` changes the same path, and names it.
 - **`--expect <n>`** stops unless exactly `n` commits are ahead of `main`, so
-  unrelated work on the branch never lands by accident.
+  unrelated work on the branch never lands by accident. On a mismatch it names
+  the commits whose patch `main` already has under other hashes, as when `main`
+  was rewritten after they landed, and suggests `git rebase main` to drop them.
 - **Commits.** Each message runs through the repository's `commit-msg` hook,
   and the commits of `main..HEAD` through its hk `pre-push` hook, as in
   [`devkit commits check`](#devkit-commits-check), so commits made with

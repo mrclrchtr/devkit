@@ -417,6 +417,26 @@ describe("devkit land", () => {
     );
   });
 
+  it("names commits that main holds under other hashes on a wrong --expect", () => {
+    const { main, feature, git, commit, land, head } = fixture();
+    commit(feature, "b.txt", "b\n", "feat: add b");
+    // main gets both commits under new hashes, as after a landing and a rewrite.
+    commit(main, "c.txt", "c\n");
+    git(main, "cherry-pick", "feature~1", "feature");
+    commit(feature, "d.txt", "d\n", "feat: add d");
+    const mainBefore = head(main);
+    const featureBefore = head(feature);
+
+    const result = land("--expect", "1", "--", "true");
+    assert.equal(result.status, 1);
+    assert.match(
+      result.stderr,
+      /Expected 1 commit, found 3; main unchanged\.\n {2}2 of them are already on main under other hashes, as when main was rewritten after they landed:\n {4}[0-9a-f]+ feat: change a\.txt\n {4}[0-9a-f]+ feat: add b\n {2}Run `git rebase main` to drop them, which leaves 1 commit, then land again\./,
+    );
+    assert.equal(head(main), mainBefore);
+    assert.equal(head(feature), featureBefore);
+  });
+
   it("refuses an empty branch, a wrong --expect, and untracked files", () => {
     const { main, feature, git, land, head } = fixture();
     const mainBefore = head(main);
