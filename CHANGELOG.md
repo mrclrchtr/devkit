@@ -1,5 +1,34 @@
 # Changelog
 
+## [1.3.0](https://github.com/mrclrchtr/devkit/compare/v1.2.0...v1.3.0) (2026-12-06)
+
+devkit gets two new commands, `devkit commit-msg` to check commit messages with the shared commitlint configuration and `devkit github run watch` to wait for a CI run, and `devkit land` explains more of the cases where it stops or warns.
+
+### devkit land
+
+* `allow-dirty` in the `[land]` table of `devkit.toml` lists local-only files as Git glob pathspecs, such as personal settings in a tracked `.pi/settings.json`. An untracked file or an unstaged change that matches no longer blocks a landing; land names the files it keeps out of the landed commits and refuses a landing whose rebase would change one of them. Staged changes and every other file still block. ([#26](https://github.com/mrclrchtr/devkit/issues/26))
+* A landing refused for a dirty worktree lists up to 20 paths with their status, untracked ones with the age of their last change. With `status.showUntrackedFiles = no` land used to miss untracked files and land anyway; it now sees them. ([#16](https://github.com/mrclrchtr/devkit/issues/16))
+* On an `--expect` mismatch, land lists the branch commits that `main` already has under other hashes, for example after a `git pull --rebase`, and suggests `git rebase main` to drop them. ([#38](https://github.com/mrclrchtr/devkit/issues/38))
+* A branch that completely reverses a small recent commit on `main` (below the revert guard's 10 lines) now gets a notice before the checks naming the commit and its files. The exit code is unchanged; `--allow-undo` silences it. ([#28](https://github.com/mrclrchtr/devkit/issues/28))
+
+### devkit commit-msg
+
+* New `devkit commit-msg <file>` checks one commit message with commitlint and the shared configuration that devkit ships: config-conventional, a blank line after the title as an error, and a breaking marker only on `feat`, `fix`, `perf`, `refactor`, and `revert`. A repository needs no commitlint dependency or configuration of its own. The Hook Baseline's `commit-msg` hook will run it; ADR 0004 records commitlint as the commit-message tool of every repository. ([#32](https://github.com/mrclrchtr/devkit/issues/32))
+
+### devkit commits check
+
+* `devkit commits check` and `devkit land` warn about a breaking commit that changes files of several Release Units, because it makes each of them a major release. The warning never fails the check.
+
+### devkit github run watch
+
+* New `devkit github run watch [<run-id> | --commit <sha>]` waits for the newest CI run of a commit through transient GitHub errors and prints one line `<conclusion> <url>`: exit 0 on success, 1 with the Run Failures for any other conclusion, 2 when the run is still going at `--timeout`. ([#12](https://github.com/mrclrchtr/devkit/issues/12))
+
+### Documentation and setup
+
+* The README is now a user guide with a command table; the full reference moves to `docs/reference/`, which the npm package now ships, so agents read the reference of the installed version.
+* The README explains that land keeps no check results and points to checks that reuse their own, such as hk steps with `cache = true`. ([#15](https://github.com/mrclrchtr/devkit/issues/15))
+* The `setup-devkit` skill pins the hk version the Hook Baseline needs even inside the release cooldown, releases gitleaks false positives with `targetRules`, handles steps that read only the Git index, and names the commitlint step and what it replaces. ([#29](https://github.com/mrclrchtr/devkit/issues/29), [#30](https://github.com/mrclrchtr/devkit/issues/30), [#31](https://github.com/mrclrchtr/devkit/issues/31))
+
 ## [1.2.0](https://github.com/mrclrchtr/devkit/compare/v1.1.0...v1.2.0) (2026-12-05)
 
 `devkit land` gets safe for parallel and unattended use: lands queue behind a lock, recheck when `main` moves, and stop hung steps; `devkit commits check` and `devkit land` now scan every commit for secrets through the `pre-push` hook.
