@@ -107,6 +107,10 @@ local ciLikeEnv = new Mapping<String, String> {
   ["GITHUB_SHA"] = "0123456789abcdef0123456789abcdef01234567"
 }
 
+// The tests read files beyond any list worth keeping, so their cache key covers
+// every tracked and untracked, not ignored file of the worktree.
+local testInputs = List("**/*")
+
 // --no-progress keeps bun's log readable without a TTY.
 hooks = (devkit.hooks("bun install --frozen-lockfile --no-progress")) {
   // devkit is not in its own node_modules; its commit-msg command is bin/devkit.mjs.
@@ -118,6 +122,14 @@ hooks = (devkit.hooks("bun install --frozen-lockfile --no-progress")) {
     }
   }
   // `hk check --all` (CI): the shared steps plus the slower project checks.
+  // The tests and `terraform` set `cache = true`, so hk skips them after a pass on
+  // the same inputs, for example when `devkit land` checks the tree that a
+  // `hk check --all` before the commit passed. hk keys a pass on file contents,
+  // not on tool versions, so the inputs include mise.toml and mise.lock. The
+  // other steps stay uncached: they take less than a second, and
+  // some read what hk does not key, such as the Git index (`gitleaks`) or the
+  // executable bit (`check-executables-have-shebangs`). CI starts with an empty
+  // cache; `HK_CACHE=0` turns it off.
   ["check"] {
     fix = false
     stash = "none"
@@ -127,6 +139,8 @@ hooks = (devkit.hooks("bun install --frozen-lockfile --no-progress")) {
         check = "bun run --silent test"
         env = ciLikeEnv
         stomp = true
+        cache = true
+        cache_inputs = testInputs
       }
       // The oldest Node.js version in package.json engines, and Bun, which the README
       // supports: the canary from mise.toml until a stable release has `bun lint`.
@@ -134,11 +148,15 @@ hooks = (devkit.hooks("bun install --frozen-lockfile --no-progress")) {
         check = "mise exec node@22 -- node --test"
         env = ciLikeEnv
         stomp = true
+        cache = true
+        cache_inputs = testInputs
       }
       ["test-bun"] {
         check = "bun test"
         env = ciLikeEnv
         stomp = true
+        cache = true
+        cache_inputs = testInputs
       }
       ["docs-links"] {
         check = "node bin/devkit.mjs docs links"
@@ -147,6 +165,8 @@ hooks = (devkit.hooks("bun install --frozen-lockfile --no-progress")) {
       ["terraform"] {
         check = "bun run --silent terraform:check"
         stomp = true
+        cache = true
+        cache_inputs = List("infra/**", "package.json", "mise.toml", "mise.lock")
       }
     }
   }

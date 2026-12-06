@@ -14,6 +14,10 @@ node --test                    # or: bun test
 hk check --all                 # all CI checks except the commit check and the online workflow audit
 ```
 
+`hk check --all` skips the tests and the `terraform` step when they passed
+before on the same files of the worktree (hk's `cache = true`); run
+`HK_CACHE=0 hk check --all` to run them anyway.
+
 `hk.pkl` imports the [Hook Baseline](docs/reference/hook-baseline.md) from
 `pkl/hk.pkl` by relative path and adds devkit's own steps, so its hooks run
 every change of the module before it is released. devkit is not in its own
