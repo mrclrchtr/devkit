@@ -27,6 +27,9 @@
  * (`-- "a && b"`), as with `--each`; several arguments run as one program with
  * its arguments, without a shell. A failed check's error repeats the end of
  * its output, or with `--failure-pattern <regex>` only the matching lines.
+ * The check runs on every landing; land keeps no results to skip it, because
+ * only the check knows what it reads besides the tree, so reuse belongs in the
+ * check (an hk step with `cache = true`, or a retry script).
  *
  * `--each`, `--failure-pattern`, and `--timeout` default to `each`,
  * `failure-pattern`, and `timeout` in the `[land]` table of the repository's

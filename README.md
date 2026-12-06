@@ -175,7 +175,13 @@ Every step must pass; any failure leaves `main` unchanged.
 - **Check.** A single argument runs through the shell (`-- "a && b"`); several
   arguments run as one program without a shell. Its output streams; on failure
   the error repeats the last 20 lines, or only the lines matching
-  `--failure-pattern`.
+  `--failure-pattern`. land runs the check on every landing and keeps no
+  results, because only the check knows what it reads besides the tree (env
+  files, local services, tool versions). To skip work that already passed on
+  the same files, name a check that reuses its own results: hk steps with
+  [`cache = true`](https://hk.jdx.dev/configuration.html) (and `cache_inputs`
+  for what they read beyond their files), or a script that reruns only what
+  did not pass on an unchanged tree.
 - **Defaults.** `--each`, `--failure-pattern`, and `--timeout` default to the `[land]` table
   of `devkit.toml`; the check is named on every call, because it depends on the
   change.
