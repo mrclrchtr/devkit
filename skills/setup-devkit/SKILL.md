@@ -15,11 +15,11 @@ devkit's README is the reference for details: `node_modules/@mrclrchtr/devkit/RE
 
 Read each area's files below and record its state: *matches*, *missing*, or the list of deviations.
 
-Done when every area has a state, every step, hook, rule, and script the standard would remove or replace is named with what it does, and every index-only step (area 4) is named.
+Done when every area has a state, every step, hook, rule, and script the standard would remove or replace is named with what it does, and every index-only step and gitleaks finding (area 4) is named.
 
 ## 2. Show and ask
 
-Show one table: area, current state, target state, and what is removed or replaced. Then ask the maintainer, one area at a time, before any change that removes or replaces existing behavior; an addition needs no question. Name the replacement each time, as README section "Hook Baseline" lists it, and each rule or step of the repository that has none.
+Show one table: area, current state, target state, and what is removed or replaced; below it, each gitleaks finding with file, rule, and its release. Then ask the maintainer, one area at a time, before any change that removes or replaces existing behavior; an addition needs no question. Name the replacement each time, as README section "Hook Baseline" lists it, and each rule or step of the repository that has none.
 
 Done when every area with a removal or replacement has an answer.
 
@@ -99,6 +99,13 @@ Moving an existing file onto it:
 - **Own steps stay**, with their comments. Shared pre-commit steps go into `steps`, which hk runs in `pre-commit`, `fix`, and `check`; a step for one hook only goes into that hook's `steps`. hk's top-level settings such as `exclude` and `env` stay.
 - **Baseline steps leave the file**: every step and hook setting that README section "Hook Baseline" lists, including the repository's install steps in `post-checkout`, `post-merge`, and `post-rewrite`, whatever their names. A parameter the repository changed stays as an override inside `(devkit.steps) { ... }`, for example `["check-added-large-files"] { exclude = List("fixtures/**") }`; a spread such as `...devkit.steps` followed by the same key fails.
 - **Replaced tools**: README section "Hook Baseline" lists what the baseline replaces in an existing repository. Remove them only after the maintainer's yes in step 2, together with their configuration files and dependencies. gitleaks scans the staged content at commit time and, in the baseline's `pre-push` hook, the commits of a push; area 7 runs that hook in CI. A `pre-push` hook of the repository's own goes into the `(devkit.hooks(...))` amend.
+- **gitleaks findings.** gitleaks has more rules than `detect-private-key`, so an existing repository has false positives: test fixtures, placeholders, IDs. Scan the tracked files in the survey; `gitleaks dir .` alone also reads ignored files:
+
+  ```sh
+  tmp=$(mktemp -d) && git checkout-index -a --prefix="$tmp/" && mise exec -- sh -c 'cd "$1" && gitleaks dir . --no-banner --redact -v' _ "$tmp"
+  ```
+
+  A real secret is removed and rotated. Release each false positive in `.gitleaks.toml` with `[extend] useDefault = true`: an `[[allowlists]]` entry with `targetRules` set to the rules it reports, or a `gitleaks:allow` comment on the line. An entry with `paths` and no `targetRules` turns off every rule for those files, including the `private-key` rule that `detect-private-key` applied. The scan reads the index: stage `.gitleaks.toml` before scanning again. Findings in the history need no release, since the baseline scans only new commits.
 - **Index-only steps.** A step that reads only the index (`git diff --cached`, a `--staged` flag, `git.staged_files`) checks nothing, or fails, in `hk check --all` and in `devkit land`'s range run, where nothing is staged. Ask the maintainer in step 2 which way it goes:
   - its tool runs on `{{files}}` in `steps`: every run checks the right files, but a commit checks their working-tree version, not the staged one;
   - a script of the repository's own reads `HK_FROM_REF`: empty, it reads the index; set, it reads `git diff "$HK_FROM_REF...$HK_TO_REF"`, since hk selects the files from the merge base;
