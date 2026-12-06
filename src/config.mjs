@@ -8,8 +8,9 @@ import { git } from "./git.mjs";
 export const CONFIG_FILE = "devkit.toml";
 
 // Every table and key the file may contain. An unknown name is an error, so a
-// typo does not silently fall back to the default.
-export const SCHEMA = {
+// typo does not silently fall back to the default. The Config type below
+// follows from it, so a new key needs no second declaration.
+export const SCHEMA = /** @type {const} */ ({
   land: {
     "allow-dirty": "strings",
     each: "string",
@@ -26,7 +27,13 @@ export const SCHEMA = {
     verify: "string",
     pkl: "string",
   },
-};
+});
+
+/** @typedef {{ string: string, strings: string[], boolean: boolean, minutes: number }} ValueTypes */
+/**
+ * The tables of a `devkit.toml`, each present, with the keys the file sets.
+ * @typedef {{ -readonly [T in keyof typeof SCHEMA]: { -readonly [K in keyof (typeof SCHEMA)[T]]?: ValueTypes[(typeof SCHEMA)[T][K]] } }} Config
+ */
 
 const isText = (value) => typeof value === "string" && value.trim() !== "";
 const TYPES = {
@@ -62,9 +69,12 @@ function check(table, keys, values, source) {
 /**
  * The tables of a `devkit.toml` text, each present, checked against SCHEMA.
  * `source` names the file in errors.
+ * @returns {Config}
  */
 export function parseConfig(text, source = CONFIG_FILE) {
-  const config = Object.fromEntries(Object.keys(SCHEMA).map((table) => [table, {}]));
+  const config = /** @type {Config} */ (
+    Object.fromEntries(Object.keys(SCHEMA).map((table) => [table, {}]))
+  );
   let parsed;
   try {
     parsed = parse(text);
@@ -86,6 +96,7 @@ export function parseConfig(text, source = CONFIG_FILE) {
 /**
  * The repository's optional `devkit.toml` from the root of the current
  * worktree, with every table present. Command-line options override it.
+ * @returns {Config}
  */
 export function loadConfig(root = git(["rev-parse", "--show-toplevel"])) {
   const file = join(root, CONFIG_FILE);

@@ -1,6 +1,6 @@
 # Coding standards
 
-Rules for review that no automated check enforces. Bun's linter and formatter, hk, and the tests cover the rest.
+Rules for review that no automated check enforces. Bun's linter, formatter, and type checker, hk, and the tests cover the rest.
 
 ## Commands
 

@@ -40,8 +40,11 @@ export async function runStep(command, args, options) {
 
   let timedOut = false;
   let interrupted = null;
-  let escalation = null;
+  /** @type {NodeJS.Timeout | undefined} */
+  let escalation;
   const signalGroup = (signal) => {
+    // A step that failed to start has no process group.
+    if (child.pid === undefined) return;
     try {
       process.kill(-child.pid, signal);
     } catch {

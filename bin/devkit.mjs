@@ -12,6 +12,7 @@ import { releasePublish, USAGE as PUBLISH_USAGE } from "../src/release/publish.m
 import { ADD_USAGE, addWorktree, REMOVE_USAGE, removeWorktree } from "../src/worktree/worktree.mjs";
 
 // Command path → [run, usage]. The longest path that starts the arguments wins.
+/** @type {Record<string, [run: (argv: string[]) => unknown, usage: string]>} */
 const COMMANDS = {
   "worktree add": [addWorktree, ADD_USAGE],
   "worktree remove": [removeWorktree, REMOVE_USAGE],

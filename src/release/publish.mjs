@@ -35,6 +35,7 @@ export const USAGE = "Usage: devkit release publish --sha <commit> [--check]";
 
 // Lockfile → the pack command of its package manager, which replaces
 // `workspace:` ranges with versions; npm pack does not.
+/** @type {[lockfile: string, packer: (out: string) => string[]][]} */
 const PACKERS = [
   ["pnpm-lock.yaml", (out) => ["pnpm", "pack", "--pack-destination", out]],
   ["bun.lock", (out) => ["bun", "pm", "pack", "--destination", out, "--quiet"]],

@@ -129,6 +129,7 @@ export function addWorktree(argv, log = console.log) {
 function processesInside(root) {
   const output = spawnSync("lsof", ["-w", "-d", "cwd", "-Fpcn"], { encoding: "utf8" }).stdout;
   const found = [];
+  /** @type {{ pid?: number, command?: string }} */
   let current = {};
   for (const line of (output ?? "").split("\n")) {
     if (line.startsWith("p")) current = { pid: Number(line.slice(1)) };

@@ -36,6 +36,13 @@ steps = (devkit.steps) {
     check = "bun lint --no-script --max-warnings 0 {{files}}"
     fix = "bun lint --no-script --max-warnings 0 --fix {{files}}"
   }
+  // tsconfig.json selects the files; types cross files, so the step checks
+  // the whole project, not only the changed files.
+  ["typecheck"] {
+    glob = List("bin/**/*.mjs", "src/**/*.mjs", "tsconfig.json", "package.json", "bun.lock")
+    check = "bun check --no-script"
+    stomp = true
+  }
   ["terraform-fmt"] = Builtins.terraform
   ["tflint"] {
     glob = List("infra/**/*.tf", "infra/.tflint.hcl")

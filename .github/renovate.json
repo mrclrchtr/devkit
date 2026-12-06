@@ -1,4 +1,16 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "extends": ["github>mrclrchtr/devkit"]
+  "extends": ["github>mrclrchtr/devkit"],
+  "packageRules": [
+    {
+      "description": "Keep @types/node at Node.js 22, the oldest version in package.json engines, so the type check rejects newer Node.js APIs.",
+      "matchDepNames": ["@types/node"],
+      "allowedVersions": "22.x"
+    },
+    {
+      "description": "typescript only serves the editor and follows the TypeScript version of the Bun in mise.toml, which type checks (bun -p process.versions.typescript).",
+      "matchDepNames": ["typescript"],
+      "enabled": false
+    }
+  ]
 }

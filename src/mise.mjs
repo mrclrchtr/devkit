@@ -5,6 +5,8 @@ import { tail } from "./text.mjs";
 /**
  * Run a tool of the repository's mise configuration in `cwd` and return the
  * spawn result; only a mise that cannot start throws.
+ * @param {string[]} args
+ * @param {{ cwd?: string, env?: Record<string, string> }} [options]
  */
 export function miseExec(args, { cwd, env } = {}) {
   const result = spawnSync("mise", ["exec", "--", ...args], {

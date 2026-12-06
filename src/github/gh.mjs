@@ -12,6 +12,8 @@ export const sleep = (seconds) =>
 /**
  * Run the GitHub CLI and return stdout. Transient GitHub errors are retried,
  * because a single HTTP 5xx or stream error should not fail a command.
+ * @param {string[]} args
+ * @param {{ input?: string, retries?: number }} [options]
  */
 export function gh(args, { input, retries = 3 } = {}) {
   for (let attempt = 1; ; attempt++) {

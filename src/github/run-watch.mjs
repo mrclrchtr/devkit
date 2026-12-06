@@ -75,6 +75,8 @@ export function runWatch(argv, log = console.log) {
   const options = parse(argv);
   const repo = currentRepository();
   const sha = options.runId ? undefined : commitSha(options.commit);
+  // Only the search by commit finds no run; a run ID names one.
+  const shortSha = sha?.slice(0, 9);
   const deadline = Date.now() + options.timeout * 60_000;
   // The newest run, because a retry by workflow_dispatch runs the same commit again.
   const search = `repos/${repo}/actions/workflows/${encodeURIComponent(options.workflow)}/runs?head_sha=${sha}&per_page=1`;
@@ -86,14 +88,14 @@ export function runWatch(argv, log = console.log) {
     if (run?.status === "completed") break;
     if (Date.now() >= deadline) {
       if (!run && failure) {
-        const subject = sha ? `the ${options.workflow} run of ${sha.slice(0, 9)}` : `run ${id}`;
+        const subject = sha ? `the ${options.workflow} run of ${shortSha}` : `run ${id}`;
         throw new Error(
           `GitHub did not answer for ${subject} within ${options.timeout} min; run the watch again later.\n${failure}`,
         );
       }
       if (!run) {
         throw new Error(
-          `No ${options.workflow} run for ${sha.slice(0, 9)} after ${options.timeout} min; is the commit pushed?`,
+          `No ${options.workflow} run for ${shortSha} after ${options.timeout} min; is the commit pushed?`,
         );
       }
       log(`running ${run.html_url}`);

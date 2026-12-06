@@ -30,6 +30,8 @@
     "smol-toml": "1.9.1"
   },
   "devDependencies": {
-    "renovate": "45.4.0"
+    "@types/node": "22.20.7",
+    "renovate": "45.4.0",
+    "typescript": "7.0.2"
   }
 }

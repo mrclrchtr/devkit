@@ -36,6 +36,7 @@ const tagPattern = (prefix) => `^${prefix}[0-9]+\\.[0-9]+\\.[0-9]+$`;
  * its GitHub release carries a Pkl package instead of npm publishing packages.
  * `enabledBy` is the key of the `[release]` table that enables the unit; a
  * unit without it always exists.
+ * @param {{ name: string, tagPrefix: string, subjectPrefix: string, label: (version: string) => string, pklPackage: boolean, enabledBy?: string }} kind
  */
 function unitKind({ name, tagPrefix, subjectPrefix, label, pklPackage, enabledBy }) {
   return {

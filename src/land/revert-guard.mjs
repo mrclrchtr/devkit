@@ -126,23 +126,23 @@ export function undoneLines(commitPatches, branchPatch) {
   // Each free line of the opposite side excuses one bound line of the same
   // text. The excuse is spread evenly over the bound lines of that text, so
   // the result does not depend on the order of files or commits.
-  for (const [index, direction] of directions.entries()) {
+  const kept = directions.map((direction, index) => {
     const opposite = directions[1 - index];
     const all = perText(branch[opposite.branchSide]);
     const taken = perText(opposite.bound);
     const bound = perText(direction.bound);
-    direction.kept = (text) => {
+    return (text) => {
       const free = (all.get(text) ?? 0) - (taken.get(text) ?? 0);
       return 1 - Math.min(1, free / bound.get(text));
     };
-  }
+  });
 
   const total = (byFile) => [...perText(byFile).values()].reduce((sum, count) => sum + count, 0);
   return commits.map((commit, index) => {
-    const [added, deleted] = directions.map(({ commitSide, hits, kept }) => {
+    const [added, deleted] = directions.map(({ commitSide, hits }, side) => {
       let undone = 0;
       eachLine(hits[index], (_, text, hit) => {
-        undone += hit * kept(text);
+        undone += hit * kept[side](text);
       });
       return { lines: total(commit[commitSide]), undone };
     });

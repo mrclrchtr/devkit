@@ -13,6 +13,9 @@ node = ["26.14.0", "22"]
 # in canary builds so far, and mise pins no Bun canary: this takes one canary
 # from npm, at least as old as `minimum_release_age`. Return to
 # `bun = "<version>"` with the first stable release that has `bun lint`.
+# Bun also type checks (`bun check`, hk step `typecheck`); with each update,
+# set the `typescript` devDependency, which the editor uses, to
+# `bun -p process.versions.typescript`.
 "http:bun" = { version = "1.4.5-canary.20261126.1", url = 'https://registry.npmjs.org/@oven/bun-{{ os(macos="darwin") }}-{{ arch(arm64="aarch64") }}/-/bun-{{ os(macos="darwin") }}-{{ arch(arm64="aarch64") }}-{{ version }}.tgz' }
 terraform = "1.17.2"
 tflint = "0.66.0"

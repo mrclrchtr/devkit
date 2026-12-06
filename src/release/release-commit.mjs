@@ -8,9 +8,19 @@ export const STABLE_VERSION = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
 
 /** Negative, zero, or positive as stable version `a` sorts before, with, or after `b`. */
 export function compareVersions(a, b) {
-  const left = STABLE_VERSION.exec(a).slice(1).map(Number);
-  const right = STABLE_VERSION.exec(b).slice(1).map(Number);
+  const left = versionParts(a);
+  const right = versionParts(b);
   return left.map((part, index) => part - right[index]).find((difference) => difference) ?? 0;
+}
+
+function versionParts(version) {
+  const match = STABLE_VERSION.exec(version);
+  if (!match) {
+    throw new Error(
+      `compareVersions got ${version}, not a stable version X.Y.Z; check versions against STABLE_VERSION first.`,
+    );
+  }
+  return match.slice(1).map(Number);
 }
 
 /**
