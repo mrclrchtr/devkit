@@ -103,6 +103,24 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           MISE_EXEC_AUTO_INSTALL: "false"
         run: mise exec -- zizmor --no-progress .github/workflows
+      # The Hook Baseline runs devkit's own commands from node_modules; a pkl
+      # release before the npm release they need breaks every importing repository.
+      - name: Check the npm version the Hook Baseline needs
+        if: steps.plan.outputs.mode != 'checks' && steps.plan.outputs.unit == 'pkl'
+        env:
+          MISE_EXEC_AUTO_INSTALL: "false"
+        run: |
+          need=$(tr '\n' ' ' < docs/reference/hook-baseline.md | grep -oE '@mrclrchtr/devkit. +[0-9]+\.[0-9]+\.[0-9]+' | head -n 1 | grep -oE '[0-9.]+$' || true)
+          have=$(mise exec -- npm view @mrclrchtr/devkit version --prefer-online)
+          if [ -z "$need" ]; then
+            echo "::error::docs/reference/hook-baseline.md names no @mrclrchtr/devkit version; nothing is tagged. Name the version the Hook Baseline needs and push a new Release Commit."
+            exit 1
+          fi
+          if [ "$(printf '%s\n' "$need" "$have" | sort -V | head -n 1)" != "$need" ]; then
+            echo "::error::the Hook Baseline needs @mrclrchtr/devkit $need, npm has $have; nothing is tagged. Release npm $need first, then dispatch release_sha with this Release Commit."
+            exit 1
+          fi
+          echo "npm has @mrclrchtr/devkit $have; the Hook Baseline needs $need."
       # Before the tag consumes the version: pack and check the npm tarballs, or
       # build and check the Pkl package, that the release will ship.
       - name: Check the release packages

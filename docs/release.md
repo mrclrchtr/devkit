@@ -73,7 +73,9 @@ one after the other.
    - pkl: the tag `pkl-vX.Y.Z` and a published GitHub release with the four
      package files `devkit@X.Y.Z`, `devkit@X.Y.Z.sha256`, `devkit@X.Y.Z.zip`,
      and `devkit@X.Y.Z.zip.sha256` exist. The `verify` job builds and checks
-     the package before the tag; the `release` job tags, creates a draft
+     the package before the tag, and refuses the release while npm lacks the
+     `@mrclrchtr/devkit` version that `docs/reference/hook-baseline.md`
+     names; the `release` job tags, creates a draft
      release, attaches the files, and publishes the release last, because an
      import resolves only through them. The `publish` job does not run.
      Then a scratch repository whose `hk.pkl` amends the `Config.pkl` URI of
@@ -97,6 +99,7 @@ creates the changelog in `pkl/`, which the Release Commit adds.
 | Failure | Action |
 | --- | --- |
 | `verify` fails on the code or the package check (npm tarballs, or the Pkl package) | Nothing is tagged. Fix it on `main` and push the fix, run `release prepare` again with the same unit (it re-prepares `X.Y.Z` and keeps the curated notes), add notes for the new commits, commit the same Release Commit subject again, and push. The newest Release Commit for `X.Y.Z` is the one CI releases. |
+| `verify` fails because npm lacks the `@mrclrchtr/devkit` version the Hook Baseline needs (pkl) | Nothing is tagged. Release that npm version, then `gh workflow run ci.yml --ref main -f release_sha=<full SHA of the pkl Release Commit>`. |
 | `verify` fails on the plan (a broken Release Commit, such as `chore: release 1.2.0 (#7)` or `chore(pkl): release 1.0.0 (#7)`) | Nothing is tagged. Prepare again and push a correct Release Commit. |
 | A transient failure (runner, network, GitHub) before or in `release` | Re-run the failed jobs, or `gh workflow run ci.yml --ref main -f release_sha=$(git rev-parse <commit>)`; it takes the full 40-digit SHA. A rerun creates only the missing tag or release. |
 | A pkl release stays a draft or lacks package files | Re-run the `release` job, or dispatch `release_sha` with the pkl Release Commit. It attaches only the missing files and publishes the release. `publish_tag` is npm only and refuses a `pkl-v` tag. |
