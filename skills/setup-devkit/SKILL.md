@@ -19,7 +19,7 @@ Done when every area has a state, and every step, hook, rule, and script the sta
 
 ## 2. Show and ask
 
-Show one table: area, current state, target state, and what is removed or replaced. Then ask the maintainer, one area at a time, before any change that removes or replaces existing behavior; an addition needs no question. Name the replacement each time, for example "the repository's commitlint configuration and `@commitlint/*` dependencies go; the baseline's `commitlint` step checks the message with devkit's configuration; these rules of the repository's configuration have no replacement: …".
+Show one table: area, current state, target state, and what is removed or replaced. Then ask the maintainer, one area at a time, before any change that removes or replaces existing behavior; an addition needs no question. Name the replacement each time, as README section "Hook Baseline" lists it, and each rule or step of the repository that has none.
 
 Done when every area with a removal or replacement has an answer.
 
@@ -98,7 +98,7 @@ Moving an existing file onto it:
 - **hk's URIs.** `hk:/Config.pkl` and `hk:/Builtins.pkl` replace the `package://github.com/jdx/hk/...` URLs; the module needs the same URIs.
 - **Own steps stay**, with their comments. Shared pre-commit steps go into `steps`, which hk runs in `pre-commit`, `fix`, and `check`; a step for one hook only goes into that hook's `steps`. hk's top-level settings such as `exclude` and `env` stay.
 - **Baseline steps leave the file**: every step and hook setting that README section "Hook Baseline" lists, including the repository's install steps in `post-checkout`, `post-merge`, and `post-rewrite`, whatever their names. A parameter the repository changed stays as an override inside `(devkit.steps) { ... }`, for example `["check-added-large-files"] { exclude = List("fixtures/**") }`; a spread such as `...devkit.steps` followed by the same key fails.
-- **Replaced tools**: README section "Hook Baseline" lists what the baseline replaces in an existing repository. Remove them only after the maintainer's yes in step 2, together with their configuration files and dependencies. Name the rules of the repository's commitlint configuration that devkit's (README section "Commit messages") does not have. gitleaks scans the staged content at commit time and, in the baseline's `pre-push` hook, the commits of a push; area 7 runs that hook in CI. A `pre-push` hook of the repository's own goes into the `(devkit.hooks(...))` amend.
+- **Replaced tools**: README section "Hook Baseline" lists what the baseline replaces in an existing repository. Remove them only after the maintainer's yes in step 2, together with their configuration files and dependencies. gitleaks scans the staged content at commit time and, in the baseline's `pre-push` hook, the commits of a push; area 7 runs that hook in CI. A `pre-push` hook of the repository's own goes into the `(devkit.hooks(...))` amend.
 - **Install command**: the frozen install of the lockfile, the same table as `devkit worktree add`. Keep the flags of an existing frozen install command, such as `--no-progress`.
 
   | Lockfile | Install command |
@@ -112,7 +112,7 @@ Check, all through `mise exec --`:
 1. `hk validate --deny-warnings` exits 0.
 2. `hk run pre-commit --all --plan` lists the repository's own steps and the baseline's, and none of the removed ones.
 3. With a change staged, `hk run pre-commit` passes.
-4. A message file with `ci!: test` makes `hk run commit-msg <file>` fail with commitlint's `breaking-type-enum` error; `feat: test` passes.
+4. A message file with `ci!: test` makes `hk run commit-msg <file>` fail; `feat: test` passes.
 5. `hk run pre-push --from-ref HEAD~1 --to-ref HEAD` runs the baseline's `gitleaks` step and passes.
 6. `mise run hooks` installs the Git hooks (hk records them as `hook.hk-*` entries of the Git config, not in `.git/hooks`), including `hook.hk-pre-push`; `git commit --allow-empty -m 'ci!: test'` then fails in the commit-msg hook.
 
