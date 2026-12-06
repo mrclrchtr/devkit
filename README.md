@@ -84,6 +84,7 @@ pnpm exec devkit worktree remove <N>
 | [`devkit github run failures`](docs/reference/github.md#devkit-github-run-failures) | Print the failure excerpts of a failed run. |
 | [`devkit release prepare`](docs/reference/release.md#devkit-release-prepare) | Prepare a release in the working tree: version, draft notes, manifests. |
 | [`devkit release plan`, `create`, `publish`](docs/reference/release.md) | The release steps that CI runs for a pushed Release Commit. |
+| `devkit --version` | Print the installed devkit version. |
 
 `devkit` without arguments prints every command with its options.
 

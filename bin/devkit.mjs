@@ -1,4 +1,6 @@
 #!/usr/bin/env node
+import { readFileSync } from "node:fs";
+
 import { commitsCheck, USAGE as COMMITS_CHECK_USAGE } from "../src/commits/check.mjs";
 import { commitMsg, USAGE as COMMIT_MSG_USAGE } from "../src/commits/commit-msg.mjs";
 import { docsLinks, USAGE as DOCS_LINKS_USAGE } from "../src/docs/links.mjs";
@@ -29,6 +31,7 @@ const COMMANDS = {
 };
 const USAGE = [
   "Usage: devkit <command> [options]",
+  "       devkit --version",
   "",
   "Commands:",
   ...Object.values(COMMANDS).map(([, usage]) => `  ${usage.replace("Usage: ", "")}`),
@@ -36,11 +39,19 @@ const USAGE = [
 
 const argv = process.argv.slice(2);
 try {
-  const path = Object.keys(COMMANDS)
-    .filter((path) => `${argv.join(" ")} `.startsWith(`${path} `))
-    .sort((a, b) => b.length - a.length)[0];
-  if (!path) throw new Error(USAGE);
-  await COMMANDS[path][0](argv.slice(path.split(" ").length));
+  if (argv[0] === "--version") {
+    // Read, not imported: JSON modules warn on stderr before Node.js 22.12, which engines allows.
+    const { version } = JSON.parse(
+      readFileSync(new URL("../package.json", import.meta.url), "utf8"),
+    );
+    console.log(version);
+  } else {
+    const path = Object.keys(COMMANDS)
+      .filter((path) => `${argv.join(" ")} `.startsWith(`${path} `))
+      .sort((a, b) => b.length - a.length)[0];
+    if (!path) throw new Error(USAGE);
+    await COMMANDS[path][0](argv.slice(path.split(" ").length));
+  }
 } catch (error) {
   console.error(`✗ ${error instanceof Error ? error.message : String(error)}`);
   process.exitCode = 1;
