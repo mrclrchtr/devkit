@@ -701,6 +701,22 @@ describe("devkit land", () => {
     assert.equal(head(main), mainBefore);
   });
 
+  it("names a small commit on main that the branch reverts completely and still lands", () => {
+    const { main, feature, git, commit, land, head } = fixture();
+    commit(main, "chart.txt", "show the whole chart\n", "fix: show the whole chart");
+    git(feature, "rebase", "-q", "main");
+    commit(feature, "chart.txt", "", "feat: crop the chart");
+
+    const result = land("--", "true");
+
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(
+      result.stdout,
+      /! The branch reverses all lines of these recent commits on main;.*\n {2}\w{9} fix: show the whole chart\n {4}chart\.txt\n/,
+    );
+    assert.equal(head(main), head(feature));
+  });
+
   it("lands a branch that moves content main added recently", () => {
     const { main, feature, git, commit, land, head } = fixture();
     commit(main, "rules.txt", `${lines}\n`);

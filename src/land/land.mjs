@@ -18,10 +18,10 @@
  * as it was.
  * `--each` runs without the repository-local Git variables, such as `GIT_DIR`,
  * that `git rebase --exec` exports in a linked worktree. After
- * the rebase it refuses a branch that reverts recent commits on `main` unless
- * `--allow-undo` is given, and runs the read-only steps of the repository's hk
- * `pre-commit` hook on the files the branch changes (commits made with
- * `--no-verify` skipped them too).
+ * the rebase it refuses a branch that reverts recent commits on `main`, and
+ * names small ones it reverts completely, unless `--allow-undo` is given, and
+ * runs the read-only steps of the repository's hk `pre-commit` hook on the
+ * files the branch changes (commits made with `--no-verify` skipped them too).
  *
  * The check runs as a shell command when it is a single argument
  * (`-- "a && b"`), as with `--each`; several arguments run as one program with
@@ -319,6 +319,9 @@ async function runCheck(check, failurePattern, timeout) {
   }
 }
 
+/** A "<sha> <subject>" line with the SHA shortened to nine characters. */
+const short = (entry) => `${entry.slice(0, 9)}${entry.slice(40)}`;
+
 /** The error of a failed fast-forward onto a `main` that did not move. */
 function fastForwardError(target, checked, merge) {
   const blocking = blockingChanges(target, MAIN, checked);
@@ -339,6 +342,8 @@ function fastForwardError(target, checked, merge) {
  */
 async function rebaseCheckAndFastForward(options, log) {
   const { check, each, allowUndo, failurePattern, retries, timeout, branch, target } = options;
+  // A retry rebases again; name each small reverted commit only once.
+  const noticed = new Set();
   for (let attempt = 0; ; attempt++) {
     const incoming = git(["rev-list", "--count", `HEAD..${MAIN}`]);
     log(
@@ -348,14 +353,24 @@ async function rebaseCheckAndFastForward(options, log) {
 
     if (!allowUndo) {
       const undone = undoneBaseCommits(MAIN);
-      if (undone.length > 0) {
+      if (undone.refused.length > 0) {
         throw new Error(
           [
             `The branch reverts most of these commits on ${MAIN}; ${MAIN} unchanged:`,
-            ...undone.map((entry) => `  ${entry.slice(0, 9)}${entry.slice(40)}`),
+            ...undone.refused.map((entry) => `  ${short(entry)}`),
             `A squash or amend onto a ${MAIN} that moved carries their reverse. Rebuild the branch on git merge-base HEAD ${MAIN} and land again; if the revert is intended, add --allow-undo.`,
           ].join("\n"),
         );
+      }
+      const fresh = undone.noticed.filter(({ entry }) => !noticed.has(entry));
+      if (fresh.length > 0) {
+        log(
+          [
+            `! The branch reverses all lines of these recent commits on ${MAIN}; read why they were made (git show <sha>) and keep the revert only if it is intended:`,
+            ...fresh.map(({ entry, files }) => `  ${short(entry)}\n    ${files.join(", ")}`),
+          ].join("\n"),
+        );
+        for (const { entry } of fresh) noticed.add(entry);
       }
     }
 

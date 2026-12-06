@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { undoesCommit, undoneLines } from "../src/land/revert-guard.mjs";
+import { fullyUndoesSmallCommit, undoesCommit, undoneLines } from "../src/land/revert-guard.mjs";
 
 /** A unified diff of one file; `lines` are the hunk's "+…"/"-…" lines. */
 function patch(file, lines, { from = `a/${file}`, to = `b/${file}` } = {}) {
@@ -126,6 +126,45 @@ describe("revert guard", () => {
     const commitRules = patch("notes.md", add(rule));
     const branch = patch("notes.md", del(rule));
     assert.deepEqual(undone([commitRules], branch), [true]);
+  });
+
+  describe("notice for a small commit", () => {
+    // As in octalog-next bdc57754f: a one-line fix removes a prop.
+    const withProp = "<Screenshot screenshot={screenshot} enlarged />";
+    const withoutProp = "<Screenshot screenshot={screenshot} />";
+    const fix = patch("src/S.tsx", [`-${withProp}`, `+${withoutProp}`]);
+    const noticed = (branch) => undoneLines([fix], branch).map(fullyUndoesSmallCommit);
+
+    it("names a commit whose every line the branch reverses", () => {
+      const branch = patch("src/S.tsx", [`-${withoutProp}`, `+${withProp}`, "+const more = 1;"]);
+      assert.deepEqual(noticed(branch), [true]);
+    });
+
+    it("ignores a branch that reverses only part of the commit", () => {
+      const reformat = patch("src/S.tsx", [
+        `-${withoutProp}`,
+        "+<Screenshot",
+        "+  screenshot={screenshot}",
+        "+  enlarged",
+        "+/>",
+      ]);
+      assert.deepEqual(noticed(reformat), [false]);
+    });
+
+    it("ignores a branch that moves the commit's line elsewhere", () => {
+      const added = patch("src/a.ts", ["+export const flag = true;"]);
+      const move = [
+        patch("src/a.ts", ["-export const flag = true;"]),
+        patch("src/b.ts", ["+export const flag = true;"]),
+      ].join("\n");
+      assert.deepEqual(undoneLines([added], move).map(fullyUndoesSmallCommit), [false]);
+    });
+
+    it("leaves a commit the guard refuses to the refusal", () => {
+      const [result] = undoneLines([patch("src/a.ts", add(block))], patch("src/a.ts", del(block)));
+      assert.equal(undoesCommit(result), true);
+      assert.equal(fullyUndoesSmallCommit(result), false);
+    });
   });
 
   it("flags a branch that removes a file a commit created", () => {

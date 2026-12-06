@@ -17,6 +17,8 @@ const UNDO_MIN_LINES = 10;
 const UNDO_SHARE = 0.8;
 const RECENT_COMMITS = 30;
 const MIN_ALPHANUMERIC = 3;
+// Absorbs the rounding of the evenly spread excuses.
+const ROUNDING = 1e-9;
 // The same output whatever diff settings, external diff tools, or textconv
 // drivers the user configures; without rename detection a move shows as
 // deleted and added lines.
@@ -149,8 +151,7 @@ export function undoneLines(commitPatches, branchPatch) {
 }
 
 function undoes({ lines, undone }) {
-  // The tolerance absorbs the rounding of the evenly spread excuses.
-  return lines >= UNDO_MIN_LINES && undone >= UNDO_SHARE * lines - 1e-9;
+  return lines >= UNDO_MIN_LINES && undone >= UNDO_SHARE * lines - ROUNDING;
 }
 
 /**
@@ -167,10 +168,38 @@ export function undoesCommit({ added, deleted }) {
   );
 }
 
-/** Recent commits on `base` that HEAD would revert, as "<sha> <subject>" lines. */
+/**
+ * Whether the branch reverses every countable line of a commit the guard does
+ * not refuse, that is a small one. A deliberate one-line fix is what a later
+ * branch undoes without knowing, but a few common lines must not block a
+ * landing, so such a commit only gets a notice.
+ */
+export function fullyUndoesSmallCommit(result) {
+  const { added, deleted } = result;
+  const lines = added.lines + deleted.lines;
+  return lines > 0 && added.undone + deleted.undone >= lines - ROUNDING && !undoesCommit(result);
+}
+
+/** The files in which a unified diff changes countable lines. */
+function changedFiles(patch) {
+  const files = new Set();
+  for (const side of Object.values(changedLines(patch))) {
+    eachLine(side, (file, _, count) => {
+      if (count > 0) files.add(file);
+    });
+  }
+  return [...files].sort();
+}
+
+/**
+ * Recent commits on `base` that HEAD would revert. `refused` lists the
+ * "<sha> <subject>" lines of those the guard refuses; `noticed` holds, as
+ * `{ entry, files }`, that line and the files of the countable lines of each
+ * small commit HEAD reverses completely.
+ */
 export function undoneBaseCommits(base) {
   const branchPatch = git(["diff", ...DIFF_OPTIONS, base, "HEAD"]);
-  if (branchPatch === "") return [];
+  if (branchPatch === "") return { refused: [], noticed: [] };
   const entries = git(["log", base, "-n", String(RECENT_COMMITS), "--no-merges", "--format=%H %s"])
     .split("\n")
     .filter(Boolean);
@@ -178,5 +207,12 @@ export function undoneBaseCommits(base) {
     git(["show", "--format=", ...DIFF_OPTIONS, entry.slice(0, entry.indexOf(" "))]),
   );
   const results = undoneLines(patches, branchPatch);
-  return entries.filter((_, index) => undoesCommit(results[index]));
+  return {
+    refused: entries.filter((_, index) => undoesCommit(results[index])),
+    noticed: entries.flatMap((entry, index) =>
+      fullyUndoesSmallCommit(results[index])
+        ? [{ entry, files: changedFiles(patches[index]) }]
+        : [],
+    ),
+  };
 }

@@ -94,7 +94,7 @@ flowchart TD
   C --> T["Refuse local changes in main's checkout that overlap the branch"]
   T --> L["Take the Land Lock (wait while another land holds it)"]
   L --> D["Rebase onto main (--each runs after every commit)"]
-  D --> E["Refuse reverts of recent main commits (unless --allow-undo)"]
+  D --> E["Refuse reverts of recent main commits, name small ones (unless --allow-undo)"]
   E --> P["Run the hk pre-commit steps on the changed files"]
   P --> F["Run the check on the rebased tip"]
   F --> G["HEAD and worktree unchanged?"]
@@ -170,7 +170,11 @@ Every step must pass; any failure leaves `main` unchanged.
   recent code passes and moving it back does not. Lines with fewer than three
   letters or digits, such as `}`, do not count, and neither does a line deleted
   and added in the same file. The comparison ignores rename detection and the
-  user's diff settings. `--allow-undo` permits an intended revert.
+  user's diff settings. Below the threshold land does not stop: when the
+  branch reverses every countable line of a recent `main` commit, it prints a
+  notice with the commit and its files before the checks run, because a
+  deliberate one-line fix is what a later branch undoes without knowing.
+  `--allow-undo` permits an intended revert and silences the notice.
 - **Pre-commit steps.** In a repository with `hk.pkl`, land runs
   `hk run pre-commit --check --from-ref main --to-ref HEAD` through mise: the
   read-only steps of the pre-commit hook on every file the branch changes, so
