@@ -92,6 +92,22 @@ steps = (devkit.steps) {
       """#
     stomp = true
   }
+  // The `tests` of the Hook Baseline's steps, through a scratch configuration
+  // that imports pkl/hk.pkl as a repository would: devkit's own hooks replace
+  // the baseline's commitlint step.
+  ["hook-baseline-tests"] {
+    glob = List("pkl/**")
+    check = #"""
+      set -eu
+      dir=$(mktemp -d)
+      trap 'rm -rf "$dir"' EXIT
+      printf 'amends "hk:/Config.pkl"\nimport "file://%s/pkl/hk.pkl" as devkit\nsteps = devkit.steps\nhooks = devkit.hooks("true")\n' "$PWD" > "$dir/hk.pkl"
+      # hk test runs the gitleaks tests in Git repositories of their own.
+      unset $(git rev-parse --local-env-vars)
+      hk --cd "$dir" test
+      """#
+    stomp = true
+  }
 }
 
 // The tests see the variables of a GitHub Actions run also on a laptop, so a test

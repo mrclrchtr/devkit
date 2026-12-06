@@ -131,11 +131,65 @@ local devkitVersionCheck: Mapping<String, String> = new {
     """
 }
 
+// Versions above the minimum for the commitlint tests.
+local minimumParts = minimumDevkitVersion.split(".").map((part) -> part.toInt())
+local newerMinor = "\(minimumParts[0]).\(minimumParts[1] + 7).0"
+local newerMajor = "\(minimumParts[0] + 1).0.0"
+
 /// The commit-message rules of devkit's commitlint configuration, which the
 /// `@mrclrchtr/devkit` package in `node_modules` ships with its `commit-msg`
 /// command.
 local commitlint: Config.Step = new {
   env = devkitVersionCheck
-  // hk inserts the path unquoted.
-  check = #"node -e "$DEVKIT_VERSION_CHECK" \#(minimumDevkitVersion) && node_modules/.bin/devkit commit-msg "{{commit_msg_file}}""#
+  // hk inserts the path unquoted. `hk test` defines no commit_msg_file.
+  check = #"node -e "$DEVKIT_VERSION_CHECK" \#(minimumDevkitVersion) && node_modules/.bin/devkit commit-msg "{{ commit_msg_file | default(value="") }}""#
+  // devkit's `hook-baseline-tests` step runs them with `hk test`.
+  tests {
+    ["names the missing install"] {
+      expect {
+        code = 1
+        stderr = "needs @mrclrchtr/devkit >= \(minimumDevkitVersion) in node_modules; add it"
+      }
+    }
+    ["names an older installed devkit"] {
+      write { ["{{tmp}}/node_modules/@mrclrchtr/devkit/package.json"] = #"{"version":"1.2.99"}"# }
+      expect {
+        code = 1
+        stderr = "needs @mrclrchtr/devkit >= \(minimumDevkitVersion) (installed: 1.2.99); raise it"
+      }
+    }
+    ["names an installed version that is no number"] {
+      write { ["{{tmp}}/node_modules/@mrclrchtr/devkit/package.json"] = #"{"version":"next"}"# }
+      expect {
+        code = 1
+        stderr = "(installed: next)"
+      }
+    }
+    ["runs devkit commit-msg with the minimum devkit"] {
+      write {
+        ["{{tmp}}/node_modules/@mrclrchtr/devkit/package.json"] = #"{"version":"\#(minimumDevkitVersion)"}"#
+        ["{{tmp}}/node_modules/.bin/devkit"] = "#!/bin/sh\necho \"devkit $1\"\n"
+      }
+      before = "chmod +x {{tmp}}/node_modules/.bin/devkit"
+      expect { stdout = "devkit commit-msg" }
+    }
+    // Usually a minor with one more digit, which a text comparison orders lower.
+    ["runs devkit commit-msg with a newer minor version"] {
+      write {
+        ["{{tmp}}/node_modules/@mrclrchtr/devkit/package.json"] = #"{"version":"\#(newerMinor)"}"#
+        ["{{tmp}}/node_modules/.bin/devkit"] = "#!/bin/sh\necho \"devkit $1\"\n"
+      }
+      before = "chmod +x {{tmp}}/node_modules/.bin/devkit"
+      expect { stdout = "devkit commit-msg" }
+    }
+    // The major decides, even over a lower minor.
+    ["runs devkit commit-msg with a newer major version"] {
+      write {
+        ["{{tmp}}/node_modules/@mrclrchtr/devkit/package.json"] = #"{"version":"\#(newerMajor)"}"#
+        ["{{tmp}}/node_modules/.bin/devkit"] = "#!/bin/sh\necho \"devkit $1\"\n"
+      }
+      before = "chmod +x {{tmp}}/node_modules/.bin/devkit"
+      expect { stdout = "devkit commit-msg" }
+    }
+  }
 }
