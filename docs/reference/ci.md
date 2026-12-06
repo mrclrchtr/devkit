@@ -2,7 +2,7 @@
 
 A repository's CI runs the checks of [`devkit land`](land.md) on every
 pull request and push to `main`, so they pass or fail as on a laptop
-([ADR 0003](../adr/0003-ci-runs-the-land-checks.md)):
+([ADR 0003](https://github.com/mrclrchtr/devkit/blob/main/docs/adr/0003-ci-runs-the-land-checks.md)):
 
 ```yaml
 - uses: actions/checkout@<sha> # v7

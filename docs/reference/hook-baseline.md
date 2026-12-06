@@ -1,7 +1,7 @@
 # Hook Baseline
 
 The Hook Baseline is the hk configuration that every repository using devkit
-shares ([ADR 0002](../adr/0002-shared-hook-baseline-as-pkl-package.md)):
+shares ([ADR 0002](https://github.com/mrclrchtr/devkit/blob/main/docs/adr/0002-shared-hook-baseline-as-pkl-package.md)):
 the Pkl module `pkl/hk.pkl`, released as the Pkl package `devkit` with the
 `pkl-vX.Y.Z` tags. It contains:
 

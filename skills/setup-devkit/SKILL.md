@@ -9,7 +9,7 @@ compatibility: Requires Git, mise, and a repository with Node.js or Bun (pnpm, B
 
 Bring the repository onto the devkit standard: a new one gets each area's target state; an existing one keeps its own tools and checks and loses only what the standard replaces. Out of scope: glossary and ADR conventions, and shared skills.
 
-devkit's reference has the details, one file per topic, named below as `<reference>/<file>`: `node_modules/@mrclrchtr/devkit/docs/reference/` once area 3 is done, before that <https://github.com/mrclrchtr/devkit/tree/main/docs/reference>. `<pm>` below is the repository's package manager (`pnpm`, `bun`, or `npm`).
+devkit's reference has the details, one file per topic. The `docs/reference/` paths below are devkit's, not this repository's: read them under `node_modules/@mrclrchtr/devkit/` once area 3 is done, before that under <https://github.com/mrclrchtr/devkit/tree/main>. `<pm>` below is the repository's package manager (`pnpm`, `bun`, or `npm`).
 
 ## 1. Survey
 
@@ -19,7 +19,7 @@ Done when every area has a state, every step, hook, rule, and script the standar
 
 ## 2. Show and ask
 
-Show one table: area, current state, target state, and what is removed or replaced; below it, each gitleaks finding with file, rule, and its release. Then ask the maintainer, one area at a time, before any change that removes or replaces existing behavior; an addition needs no question. Name the replacement each time, as `<reference>/hook-baseline.md` lists it, and each rule or step of the repository that has none.
+Show one table: area, current state, target state, and what is removed or replaced; below it, each gitleaks finding with file, rule, and its release. Then ask the maintainer, one area at a time, before any change that removes or replaces existing behavior; an addition needs no question. Name the replacement each time, as `docs/reference/hook-baseline.md` lists it, and each rule or step of the repository that has none.
 
 Done when every area with a removal or replacement has an answer.
 
@@ -67,13 +67,13 @@ Keep the repository's other excludes. Check: area 3 installs the current devkit 
 
 Target: a devDependency at the exact current version (`npm view @mrclrchtr/devkit version`): `pnpm add -D --save-exact`, `bun add -d --exact`, or `npm install -D --save-exact`. A new repository without `package.json` asks the maintainer for the package manager first.
 
-`devkit.toml` holds only values that differ from the defaults; `<reference>/configuration.md` lists the keys. Without such values there is no file.
+`devkit.toml` holds only values that differ from the defaults; `docs/reference/configuration.md` lists the keys. Without such values there is no file.
 
 Check: `<pm> exec devkit` prints the usage with the command list.
 
 ### 4. `hk.pkl` on the Hook Baseline
 
-Target: a normal hk configuration that imports the Hook Baseline, the released Pkl package `devkit`. The baseline's steps and hooks are in `<reference>/hook-baseline.md`. Take the highest `pkl-vX.Y.Z` tag by version sort:
+Target: a normal hk configuration that imports the Hook Baseline, the released Pkl package `devkit`. The baseline's steps and hooks are in `docs/reference/hook-baseline.md`. Take the highest `pkl-vX.Y.Z` tag by version sort:
 
 ```sh
 git ls-remote --tags --refs https://github.com/mrclrchtr/devkit.git 'pkl-v*' | sed 's|.*refs/tags/||' | sort -V | tail -1
@@ -97,8 +97,8 @@ Moving an existing file onto it:
 
 - **hk's URIs.** `hk:/Config.pkl` and `hk:/Builtins.pkl` replace the `package://github.com/jdx/hk/...` URLs; the module needs the same URIs.
 - **Own steps stay**, with their comments. Shared pre-commit steps go into `steps`, which hk runs in `pre-commit`, `fix`, and `check`; a step for one hook only goes into that hook's `steps`. hk's top-level settings such as `exclude` and `env` stay.
-- **Baseline steps leave the file**: every step and hook setting that `<reference>/hook-baseline.md` lists, including the repository's install steps in `post-checkout`, `post-merge`, and `post-rewrite`, whatever their names. A parameter the repository changed stays as an override inside `(devkit.steps) { ... }`, for example `["check-added-large-files"] { exclude = List("fixtures/**") }`; a spread such as `...devkit.steps` followed by the same key fails.
-- **Replaced tools**: `<reference>/hook-baseline.md` lists what the baseline replaces in an existing repository. Remove them only after the maintainer's yes in step 2, together with their configuration files and dependencies. gitleaks scans the staged content at commit time and, in the baseline's `pre-push` hook, the commits of a push; area 7 runs that hook in CI. A `pre-push` hook of the repository's own goes into the `(devkit.hooks(...))` amend.
+- **Baseline steps leave the file**: every step and hook setting that `docs/reference/hook-baseline.md` lists, including the repository's install steps in `post-checkout`, `post-merge`, and `post-rewrite`, whatever their names. A parameter the repository changed stays as an override inside `(devkit.steps) { ... }`, for example `["check-added-large-files"] { exclude = List("fixtures/**") }`; a spread such as `...devkit.steps` followed by the same key fails.
+- **Replaced tools**: `docs/reference/hook-baseline.md` lists what the baseline replaces in an existing repository. Remove them only after the maintainer's yes in step 2, together with their configuration files and dependencies. gitleaks scans the staged content at commit time and, in the baseline's `pre-push` hook, the commits of a push; area 7 runs that hook in CI. A `pre-push` hook of the repository's own goes into the `(devkit.hooks(...))` amend.
 - **gitleaks findings.** gitleaks has more rules than `detect-private-key`, so an existing repository has false positives: test fixtures, placeholders, IDs. Scan the tracked files in the survey; `gitleaks dir .` alone also reads ignored files:
 
   ```sh
@@ -146,13 +146,13 @@ Target, in `AGENTS.md` or `CLAUDE.md`, whichever the repository has (`AGENTS.md`
 - Before landing, run the code-review skill on the branch against `main`.
 - Land with `<pm> exec devkit land --expect <n> -- "mise exec -- hk check --all --quiet"`: the same check as CI (area 7). A further check of the landing goes into the `check` hook of `hk.pkl`, not onto this command line.
 
-A worktree or landing script of the repository's own is replaced only after step 2 listed what it does beyond `devkit worktree add`, `devkit worktree remove`, and `devkit land`, and the maintainer agreed; commands it runs in a new or removed worktree map to `setup` and `teardown` in `devkit.toml` (`<reference>/worktree.md`).
+A worktree or landing script of the repository's own is replaced only after step 2 listed what it does beyond `devkit worktree add`, `devkit worktree remove`, and `devkit land`, and the maintainer agreed; commands it runs in a new or removed worktree map to `setup` and `teardown` in `devkit.toml` (`docs/reference/worktree.md`).
 
 Check: `<pm> exec devkit worktree add` creates `<repository>-wtN` with the dependencies installed; remove it with `<pm> exec devkit worktree remove <N>` from the main checkout.
 
 ### 7. CI
 
-Target: one GitHub Actions job on every pull request and push to `main` runs the landing's checks, as in `<reference>/ci.md`: checkout with `fetch-depth: 0`, mise, the frozen install, then
+Target: one GitHub Actions job on every pull request and push to `main` runs the landing's checks, as in `docs/reference/ci.md`: checkout with `fetch-depth: 0`, mise, the frozen install, then
 
 - `mise exec -- <pm> exec devkit commits check --from "$FROM_SHA" --to "$TO_SHA"`, which runs the `commit-msg` hook on every message and the `pre-push` hook (the secret scan) over the range;
 - `mise exec -- hk check --all`.

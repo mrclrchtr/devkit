@@ -2,7 +2,7 @@
 
 - Work in a numbered worktree (`node bin/devkit.mjs worktree add`). In an existing one, run `git merge --ff-only main` before reading code, so analysis sees the current `main`.
 - Before changing `src/`, `test/`, or `hk.pkl`, read `CODING_STANDARDS.md`; the review checks against it.
-- Before landing a feature, run the [code-review skill](.agents/skills/code-review/SKILL.md) on the branch against `main`; it reads `CODING_STANDARDS.md`.
+- Before landing a branch that changes those paths, `bin/`, `pkl/`, `skills/`, or `package.json`, run the [code-review skill](.agents/skills/code-review/SKILL.md) on the branch against `main`; it reads `CODING_STANDARDS.md`.
 - Land finished work yourself: `node bin/devkit.mjs land --expect <n> -- "mise exec -- hk check --all --quiet"`. Start it once the commit has returned, not as a sibling tool call, which runs concurrently and sees a half-made commit. If it fails, stop and report.
 - Pushing `main` and releasing stay with the maintainer, who may delegate a release by invoking the `release` skill; see "Releasing" in `CONTRIBUTING.md`.
 
