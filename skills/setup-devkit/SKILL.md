@@ -15,7 +15,7 @@ devkit's README is the reference for details: `node_modules/@mrclrchtr/devkit/RE
 
 Read each area's files below and record its state: *matches*, *missing*, or the list of deviations.
 
-Done when every area has a state, and every step, hook, rule, and script the standard would remove or replace is named with what it does.
+Done when every area has a state, every step, hook, rule, and script the standard would remove or replace is named with what it does, and every index-only step (area 4) is named.
 
 ## 2. Show and ask
 
@@ -99,6 +99,12 @@ Moving an existing file onto it:
 - **Own steps stay**, with their comments. Shared pre-commit steps go into `steps`, which hk runs in `pre-commit`, `fix`, and `check`; a step for one hook only goes into that hook's `steps`. hk's top-level settings such as `exclude` and `env` stay.
 - **Baseline steps leave the file**: every step and hook setting that README section "Hook Baseline" lists, including the repository's install steps in `post-checkout`, `post-merge`, and `post-rewrite`, whatever their names. A parameter the repository changed stays as an override inside `(devkit.steps) { ... }`, for example `["check-added-large-files"] { exclude = List("fixtures/**") }`; a spread such as `...devkit.steps` followed by the same key fails.
 - **Replaced tools**: README section "Hook Baseline" lists what the baseline replaces in an existing repository. Remove them only after the maintainer's yes in step 2, together with their configuration files and dependencies. gitleaks scans the staged content at commit time and, in the baseline's `pre-push` hook, the commits of a push; area 7 runs that hook in CI. A `pre-push` hook of the repository's own goes into the `(devkit.hooks(...))` amend.
+- **Index-only steps.** A step that reads only the index (`git diff --cached`, a `--staged` flag, `git.staged_files`) checks nothing, or fails, in `hk check --all` and in `devkit land`'s range run, where nothing is staged. Ask the maintainer in step 2 which way it goes:
+  - its tool runs on `{{files}}` in `steps`: every run checks the right files, but a commit checks their working-tree version, not the staged one;
+  - a script of the repository's own reads `HK_FROM_REF`: empty, it reads the index; set, it reads `git diff "$HK_FROM_REF...$HK_TO_REF"`, since hk selects the files from the merge base;
+  - it moves into the `pre-commit` hook's own `steps` with `step_condition = "from_ref == ''"`: land and CI skip it.
+
+  The baseline's `gitleaks` step stays: it scans the staged content, and its `pre-push` hook scans the range.
 - **Install command**: the frozen install of the lockfile, the same table as `devkit worktree add`. Keep the flags of an existing frozen install command, such as `--no-progress`.
 
   | Lockfile | Install command |
@@ -115,6 +121,9 @@ Check, all through `mise exec --`:
 4. A message file with `ci!: test` makes `hk run commit-msg <file>` fail; `feat: test` passes.
 5. `hk run pre-push --from-ref HEAD~1 --to-ref HEAD` runs the baseline's `gitleaks` step and passes.
 6. `mise run hooks` installs the Git hooks (hk records them as `hook.hk-*` entries of the Git config, not in `.git/hooks`), including `hook.hk-pre-push`; `git commit --allow-empty -m 'ci!: test'` then fails in the commit-msg hook.
+7. No step in `steps` reads only the index, except the baseline's `gitleaks`: a passing run does not show a step that checked nothing.
+8. `hk check --all` passes.
+9. With area 4 committed, `hk run pre-commit --check --from-ref HEAD~1 --to-ref HEAD` passes.
 
 ### 5. Renovate
 
