@@ -18,7 +18,7 @@ Renovate preset.
 devkit assumes the standard stack of [mise](https://mise.jdx.dev),
 [hk](https://hk.jdx.dev), GitHub Actions, and Conventional Commits
 ([ADR 0001](docs/adr/0001-standard-stack.md)). The package manager (pnpm, Bun,
-or npm) and the runtime (Node.js ≥ 22 or Bun) are the repository's choice.
+or npm) and the runtime (Node.js ≥ 22.12 or Bun) are the repository's choice.
 
 ## Setup
 

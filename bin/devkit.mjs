@@ -40,7 +40,6 @@ const USAGE = [
 const argv = process.argv.slice(2);
 try {
   if (argv[0] === "--version") {
-    // Read, not imported: JSON modules warn on stderr before Node.js 22.12, which engines allows.
     const { version } = JSON.parse(
       readFileSync(new URL("../package.json", import.meta.url), "utf8"),
     );

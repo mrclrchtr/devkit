@@ -6,9 +6,11 @@
 minimum_release_age = "7d"
 
 [tools]
-# The first Node.js version is the default; Node.js 22 and Bun cover the
+# The first Node.js version is the default; Node.js 22.12.0 and Bun cover the
 # runtimes package.json and the README promise (hk check `test-node22`, `test-bun`).
-node = ["26.14.0", "22"]
+# 22.12.0 is the oldest version in package.json engines; raise it together with
+# engines and hk check `test-node22`. Renovate updates only the first entry.
+node = ["26.14.0", "22.12.0"]
 # Bun also installs the dependencies, lints, and formats. `bun lint` ships only
 # in canary builds so far, and mise pins no Bun canary: this takes one canary
 # from npm, at least as old as `minimum_release_age`. Return to

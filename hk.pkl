@@ -145,7 +145,7 @@ hooks = (devkit.hooks("bun install --frozen-lockfile --no-progress")) {
       // The oldest Node.js version in package.json engines, and Bun, which the README
       // supports: the canary from mise.toml until a stable release has `bun lint`.
       ["test-node22"] {
-        check = "mise exec node@22 -- node --test"
+        check = "mise exec node@22.12.0 -- node --test"
         env = ciLikeEnv
         stomp = true
         cache = true

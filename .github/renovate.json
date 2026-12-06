@@ -3,7 +3,7 @@
   "extends": ["github>mrclrchtr/devkit"],
   "packageRules": [
     {
-      "description": "Keep @types/node at Node.js 22, the oldest version in package.json engines, so the type check rejects newer Node.js APIs.",
+      "description": "Keep @types/node at Node.js 22, the oldest major version in package.json engines, so the type check rejects newer Node.js APIs.",
       "matchDepNames": ["@types/node"],
       "allowedVersions": "22.x"
     },
