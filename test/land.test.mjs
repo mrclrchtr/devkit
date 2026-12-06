@@ -436,8 +436,20 @@ describe("devkit land", () => {
     writeFileSync(join(feature, "stray.txt"), "stray\n");
     const untracked = land("--", "true");
     assert.equal(untracked.status, 1);
-    assert.match(untracked.stderr, /uncommitted or untracked files before landing/);
+    assert.match(
+      untracked.stderr,
+      /uncommitted or untracked files before landing; .*\n {2}\?\? stray\.txt {2}\(modified less than 1 min ago\)\n/,
+    );
     rmSync(join(feature, "stray.txt"));
+
+    // The setting hides untracked files from a plain `git status --porcelain`.
+    git(feature, "config", "status.showUntrackedFiles", "no");
+    mkdirSync(join(feature, "docs"));
+    writeFileSync(join(feature, "docs", "scan.pdf"), "pdf\n");
+    const hidden = land("--", "true");
+    assert.equal(hidden.status, 1);
+    assert.match(hidden.stderr, /\n {2}\?\? docs\/ {2}\(modified less than 1 min ago\)\n/);
+    rmSync(join(feature, "docs"), { recursive: true });
 
     git(feature, "reset", "-q", "--hard", "main");
     const empty = land("--", "true");

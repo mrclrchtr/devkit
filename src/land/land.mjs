@@ -47,7 +47,7 @@
  * closing keywords of the landed messages name, removing the labels of
  * `remove-labels` in the `[land]` table; it does not run them.
  */
-import { existsSync, realpathSync } from "node:fs";
+import { existsSync, lstatSync, realpathSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 
@@ -56,6 +56,7 @@ import { CONFIG_FILE, loadConfig } from "../config.mjs";
 import { git, runGit, worktreeOf } from "../git.mjs";
 import { indent, plural, tail } from "../text.mjs";
 import { closeCommand, closedIssues, issueName } from "./closing-refs.mjs";
+import { dirtyLines, statusEntries } from "./dirty.mjs";
 import { acquireLandLock } from "./lock.mjs";
 import { undoneBaseCommits } from "./revert-guard.mjs";
 import { runStep, stopReason } from "./step.mjs";
@@ -125,12 +126,49 @@ function toPattern(source, name) {
   }
 }
 
-function assertClean(when) {
-  if (git(["status", "--porcelain"])) {
+/**
+ * The uncommitted and untracked entries of the worktree at `target`, with
+ * untracked files listed as `-u<untracked>` selects. An explicit mode
+ * overrides `status.showUntrackedFiles = no`, which would hide them.
+ */
+function statusOf(target, untracked) {
+  // Untrimmed: the status of a path changed only in the work tree starts with a space.
+  const status = runGit([
+    "-C",
+    target,
+    "status",
+    "--porcelain",
+    "-z",
+    `-u${untracked}`,
+    "--no-renames",
+  ]);
+  if (status.error || status.status !== 0) {
     throw new Error(
-      `The worktree has uncommitted or untracked files ${when}; commit or remove them first (see git status). ${MAIN} unchanged.`,
+      `git status failed in ${target}; ${MAIN} unchanged. Repair that worktree, then run land again.\n${tail(status.stderr || status.error?.message || "", 20)}`,
     );
   }
+  return statusEntries(status.stdout);
+}
+
+/**
+ * Refuse a worktree with uncommitted or untracked files and name them. An
+ * untracked directory is one entry, whose age is that of its own modification
+ * time, so a large untracked tree does not fill the list.
+ */
+function assertClean(when) {
+  const root = git(["rev-parse", "--show-toplevel"]);
+  const entries = statusOf(root, "normal");
+  if (entries.length === 0) return;
+  const mtimeOf = (path) => {
+    try {
+      return lstatSync(join(root, path)).mtimeMs;
+    } catch {
+      return undefined;
+    }
+  };
+  throw new Error(
+    `The worktree has uncommitted or untracked files ${when}; commit or remove them first (they may belong to another session). ${MAIN} unchanged.\n${indent(dirtyLines(entries, mtimeOf, Date.now()).join("\n"))}`,
+  );
 }
 
 /**
@@ -144,18 +182,10 @@ function blockingChanges(target, ...revisions) {
   const changed = git(["diff", "--name-only", "-z", "--no-renames", ...revisions, "--"])
     .split("\0")
     .filter(Boolean);
-  // Untrimmed: the status of a path changed only in the work tree starts with a space.
-  const status = runGit(["-C", target, "status", "--porcelain", "-z", "-uall", "--no-renames"]);
-  if (status.status !== 0) {
-    throw new Error(
-      `git status failed in ${target}; ${MAIN} unchanged. Repair that worktree, then run land again.\n${tail(status.stderr, 20)}`,
-    );
-  }
   const overlaps = (a, b) => a === b || a.startsWith(`${b}/`) || b.startsWith(`${a}/`);
-  return status.stdout
-    .split("\0")
-    .map((entry) => entry.slice(3))
-    .filter((path) => path && changed.some((other) => overlaps(path, other)));
+  return statusOf(target, "all")
+    .map((entry) => entry.path)
+    .filter((path) => changed.some((other) => overlaps(path, other)));
 }
 
 /** The advice and path list that end both errors about blocking changes. */

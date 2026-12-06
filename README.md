@@ -113,7 +113,11 @@ Every step must pass; any failure leaves `main` unchanged.
   before it looks for `main`'s worktree and prints the `git config` command
   that repairs each.
 - **Clean worktree.** Uncommitted and untracked files block landing, so a check
-  cannot pass on files that are not part of the landed commits.
+  cannot pass on files that are not part of the landed commits. The refusal
+  names up to 20 of them, untracked ones with the age of their modification
+  time, so files that another session put there stand out. An untracked
+  directory is one entry; its time changes only when entries are added to it or
+  removed from it.
 - **`--expect <n>`** stops unless exactly `n` commits are ahead of `main`, so
   unrelated work on the branch never lands by accident.
 - **Commits.** Each message runs through the repository's `commit-msg` hook,
