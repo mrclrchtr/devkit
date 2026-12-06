@@ -23,7 +23,11 @@ pull request and push to `main`, so they pass or fail as on a laptop
 
 - **`devkit commits check`** runs the `commit-msg` hook on every message and
   the `pre-push` hook over the commits, which scans them for secrets (see
-  [`devkit commits check`](commits.md#devkit-commits-check)).
+  [`devkit commits check`](commits.md#devkit-commits-check)). The
+  [Hook Baseline](hook-baseline.md)'s `commit-msg` hook runs devkit from
+  `node_modules`, so the job installs the repository's dependencies first,
+  as above, and runs the installed devkit; `pnpm dlx` or `npx` without an
+  install fails.
 - **`hk check --all`** runs the checks that need only the files: the top-level
   `steps` and the repository's `check` hook. It is also the landing's check
   (`devkit land -- "mise exec -- hk check --all --quiet"`); a further check

@@ -110,10 +110,10 @@ jobs:
         env:
           MISE_EXEC_AUTO_INSTALL: "false"
         run: |
-          need=$(tr '\n' ' ' < docs/reference/hook-baseline.md | grep -oE '@mrclrchtr/devkit. +[0-9]+\.[0-9]+\.[0-9]+' | head -n 1 | grep -oE '[0-9.]+$' || true)
+          need=$(sed -nE 's/^local minimumDevkitVersion = "([0-9]+\.[0-9]+\.[0-9]+)"$/\1/p' pkl/hk.pkl)
           have=$(mise exec -- npm view @mrclrchtr/devkit version --prefer-online)
           if [ -z "$need" ]; then
-            echo "::error::docs/reference/hook-baseline.md names no @mrclrchtr/devkit version; nothing is tagged. Name the version the Hook Baseline needs and push a new Release Commit."
+            echo "::error::pkl/hk.pkl sets no minimumDevkitVersion; nothing is tagged. Set the @mrclrchtr/devkit version the Hook Baseline needs and push a new Release Commit."
             exit 1
           fi
           if [ "$(printf '%s\n' "$need" "$have" | sort -V | head -n 1)" != "$need" ]; then

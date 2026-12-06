@@ -6,7 +6,7 @@ The `commit-msg` hook now checks messages with devkit's commitlint configuration
 
 ### ⚠ BREAKING CHANGES
 
-* The `commit-msg` hook runs `node_modules/.bin/devkit commit-msg`, so it needs `@mrclrchtr/devkit` 1.3.0 or newer among the repository's dependencies. Add or raise it, for example `pnpm add -D @mrclrchtr/devkit@^1.3.0`. Without `node_modules` only this step fails. ([#32](https://github.com/mrclrchtr/devkit/issues/32))
+* The `commit-msg` hook runs `node_modules/.bin/devkit commit-msg`, so it needs `@mrclrchtr/devkit` 1.3.0 or newer among the repository's dependencies. Add or raise it, for example `pnpm add -D @mrclrchtr/devkit@^1.3.0`. Without `node_modules` only this step fails; a CI job that runs `devkit commits check` through `pnpm dlx` or `npx` without installing the repository's dependencies fails too, so install them first. ([#32](https://github.com/mrclrchtr/devkit/issues/32))
 * The `commit-msg` steps `check-conventional-commit` and `breaking-type` are gone; the single step is now `commitlint`. Remove overrides of the old steps and the repository's own commitlint step from `hk.pkl`:
 
   ```pkl

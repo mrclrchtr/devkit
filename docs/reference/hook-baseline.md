@@ -18,8 +18,13 @@ the Pkl module `pkl/hk.pkl`, released as the Pkl package `devkit` with the
 - **commit-msg.** The `commitlint` step runs
   `node_modules/.bin/devkit commit-msg` (see
   [Commit messages](commits.md#commit-messages)), so it needs `@mrclrchtr/devkit` 1.3.0
-  or newer among the repository's dependencies. Without `node_modules` only
-  this step fails.
+  or newer among the repository's dependencies, installed; `devkit commits
+  check` and `devkit land` run it too, in CI as well. Before it runs devkit,
+  the step checks the installed version: with an older devkit, it fails and
+  names the version it needs and the installed one; without devkit in
+  `node_modules`, it names the missing install. Renovate proposes the npm
+  update and the Hook Baseline update in separate pull requests, so merge the
+  npm update first.
 - **Install hooks.** `post-checkout` (branch switches), `post-merge`
   (including `git pull`), and `post-rewrite` (rebases) run the repository's
   install command.

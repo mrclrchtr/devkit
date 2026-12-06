@@ -104,10 +104,38 @@ local function installDependencies(installCommand: String): Config.Step = new {
   stomp = true
 }
 
+/// The oldest `@mrclrchtr/devkit` that has every command this module runs.
+/// CI reads it before a pkl release and refuses one while npm lacks it.
+local minimumDevkitVersion = "1.3.0"
+
+// Renovate updates this module and the npm package in separate pull requests,
+// so a repository can run this module with an older devkit or without
+// node_modules. An older devkit prints only its usage for an unknown command,
+// and a missing one only `not found`; this names the version and the fix. It
+// reads package.json, which every devkit version has. A step passes it in its
+// environment, so hk shows a one-line command.
+local devkitVersionCheck: Mapping<String, String> = new {
+  ["DEVKIT_VERSION_CHECK"] = """
+    const need = process.argv[1];
+    const file = "node_modules/@mrclrchtr/devkit/package.json";
+    let have;
+    try { have = JSON.parse(require("fs").readFileSync(file, "utf8")).version; } catch {}
+    const parts = (v) => v.split(/[.+-]/).slice(0, 3).map(Number);
+    // The first differing field decides; NaN, from a version that is no number, fails.
+    const order = have && (parts(have).map((n, i) => n - parts(need)[i]).find((d) => d !== 0) ?? 0);
+    if (order >= 0) process.exit(0);
+    console.error(have
+      ? `The Hook Baseline needs @mrclrchtr/devkit >= ${need} (installed: ${have}); raise it in package.json and run the repository's install command.`
+      : `The Hook Baseline needs @mrclrchtr/devkit >= ${need} in node_modules; add it to the repository's dependencies and run its install command.`);
+    process.exit(1);
+    """
+}
+
 /// The commit-message rules of devkit's commitlint configuration, which the
 /// `@mrclrchtr/devkit` package in `node_modules` ships with its `commit-msg`
-/// command. Without `node_modules` only this step fails.
+/// command.
 local commitlint: Config.Step = new {
+  env = devkitVersionCheck
   // hk inserts the path unquoted.
-  check = #"node_modules/.bin/devkit commit-msg "{{commit_msg_file}}""#
+  check = #"node -e "$DEVKIT_VERSION_CHECK" \#(minimumDevkitVersion) && node_modules/.bin/devkit commit-msg "{{commit_msg_file}}""#
 }

@@ -26,7 +26,7 @@ You are the editor: git-cliff writes a commit list, you turn it into notes the u
 
    A unit is releasable when its list has a `feat`, `fix`, `perf`, or `revert` commit, or a breaking one (`!` or a `BREAKING CHANGE:` footer). A commit that changes both `pkl/` and other files counts for both. Release the unit the user named. When the user named none and both are releasable, show both lists and ask which unit to release first; one Release Commit releases one unit. When neither is releasable, report that and stop.
 
-   When both are releasable, release npm first: `verify` refuses a pkl Release Commit while npm lacks the `@mrclrchtr/devkit` version that `docs/reference/hook-baseline.md` names.
+   When both are releasable, release npm first: `verify` refuses a pkl Release Commit while npm lacks the `@mrclrchtr/devkit` version that `minimumDevkitVersion` in `pkl/hk.pkl` names.
 4. Run `node bin/devkit.mjs release prepare` for npm or `node bin/devkit.mjs release prepare --unit pkl` for pkl, with `--version X.Y.Z` only when the user named a version. The first pkl release, when no `pkl-v` tag exists, is `--unit pkl --version 1.0.0`. Keep the output: the draft and the commit range are your input.
 5. On an error, report it verbatim and stop.
 
