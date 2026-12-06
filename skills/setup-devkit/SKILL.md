@@ -40,7 +40,7 @@ Report per area: changed, kept by the maintainer's answer, or already matching, 
 Target, in the repository's mise configuration (`mise.toml` or `.mise.toml`):
 
 - `[settings] minimum_release_age = "7d"`.
-- `[tools]` pins `hk` (2.15.0 or newer) and `gitleaks` to exact versions: an existing pin, or what `mise latest <tool>` prints once the release age is set. A gitleaks from another source, such as an npm package, moves to mise.
+- `[tools]` pins `hk` and `gitleaks` to exact versions: an existing pin, or what `mise latest <tool>` prints once the release age is set. `hk` needs 2.15.0 or newer: when the existing pin or `mise latest hk` is older, pin `hk = "2.15.0"`. An exact version installs despite `minimum_release_age`. A gitleaks from another source, such as an npm package, moves to mise.
 - The task that installs the Git hooks:
 
   ```toml
