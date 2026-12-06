@@ -10,6 +10,11 @@ ignorePatterns = [".agents/", ".pi/", "skills-lock.json"]
 [lint]
 ignorePatterns = [".agents/", ".pi/"]
 
+# process.exit() can cut off output still being written to a pipe, such as an
+# agent's tool call. A rule with a message, so the report names the fix.
+[lint.rules]
+"no-restricted-properties" = ["error", { object = "process", property = "exit", message = "It can cut off output still being written to a pipe; set process.exitCode and return." }]
+
 # Every step land runs under the Land Lock goes through runStep in
 # src/land/step.mjs, which limits its time and stops its whole process group,
 # so a hung step cannot hold the lock forever.
