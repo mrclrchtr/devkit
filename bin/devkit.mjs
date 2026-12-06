@@ -2,6 +2,7 @@
 import { commitsCheck, USAGE as COMMITS_CHECK_USAGE } from "../src/commits/check.mjs";
 import { docsLinks, USAGE as DOCS_LINKS_USAGE } from "../src/docs/links.mjs";
 import { runFailures, USAGE as RUN_FAILURES_USAGE } from "../src/github/run-failures.mjs";
+import { runWatch, USAGE as RUN_WATCH_USAGE } from "../src/github/run-watch.mjs";
 import { land, USAGE as LAND_USAGE } from "../src/land/land.mjs";
 import { releaseCreate, USAGE as CREATE_USAGE } from "../src/release/create.mjs";
 import { releasePlanCommand, USAGE as PLAN_USAGE } from "../src/release/plan.mjs";
@@ -17,6 +18,7 @@ const COMMANDS = {
   "commits check": [commitsCheck, COMMITS_CHECK_USAGE],
   "docs links": [docsLinks, DOCS_LINKS_USAGE],
   "github run failures": [runFailures, RUN_FAILURES_USAGE],
+  "github run watch": [runWatch, RUN_WATCH_USAGE],
   "release prepare": [releasePrepare, PREPARE_USAGE],
   "release plan": [releasePlanCommand, PLAN_USAGE],
   "release create": [releaseCreate, CREATE_USAGE],

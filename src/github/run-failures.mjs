@@ -135,11 +135,15 @@ export function runFailures(argv, log = console.log) {
   if (!runId) return;
   const repo = currentRepository();
   const run = ghJson(["api", `repos/${repo}/actions/runs/${runId}`]);
-  const attempt = options.attempt ?? run.run_attempt;
-  log(`Run ${runId} attempt ${attempt}: ${run.status} ${run.conclusion ?? ""} (${run.html_url})`);
+  printRunFailures(repo, run, options.attempt ?? run.run_attempt, log);
+}
+
+/** Print the Run Failures of one attempt of `run`, a workflow run of the REST API. */
+export function printRunFailures(repo, run, attempt, log) {
+  log(`Run ${run.id} attempt ${attempt}: ${run.status} ${run.conclusion ?? ""} (${run.html_url})`);
   const { jobs } = ghJson([
     "api",
-    `repos/${repo}/actions/runs/${runId}/attempts/${attempt}/jobs?per_page=100`,
+    `repos/${repo}/actions/runs/${run.id}/attempts/${attempt}/jobs?per_page=100`,
   ]);
   const failed = jobs.filter((job) => job.conclusion === "failure");
   if (failed.length === 0) {

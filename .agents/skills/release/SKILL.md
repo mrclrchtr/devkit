@@ -16,7 +16,7 @@ You are the editor: git-cliff writes a commit list, you turn it into notes the u
 ## 1. Prepare
 
 1. Work in the worktree that has `main` checked out (`git worktree list`). Run `git pull --ff-only`; stop and report when the tree is dirty.
-2. Confirm CI passed for the tip: `gh run list --workflow ci.yml --commit $(git rev-parse HEAD) --limit 1 --json databaseId,status,conclusion,url`. Wait for a running one with [Watching a run](#watching-a-run). Stop on a failed one and report its excerpts (`node bin/devkit.mjs github run failures <id>`), or on none (the tip is not pushed).
+2. Confirm CI passed for the tip with [Watching a run](#watching-a-run); it returns at once for a finished run. Stop on a failed run and report its excerpts, or on an error that no run exists (the tip is not pushed).
 3. Pick the unit. List each unit's commits since its latest tag:
 
    ```sh
@@ -70,7 +70,7 @@ Done when `git rev-parse origin/main` prints the Release Commit and its subject 
 
 ## 5. Watch CI
 
-1. Wait for the run of the Release Commit with [Watching a run](#watching-a-run); right after the push it can take a minute to appear.
+1. Wait for the run of the Release Commit with [Watching a run](#watching-a-run).
 2. Success for **npm**: confirm `gh release view vX.Y.Z --json url`, then wait for npm, which can lag a few minutes:
 
    ```sh
@@ -96,18 +96,10 @@ Done when `git rev-parse origin/main` prints the Release Commit and its subject 
    ```
 
    Report the release URL.
-3. Failure: print the excerpts with `node bin/devkit.mjs github run failures <id>`, classify the failure as code or transient, and propose the matching row of the recovery table in `docs/release.md`. A pkl release left as a draft or without all four files is finished by `release_sha`; `publish_tag` takes only npm tags.
+3. Failure: from the excerpts the watch printed (`node bin/devkit.mjs github run failures <id>` prints them again), classify the failure as code or transient, and propose the matching row of the recovery table in `docs/release.md`. A pkl release left as a draft or without all four files is finished by `release_sha`; `publish_tag` takes only npm tags.
 
 Done when the run is green and the release is complete (npm: `gh release view vX.Y.Z` succeeds and `npm view @mrclrchtr/devkit version` prints X.Y.Z; pkl: `draft=false`, all four files listed, and the scratch `hk validate` printed `exit=0`), or when a recovery row is proposed to the user.
 
 ## Watching a run
 
-Wait for the CI run of `HEAD` and print only its result; `gh run watch` without a terminal reprints every job on each refresh:
-
-```sh
-sha=$(git rev-parse HEAD)
-until id=$(gh run list --workflow ci.yml --commit "$sha" --limit 1 --json databaseId --jq '.[0].databaseId // empty') && [ -n "$id" ]; do sleep 15; done
-gh run watch "$id" --exit-status --compact -i 30 > /dev/null; echo "run=$id exit=$?"
-```
-
-Give the shell call a timeout of 30 minutes. Exit 0 is a green run; otherwise read `gh run view "$id" --json conclusion,jobs --jq '.conclusion, (.jobs[] | "\(.name) \(.conclusion)")'`.
+Wait for the CI run of `HEAD` with `node bin/devkit.mjs github run watch`; give the shell call a timeout of 35 minutes. Exit 0 is a green run. Exit 1 with a first line `<conclusion> <url>` is a failed run, and the output already holds its excerpts; exit 1 with a `✗` line is an error of the watch itself. Exit 2 means the run was still going after 30 minutes; run `node bin/devkit.mjs github run watch <id>` with the ID from the printed URL again.

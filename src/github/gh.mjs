@@ -2,6 +2,13 @@ import { execFileSync } from "node:child_process";
 
 import { tail } from "../text.mjs";
 
+/** gh output of an error that a later identical request can pass: a 5xx or a broken connection. */
+export const TRANSIENT = /HTTP 5\d\d|stream error|timeout|ECONNRESET/i;
+
+/** Block for `seconds`; the commands are synchronous, so they wait without a timer. */
+export const sleep = (seconds) =>
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, seconds * 1000);
+
 /**
  * Run the GitHub CLI and return stdout. Transient GitHub errors are retried,
  * because a single HTTP 5xx or stream error should not fail a command.
@@ -17,11 +24,10 @@ export function gh(args, { input, retries = 3 } = {}) {
       });
     } catch (error) {
       const detail = String(error.stderr || error.message);
-      const transient = /HTTP 5\d\d|stream error|timeout|ECONNRESET/i.test(detail);
-      if (!transient || attempt >= retries) {
+      if (!TRANSIENT.test(detail) || attempt >= retries) {
         throw new Error(`gh ${args.join(" ")}: ${tail(detail, 20)}`, { cause: error });
       }
-      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, attempt * 5000);
+      sleep(attempt * 5);
     }
   }
 }
