@@ -522,9 +522,11 @@ the Pkl module `pkl/hk.pkl`, released as the Pkl package `devkit` with the
   The scan needs one range: a `git push` that updates several refs at once
   fails; push them one at a time. `devkit commits check` and `devkit land` run
   this hook over their range.
-- **commit-msg.** hk's `check-conventional-commit` and `breaking-type`, which
-  allows `!` or a `BREAKING CHANGE:` footer only on `feat`, `fix`, `perf`,
-  `refactor`, and `revert`, because the marker forces a major release.
+- **commit-msg.** The `commitlint` step runs
+  `node_modules/.bin/devkit commit-msg` (see
+  [Commit messages](#commit-messages)), so it needs `@mrclrchtr/devkit` 1.3.0
+  or newer among the repository's dependencies. Without `node_modules` only
+  this step fails.
 - **Install hooks.** `post-checkout` (branch switches), `post-merge`
   (including `git pull`), and `post-rewrite` (rebases) run the repository's
   install command.
@@ -599,14 +601,12 @@ run = "hk install --mise"
 
 hk serves the `hk:` modules itself. The `pkl` CLI and editors need it as an
 external module reader (`pkl eval --external-module-reader 'hk=hk read'
-hk.pkl`), and pkl-lsp does not resolve `hk:` yet. The `breaking-type` step
-sets the environment variable `DEVKIT_BREAKING_TYPE_AWK` to its awk program for
-its own command.
+hk.pkl`), and pkl-lsp does not resolve `hk:` yet.
 
 In an existing repository, the baseline replaces:
 
-- commitlint, by `check-conventional-commit` and `breaking-type`; commitlint
-  rules beyond these have no replacement;
+- the repository's commitlint configuration and `@commitlint/*` dependencies,
+  by the `commitlint` step with devkit's configuration;
 - `detect-private-key`, by gitleaks on the staged content and on the commits
   of a push;
 - fixing on commit (`fix = true` in `pre-commit`), by the read-only pre-commit
@@ -618,7 +618,9 @@ hk installs one Git hook per hook of `hk.pkl`, so a clone runs a hook that a
 new Hook Baseline adds, such as `pre-push`, only after `mise run hooks` again.
 
 devkit's own `hk.pkl` imports `pkl/hk.pkl` by relative path, so its hooks run
-every change of the module before it is released.
+every change of the module before it is released. devkit is not in its own
+`node_modules`, so its `hk.pkl` runs the `commitlint` step as
+`node bin/devkit.mjs commit-msg`.
 
 ## CI
 

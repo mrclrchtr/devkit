@@ -28,7 +28,9 @@ The Hook Baseline contains:
 - the commit-msg hook: hk's `check_conventional_commit` plus the breaking-type
   rule, which allows `!` or a `BREAKING CHANGE` footer only on `feat`, `fix`,
   `perf`, `refactor`, and `revert`, because git-cliff turns the marker into a
-  major release and a change such as `ci!:` does not affect users;
+  major release and a change such as `ci!:` does not affect users
+  (superseded by [ADR 0004](0004-commitlint-shipped-with-devkit.md): commitlint
+  with the configuration devkit ships);
 - `post-checkout` (branch switches), `post-merge`, and `post-rewrite` (rebases)
   hooks that run the repository's install command with a frozen lockfile.
 
@@ -54,8 +56,9 @@ their toolchains differ.
   `installCommand` parameter on every run; and the repository's file no longer
   read as an hk configuration.
 - **Let each repository pick its own fix mode, secret scanner, or commit-message
-  tool.** Rejected: these were the divergences the standard removes. supi drops
-  commitlint, and devkit and supi lose fixing on commit.
+  tool.** Rejected: these were the divergences the standard removes. devkit and
+  supi lose fixing on commit. supi was to drop commitlint; ADR 0004 makes
+  commitlint the tool of every repository instead.
 
 ## Consequences
 
