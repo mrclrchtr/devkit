@@ -4,7 +4,7 @@ on:
   pull_request:
   push:
     branches: [main]
-  # Retries of a release; see `devkit release plan` in README.md.
+  # Retries of a release; see `devkit release plan` in docs/reference/release.md.
   workflow_dispatch:
     inputs:
       release_sha:

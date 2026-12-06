@@ -1,0 +1,157 @@
+# `devkit land`
+
+Land the current worktree branch on local `main`, so that `main` only receives
+commits that passed the checks in their final form.
+
+```sh
+devkit land [--expect <n>] [--each "<command>"] [--allow-undo] [--failure-pattern <regex>] [--retries <n>] [--timeout <min>] -- <check command...>
+```
+
+```mermaid
+flowchart TD
+  A["Undamaged shared Git config; clean worktree on a branch other than main"] --> B["List commits; --expect must match"]
+  B --> C["Run the repository's commit-msg hook on every message and its pre-push hook over the commits"]
+  C --> T["Refuse local changes in main's checkout that overlap the branch"]
+  T --> L["Take the Land Lock (wait while another land holds it)"]
+  L --> D["Rebase onto main (--each runs after every commit)"]
+  D --> E["Refuse reverts of recent main commits, name small ones (unless --allow-undo)"]
+  E --> P["Run the hk pre-commit steps on the changed files"]
+  P --> F["Run the check on the rebased tip"]
+  F --> G["HEAD and worktree unchanged?"]
+  G --> H["Fast-forward main to the checked commit in its worktree"]
+  H -->|"main moved during the check, retries left"| D
+  H --> I["Print the commands that close the issues the landed commits close"]
+```
+
+Every step must pass; any failure leaves `main` unchanged.
+
+- **Shared Git config.** A `git init` that inherits a hook's `GIT_DIR` writes
+  into the config every worktree shares
+  ([jdx/hk#1888](https://github.com/jdx/hk/issues/1888)): `core.bare = true`
+  hides the main checkout, and a `core.worktree` other than the main checkout
+  makes the fast-forward work on another folder's files. land refuses both
+  before it looks for `main`'s worktree and prints the `git config` command
+  that repairs each.
+- **Clean worktree.** Uncommitted and untracked files block landing, so a check
+  cannot pass on files that are not part of the landed commits. The refusal
+  names up to 20 of them, untracked ones with the age of their modification
+  time, so files that another session put there stand out. An untracked
+  directory is one entry; its time changes only when entries are added to it or
+  removed from it.
+- **Local-only files.** `allow-dirty` in the `[land]` table of `devkit.toml`
+  lists files that users keep in the worktree on purpose and never commit,
+  such as personal tool settings, as Git glob pathspecs relative to the
+  repository root (`*` stays within a directory, `**` crosses directories).
+  An untracked file or an unstaged change to a tracked file that matches does
+  not block landing; a staged change to it still does, and so does every other
+  file. land names the files it keeps out of the landed commits, rebases with
+  `git rebase --autostash`, which applies their changes again after the rebase
+  and also after an abort, without the stash stack that all worktrees share,
+  and leaves them in place whatever the outcome. The pre-commit steps and the
+  check run with them in the worktree, and `--each` with the untracked ones
+  only, so list only files that no check reads.
+  land refuses a landing whose rebase would change one of them, that is when
+  the branch or `main` changes the same path, and names it.
+- **`--expect <n>`** stops unless exactly `n` commits are ahead of `main`, so
+  unrelated work on the branch never lands by accident. On a mismatch it names
+  the commits whose patch `main` already has under other hashes, as when `main`
+  was rewritten after they landed, and suggests `git rebase main` to drop them.
+- **Commits.** Each message runs through the repository's `commit-msg` hook,
+  and the commits of `main..HEAD` through its hk `pre-push` hook, as in
+  [`devkit commits check`](commits.md#devkit-commits-check), so commits made with
+  `--no-verify` meet the repository's own rules, and the Hook Baseline scans
+  every commit for secrets. It warns, as `devkit commits check` does, about a
+  breaking commit that counts for several Release Units.
+- **Main's checkout.** Uncommitted and untracked files in the worktree that
+  has `main` checked out stop the landing before the rebase when the branch
+  changes the same paths, because `git merge --ff-only` would refuse them after
+  the checks; the error names the paths. Changes to other paths stay and do
+  not block.
+- **Land Lock.** One land per repository runs from the rebase to the
+  fast-forward; another land waits, printing which branch, worktree, and
+  process holds the lock, again every minute. The lock is the file
+  `devkit-land.lock` in the Git common directory
+  (`git rev-parse --git-common-dir`), shared by all worktrees. Every land
+  releases it when it ends, also when it fails. A land takes over the lock of a
+  process that no longer runs, or whose process ID now belongs to a process
+  that started after the lock was taken (`ps -o lstart`). The lock only saves checks: the
+  fast-forward still refuses a `main` that moved, so a lost race never lands an
+  unchecked commit.
+- **`--timeout <min>`** (default 15) limits each step that runs while land
+  holds the Land Lock: the rebase (with `--each`, the limit applies once per
+  commit), the pre-commit steps, and the check. A step that runs longer gets
+  SIGTERM and, 10 seconds later, SIGKILL; land stops with `main` unchanged and
+  releases the lock, so a hung test does not block every later land. Each step
+  runs as its own process group and session, so the signals reach every
+  process it started, and the step has no terminal to prompt on. Land forwards
+  SIGINT, SIGTERM, and SIGHUP to the group, so Ctrl-C still stops it. Decimals
+  are allowed (`--timeout 0.5`).
+- **Rebase.** A conflict or a failing `--each` command aborts the rebase and
+  leaves the branch as it was; the error names the conflicting files or the
+  failing commit.
+- **`--each "<command>"`** runs a fast check after every rebased commit
+  (`git rebase --exec`), so every landed commit passes it, not only the tip.
+  It runs without the repository-local Git variables (`git rev-parse
+  --local-env-vars`, except the config overrides `GIT_CONFIG_PARAMETERS` and
+  `GIT_CONFIG_COUNT`) that `git rebase --exec`
+  exports in a linked worktree, so a test that runs `git` in a fixture
+  repository does not reach this one.
+- **Revert guard.** A branch built on a `main` that moved (for example squashed
+  with `git reset --soft main` or amended onto it) carries the reverse of
+  `main`'s new commits. If the branch reverses at least 80 % of the lines (at
+  least 10) that one of the last 30 `main` commits added, deleted, or changed
+  in total, land stops: it deletes the lines the commit added or adds back the
+  lines it deleted, in the same file. A reversed line does not count when the branch adds (or deletes)
+  the same text at another place that reverses no recent commit, so moving
+  recent code passes and moving it back does not. Lines with fewer than three
+  letters or digits, such as `}`, do not count, and neither does a line deleted
+  and added in the same file. The comparison ignores rename detection and the
+  user's diff settings. Below the threshold land does not stop: when the
+  branch reverses every countable line of a recent `main` commit, it prints a
+  notice with the commit and its files before the checks run, because a
+  deliberate one-line fix is what a later branch undoes without knowing.
+  `--allow-undo` permits an intended revert and silences the notice.
+- **Pre-commit steps.** In a repository with `hk.pkl`, land runs
+  `hk run pre-commit --check --from-ref main --to-ref HEAD` through mise: the
+  read-only steps of the pre-commit hook on every file the branch changes, so
+  commits made with `--no-verify` meet them too. The Hook Baseline's gitleaks
+  step scans only the staged content there; the `pre-push` hook above scans the
+  commits. The check command need not repeat these steps.
+- **Check.** A single argument runs through the shell (`-- "a && b"`); several
+  arguments run as one program without a shell. Its output streams; on failure
+  the error repeats the last 20 lines, or only the lines matching
+  `--failure-pattern`. land runs the check on every landing and keeps no
+  results, because only the check knows what it reads besides the tree (env
+  files, local services, tool versions). To skip work that already passed on
+  the same files, name a check that reuses its own results: hk steps with
+  [`cache = true`](https://hk.jdx.dev/configuration.html) (and `cache_inputs`
+  for what they read beyond their files), or a script that reruns only what
+  did not pass on an unchanged tree.
+- **Defaults.** `--each`, `--failure-pattern`, and `--timeout` default to the `[land]` table
+  of `devkit.toml`; the check is named on every call, because it depends on the
+  change.
+- **Fast-forward.** `main` moves to the exact commit that was checked, in the
+  worktree that has `main` checked out. If it fails because local changes in
+  its checkout that appeared during the check overlap the branch, the error
+  names the paths.
+- **`--retries <n>`** (default 1): when `main` moved during the check, for
+  example by a `git pull` in its checkout, land prints the commits that arrived
+  and starts again at the rebase, so the checks pass on the new `main` before it
+  moves; it stops as usual on a conflict, a revert, or a failed check. After `n`
+  retries it stops with the commits that arrived; `--retries 0` stops at the
+  first move.
+- **Closed issues.** GitHub closes an issue that a closing keyword names
+  (`Closes #8`, `fixes: owner/repo#8`, `Resolves https://github.com/owner/repo/issues/8`)
+  only when the commit is pushed. After the fast-forward, land prints a
+  `gh issue close` command for each issue the landed messages close; with
+  `remove-labels` in `devkit.toml`, each is followed by
+  `gh issue edit --remove-label` for those labels.
+  It does not run them, so it needs neither `gh` nor the network. Without
+  closing keywords it prints nothing more.
+
+Examples:
+
+```sh
+devkit land --expect 2 --each "pnpm typecheck" -- pnpm verify
+devkit land -- "bun run lint && bun run test"
+```

@@ -7,10 +7,13 @@ import { fileURLToPath } from "node:url";
 
 import { CONFIG_FILE, loadConfig, SCHEMA } from "../src/config.mjs";
 
-it("documents every devkit.toml key in the README example, and the example is valid", () => {
-  const readme = readFileSync(fileURLToPath(new URL("../README.md", import.meta.url)), "utf8");
-  const example = /^```toml\n([\s\S]*?)^```/m.exec(readme)[1];
-  const directory = mkdtempSync(join(tmpdir(), "devkit-readme-test-"));
+it("documents every devkit.toml key in the reference example, and the example is valid", () => {
+  const reference = readFileSync(
+    fileURLToPath(new URL("../docs/reference/configuration.md", import.meta.url)),
+    "utf8",
+  );
+  const example = /^```toml\n([\s\S]*?)^```/m.exec(reference)[1];
+  const directory = mkdtempSync(join(tmpdir(), "devkit-reference-test-"));
   try {
     writeFileSync(join(directory, CONFIG_FILE), example);
 

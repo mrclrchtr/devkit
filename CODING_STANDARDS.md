@@ -5,7 +5,7 @@ Rules for review that no automated check enforces. Bun's linter, formatter, and 
 ## Commands
 
 - A command does one job of the standard stack that several repositories need. A value that differs between repositories is a key of `devkit.toml`, with a default that suits a repository without the file.
-- Every option, `devkit.toml` key, and environment variable a command reads or sets is described in `README.md` in the same commit.
+- Every option, `devkit.toml` key, and environment variable a command reads or sets is described in `docs/reference/` in the same commit. `README.md` introduces devkit to its users and links there; it does not list every option.
 - A behavior that was not part of the task is named in the commit message, not only found in the diff.
 - A command checks everything it can before its first change, and a destructive step comes last.
 

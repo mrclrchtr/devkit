@@ -1,0 +1,34 @@
+# CI
+
+A repository's CI runs the checks of [`devkit land`](land.md) on every
+pull request and push to `main`, so they pass or fail as on a laptop
+([ADR 0003](../adr/0003-ci-runs-the-land-checks.md)):
+
+```yaml
+- uses: actions/checkout@<sha> # v7
+  with:
+    # devkit commits check reads the commits of the range.
+    fetch-depth: 0
+    persist-credentials: false
+- uses: jdx/mise-action@<sha> # v5
+- run: pnpm install --frozen-lockfile
+- name: Check the commits
+  env:
+    FROM_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+    TO_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+  run: mise exec -- pnpm exec devkit commits check --from "$FROM_SHA" --to "$TO_SHA"
+- name: Run hk checks
+  run: mise exec -- hk check --all
+```
+
+- **`devkit commits check`** runs the `commit-msg` hook on every message and
+  the `pre-push` hook over the commits, which scans them for secrets (see
+  [`devkit commits check`](commits.md#devkit-commits-check)).
+- **`hk check --all`** runs the checks that need only the files: the top-level
+  `steps` and the repository's `check` hook. It is also the landing's check
+  (`devkit land -- "mise exec -- hk check --all --quiet"`); a further check
+  goes into the `check` hook, so CI runs it only through `hk check --all`, not
+  in a job of its own.
+- **Other jobs.** A check that needs its own environment, such as an
+  operating-system matrix, a database, or end-to-end tests, stays a job of its
+  own.
