@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { commitsCheck, USAGE as COMMITS_CHECK_USAGE } from "../src/commits/check.mjs";
+import { commitMsg, USAGE as COMMIT_MSG_USAGE } from "../src/commits/commit-msg.mjs";
 import { docsLinks, USAGE as DOCS_LINKS_USAGE } from "../src/docs/links.mjs";
 import { runFailures, USAGE as RUN_FAILURES_USAGE } from "../src/github/run-failures.mjs";
 import { runWatch, USAGE as RUN_WATCH_USAGE } from "../src/github/run-watch.mjs";
@@ -15,6 +16,7 @@ const COMMANDS = {
   "worktree add": [addWorktree, ADD_USAGE],
   "worktree remove": [removeWorktree, REMOVE_USAGE],
   land: [land, LAND_USAGE],
+  "commit-msg": [commitMsg, COMMIT_MSG_USAGE],
   "commits check": [commitsCheck, COMMITS_CHECK_USAGE],
   "docs links": [docsLinks, DOCS_LINKS_USAGE],
   "github run failures": [runFailures, RUN_FAILURES_USAGE],

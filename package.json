@@ -25,6 +25,8 @@
     "terraform:lock": "terraform -chdir=infra/env/prod providers lock -platform=linux_amd64 -platform=darwin_arm64"
   },
   "dependencies": {
+    "@commitlint/cli": "21.3.0",
+    "@commitlint/config-conventional": "21.3.0",
     "smol-toml": "1.9.1"
   },
   "devDependencies": {

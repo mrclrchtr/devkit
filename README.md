@@ -211,6 +211,42 @@ devkit land --expect 2 --each "pnpm typecheck" -- pnpm verify
 devkit land -- "bun run lint && bun run test"
 ```
 
+## `devkit commit-msg`
+
+Check one commit message file against the shared commit-message rules with
+commitlint. The [Hook Baseline](#hook-baseline)'s `commit-msg` hook runs it on
+every commit, and [`devkit commits check`](#devkit-commits-check) and
+[`devkit land`](#devkit-land) through that hook on every message of their
+range.
+
+```sh
+devkit commit-msg <file>
+```
+
+### Commit messages
+
+The rules are devkit's commitlint configuration
+(`src/commits/commitlint.config.mjs`); a repository needs no commitlint
+configuration or `@commitlint/*` dependency of its own:
+
+- **config-conventional.** The rules of
+  [`@commitlint/config-conventional`](https://github.com/conventional-changelog/commitlint/tree/master/%40commitlint/config-conventional):
+  a Conventional Commits title of at most 100 characters whose description
+  starts in lower case and ends without `.`, and body and footer lines of at
+  most 100 characters, except lines with a URL and trailers with an email
+  address such as `Co-authored-by:`. Put a name that starts in upper case in
+  backticks: ``feat: `Owner` list``.
+- **Blank line after the title.** An error, not a warning: without it Git
+  joins the second line into the title.
+- **Breaking marker.** `!` or a `BREAKING CHANGE:` footer only on `feat`,
+  `fix`, `perf`, `refactor`, and `revert`, because git-cliff turns the marker
+  into a major release. Only a line that starts with the token counts; a bullet
+  such as `* BREAKING CHANGE:` does not.
+
+commitlint skips comment lines, everything below the scissors line of
+`git commit --verbose`, and the titles Git writes, such as `fixup!`, merges,
+and reverts.
+
 ## `devkit commits check`
 
 Check the commits of a range against the repository's hooks: every message

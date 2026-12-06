@@ -1,5 +1,5 @@
 // The Hook Baseline (pkl/hk.pkl) provides the shared steps, the read-only
-// pre-commit hook, the commit-msg checks, and the install hooks; this file adds
+// pre-commit hook, the commit-msg check, and the install hooks; this file adds
 // devkit's own steps and hooks.
 amends "hk:/Config.pkl"
 
@@ -99,6 +99,14 @@ local ciLikeEnv = new Mapping<String, String> {
 
 // --no-progress keeps bun's log readable without a TTY.
 hooks = (devkit.hooks("bun install --frozen-lockfile --no-progress")) {
+  // devkit is not in its own node_modules; its commit-msg command is bin/devkit.mjs.
+  ["commit-msg"] {
+    steps {
+      ["commitlint"] = new Step {
+        check = #"node bin/devkit.mjs commit-msg "{{commit_msg_file}}""#
+      }
+    }
+  }
   // `hk check --all` (CI): the shared steps plus the slower project checks.
   ["check"] {
     fix = false
