@@ -70,8 +70,7 @@ function hooks(installCommand: String): Mapping<String, Config.Hook> = new {
   }
   ["commit-msg"] {
     steps {
-      ["check-conventional-commit"] = Builtins.check_conventional_commit
-      ["breaking-type"] = breakingType
+      ["commitlint"] = commitlint
     }
   }
   ["post-checkout"] {
@@ -105,39 +104,10 @@ local function installDependencies(installCommand: String): Config.Step = new {
   stomp = true
 }
 
-local breakingType: Config.Step = new {
-  env {
-    ["DEVKIT_BREAKING_TYPE_AWK"] = breakingTypeProgram
-  }
+/// The commit-message rules of devkit's commitlint configuration, which the
+/// `@mrclrchtr/devkit` package in `node_modules` ships with its `commit-msg`
+/// command. Without `node_modules` only this step fails.
+local commitlint: Config.Step = new {
   // hk inserts the path unquoted.
-  check = #"awk "$DEVKIT_BREAKING_TYPE_AWK" "{{commit_msg_file}}""#
+  check = #"node_modules/.bin/devkit commit-msg "{{commit_msg_file}}""#
 }
-
-/// Allows `!` or a `BREAKING CHANGE:` footer only on feat, fix, perf, refactor,
-/// and revert. git-cliff turns a breaking marker into a major release, so only
-/// a type that changes installed behavior may carry one; this follows the rule
-/// in supi's `commitlint.config.mjs`. A footer is a line that starts with
-/// `BREAKING CHANGE:` or `BREAKING-CHANGE:`; a bullet such as
-/// `* BREAKING CHANGE:` is no Conventional Commits footer and does not count.
-///
-/// The program travels in an environment variable of the step, so hk's log
-/// shows the short command instead of the whole program on every commit.
-///
-/// POSIX awk (BSD awk, mawk, busybox, GNU awk): no `\w`, `{n}`, or `[[:space:]]`.
-/// It skips the titles hk's check-conventional-commit skips. Never write `{#`
-/// here: hk reads it as Tera syntax.
-local breakingTypeProgram = #"""
-/^# -+ >8 -+$/ { exit }
-/^#/ { next }
-!seen { if ($0 ~ /^[ \t\r]*$/) next; header = $0; seen = 1; next }
-/^BREAKING[ -]CHANGE:/ { footer = 1 }
-END {
-  if (header ~ /^((fixup|squash|amend)! |Merge |Revert ")/) exit 0
-  if (!footer && header !~ /^[A-Za-z0-9_-]+(\([^)]*\))?!:/) exit 0
-  type = header
-  sub(/[(!:].*/, "", type)
-  if (type ~ /^(feat|fix|perf|refactor|revert)$/) exit 0
-  print "breaking change marker on type \"" type "\": only feat, fix, perf, refactor, and revert may use ! or a BREAKING CHANGE footer, because it forces a major release" > "/dev/stderr"
-  exit 1
-}
-"""#
