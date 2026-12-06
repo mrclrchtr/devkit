@@ -1,5 +1,38 @@
 # Changelog
 
+## [2.0.0](https://github.com/mrclrchtr/devkit/compare/pkl-v1.0.0...pkl-v2.0.0) (2026-12-06)
+
+The `commit-msg` hook now checks messages with devkit's commitlint configuration through `devkit commit-msg`, which adds length, case, full-stop, and blank-line rules to the Conventional Commits check.
+
+### ⚠ BREAKING CHANGES
+
+* The `commit-msg` hook runs `node_modules/.bin/devkit commit-msg`, so it needs `@mrclrchtr/devkit` 1.3.0 or newer among the repository's dependencies. Add or raise it, for example `pnpm add -D @mrclrchtr/devkit@^1.3.0`. Without `node_modules` only this step fails. ([#32](https://github.com/mrclrchtr/devkit/issues/32))
+* The `commit-msg` steps `check-conventional-commit` and `breaking-type` are gone; the single step is now `commitlint`. Remove overrides of the old steps and the repository's own commitlint step from `hk.pkl`:
+
+  ```pkl
+  // before
+  hooks = (devkit.hooks("pnpm install --frozen-lockfile")) {
+    ["commit-msg"] {
+      steps {
+        ["check-conventional-commit"] { ... }
+        ["commitlint"] { check = "pnpm exec commitlint --edit {{commit_msg_file}}" }
+      }
+    }
+  }
+
+  // after
+  hooks = devkit.hooks("pnpm install --frozen-lockfile")
+  ```
+
+  Remove the repository's `commitlint.config.*` and its `@commitlint/*` dependencies too; devkit ships the configuration.
+
+### commit-msg
+
+* A message is now rejected when it breaks a rule of [`@commitlint/config-conventional`](https://github.com/conventional-changelog/commitlint/tree/master/%40commitlint/config-conventional): a title longer than 100 characters, a description that starts in upper case or ends with `.`, or a body or footer line longer than 100 characters (lines with a URL and trailers with an email address such as `Co-authored-by:` are exempt). Put a name that starts in upper case in backticks: ``feat: `Owner` list``.
+* A message without a blank line after the title is rejected, because Git would join the second line into the title.
+* `!` or a `BREAKING CHANGE:` footer is still accepted only on `feat`, `fix`, `perf`, `refactor`, and `revert`; a bullet such as `* BREAKING CHANGE:` in the body still does not count.
+* Comment lines, everything below the scissors line of `git commit --verbose`, and titles Git writes (`fixup!`, merges, reverts) are still skipped.
+
 ## [1.0.0](https://github.com/mrclrchtr/devkit/releases/tag/pkl-v1.0.0) (2026-12-05)
 
 The first release of the Hook Baseline as the Pkl package `devkit`: shared commit checks, a secret scan over every pushed commit, and dependency installs after pulls and checkouts, for any repository whose `hk.pkl` imports it. It needs hk 2.15.0 or newer.
