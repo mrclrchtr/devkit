@@ -13,6 +13,7 @@ Rules for review that no automated check enforces. Bun's linter and formatter, h
 
 - An error states what failed, what is unchanged (`main unchanged`), and the next step for the reader.
 - An error that repeats tool output keeps its end, bounded to a fixed number of lines.
+- A step that only warns reports its own failure as the warning; it never stops the command.
 
 ## Tests
 
@@ -30,4 +31,5 @@ Rules for review that no automated check enforces. Bun's linter and formatter, h
 ## Comments and documents
 
 - A comment states why the code is as it is; the code states what it does.
+- A change that makes a command run a tool updates every comment and document that says where the tool runs; search the repository for the tool's name, beyond the diff.
 - Documents use the terms of `GLOSSARY.md`.
