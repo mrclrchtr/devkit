@@ -1,7 +1,9 @@
 // GitHub closes an issue named by a closing keyword in a commit message only
 // when the commit reaches the default branch on GitHub. In a repository whose
 // `main` only the maintainer pushes, that is later than the landing, so land
-// names the issues and the commands that close them now.
+// names the issues and the commands that close them now. It also names the
+// commands that list the open issues they block: those learn only from a
+// comment what shipped, which can differ from the plan they waited for.
 
 // The closing keywords and reference forms GitHub documents, plus the issue
 // URL form it also honors; the trailing lookahead keeps `#5x` and
@@ -39,11 +41,20 @@ export function closedIssues(messages) {
 const quote = (word) =>
   /^[\w./:@%+=,-]+$/u.test(word) ? word : `'${word.replaceAll("'", "'\\''")}'`;
 
+const targetOf = ({ repo, number }) => `${number}${repo ? ` -R ${quote(repo)}` : ""}`;
+
 /** The shell command that closes an issue and removes `labels` from it. */
-export function closeCommand({ repo, number }, labels = []) {
-  const target = `${number}${repo ? ` -R ${quote(repo)}` : ""}`;
+export function closeCommand(issue, labels = []) {
+  const target = targetOf(issue);
   const close = `gh issue close ${target}`;
   if (labels.length === 0) return close;
   const remove = labels.map((label) => `--remove-label ${quote(label)}`).join(" ");
   return `${close} && gh issue edit ${target} ${remove}`;
 }
+
+/**
+ * The shell command that lists the URLs of the open issues that `issue` blocks
+ * through GitHub's issue dependencies, also those in other repositories.
+ */
+export const blockedCommand = (issue) =>
+  `gh issue view ${targetOf(issue)} --json blocking --jq ${quote('.blocking.nodes[] | select(.state == "OPEN") | .url')}`;

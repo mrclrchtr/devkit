@@ -21,7 +21,7 @@ flowchart TD
   G --> H["Fast-forward main to the checked commit in its worktree"]
   H -->|"main moved during the check, retries left"| D
   H --> W["In a Numbered Worktree, switch to its Worktree Branch at main and delete the landed branch"]
-  W --> I["Print the commands that close the issues the landed commits close"]
+  W --> I["Print the commands that close the issues the landed commits close and list the issues they block"]
 ```
 
 Every step must pass; any failure leaves `main` unchanged.
@@ -156,7 +156,11 @@ Every step must pass; any failure leaves `main` unchanged.
   only when the commit is pushed. After the fast-forward, land prints a
   `gh issue close` command for each issue the landed messages close; with
   `remove-labels` in `devkit.toml`, each is followed by
-  `gh issue edit --remove-label` for those labels.
+  `gh issue edit --remove-label` for those labels. Then it prints, for each
+  issue, a `gh issue view --json blocking` command that lists the open issues
+  it blocks through GitHub's issue dependencies, also in other repositories:
+  each of them gets a comment on what shipped, because that can differ from
+  the plan it waited for.
   It does not run them, so it needs neither `gh` nor the network. Without
   closing keywords it prints nothing more.
 

@@ -59,7 +59,8 @@
  *
  * It then prints the `gh` commands that close the issues the
  * closing keywords of the landed messages name, removing the labels of
- * `remove-labels` in the `[land]` table; it does not run them.
+ * `remove-labels` in the `[land]` table, and the commands that list the open
+ * issues they block; it does not run them.
  */
 import { existsSync, lstatSync, realpathSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
@@ -70,7 +71,7 @@ import { CONFIG_FILE, loadConfig } from "../config.mjs";
 import { git, listWorktrees, runGit, worktreeOf } from "../git.mjs";
 import { indent, plural, tail } from "../text.mjs";
 import { worktreeBranch } from "../worktree/worktree.mjs";
-import { closeCommand, closedIssues, issueName } from "./closing-refs.mjs";
+import { blockedCommand, closeCommand, closedIssues, issueName } from "./closing-refs.mjs";
 import { dirtyLines, statusEntries } from "./dirty.mjs";
 import { acquireLandLock } from "./lock.mjs";
 import { undoneBaseCommits } from "./revert-guard.mjs";
@@ -710,6 +711,8 @@ export async function land(argv, log = console.log) {
       [
         `→ landed commits close ${issues.map(issueName).join(", ")}; close them now:`,
         ...issues.map((issue) => `  ${closeCommand(issue, labels)}`),
+        "→ list the open issues they block; for each, draft a comment on what shipped (ADR, release, consequences for consumers) and post it once the user agrees:",
+        ...issues.map((issue) => `  ${blockedCommand(issue)}`),
       ].join("\n"),
     );
   }

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { closeCommand, closedIssues } from "../src/land/closing-refs.mjs";
+import { blockedCommand, closeCommand, closedIssues } from "../src/land/closing-refs.mjs";
 
 describe("closing references", () => {
   it("finds the forms GitHub closes, once each, in order", () => {
@@ -36,6 +36,13 @@ describe("closing references", () => {
     assert.equal(
       closeCommand({ repo: "o/r", number: 8 }, ["claimed", "in progress"]),
       "gh issue close 8 -R o/r && gh issue edit 8 -R o/r --remove-label claimed --remove-label 'in progress'",
+    );
+  });
+
+  it("builds the gh command that lists the open issues an issue blocks", () => {
+    assert.equal(
+      blockedCommand({ repo: "o/r", number: 8 }),
+      `gh issue view 8 -R o/r --json blocking --jq '.blocking.nodes[] | select(.state == "OPEN") | .url'`,
     );
   });
 });

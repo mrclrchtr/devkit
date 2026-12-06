@@ -66,7 +66,8 @@ pnpm exec devkit worktree remove <N>
 - **A second landing** in the same repository waits until the first one ends.
 - **Closed issues.** After the landing, `devkit land` prints a
   `gh issue close` command for each issue the landed commits close
-  (`Closes #8`).
+  (`Closes #8`) and a command that lists the open issues it blocks, which
+  get a comment on what shipped.
 
 [`devkit land`](docs/reference/land.md) describes every step and option.
 
