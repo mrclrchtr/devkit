@@ -88,6 +88,9 @@ pnpm exec devkit worktree remove <N>
 
 `devkit` without arguments prints every command with its options.
 
+[CHANGELOG.md](CHANGELOG.md) lists the changes of each version, breaking
+changes first with their migration steps.
+
 ## Configuration
 
 A repository may override devkit's defaults in an optional `devkit.toml` at its

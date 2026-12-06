@@ -5,3 +5,6 @@ remove-labels = ["claimed"]
 [release]
 # The Hook Baseline's Pkl package is the pkl Release Unit (pkl-v* tags).
 pkl = "pkl"
+# The npm package ships its CHANGELOG.md, so an installed version carries its
+# release notes and migration steps.
+verify = 'tar -tzf "$DEVKIT_TARBALL" | grep -qx package/CHANGELOG.md'
