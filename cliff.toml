@@ -28,7 +28,7 @@ body = """
 ### {{ group | striptags | trim }}
 
 {% for commit in group_commits -%}
-* {% if commit.scope %}**{{ commit.scope }}:** {% endif %}{{ commit.message | split(pat="\n") | first | trim }} ([{{ commit.id | truncate(length=7, end="") }}]({{ repo }}/commit/{{ commit.id }})){% for footer in commit.footers %}{% if footer.token | lower == "closes" or footer.token | lower == "fixes" %}, closes [#{{ footer.value | trim_start_matches(pat="#") }}]({{ repo }}/issues/{{ footer.value | trim_start_matches(pat="#") }}){% endif %}{% endfor %}
+* {% if commit.scope %}**{{ commit.scope }}:** {% endif %}{{ commit.message | split(pat="\n") | first | trim }} ([{{ commit.id | truncate(length=7, end="") }}]({{ repo }}/commit/{{ commit.id }})){% for footer in commit.footers %}{% set token = footer.token | lower %}{% if token == "closes" or token == "fixes" or token == "refs" %}, {% if token == "refs" %}refs{% else %}closes{% endif %} [#{{ footer.value | trim_start_matches(pat="#") }}]({{ repo }}/issues/{{ footer.value | trim_start_matches(pat="#") }}){% endif %}{% endfor %}
 {% endfor -%}
 {% endif -%}
 {% endfor %}
