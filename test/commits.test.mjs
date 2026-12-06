@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, it } from "node:test";
@@ -22,7 +22,10 @@ afterEach(() => {
  * A stand-in for mise accepts `hk run commit-msg <file>` for `feat` messages
  * only, and `hk run pre-push --from-ref <from> --to-ref <to>` when no commit of
  * the range has `leak` in its message; while `no-pre-push` exists, hk.pkl has
- * no pre-push hook.
+ * no pre-push hook. Its `git-cliff <range> --context` counts a `!:` subject as
+ * breaking for the pkl unit when the commit changes `pkl/`, and for the npm
+ * unit when it changes other files; it logs each call to `cliff.log` beside
+ * the repository and fails while `cliff-fail` exists.
  */
 function fixture() {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "devkit-commits-test-")));
@@ -36,6 +39,13 @@ function fixture() {
     "  [ -f no-pre-push ] && { echo \"Error: Hook 'pre-push' not found. Defined hooks: check\"; exit 1; }",
     '  git log --format=%s "$7..$9" | grep -q leak && { echo "WRN leaks found: 1"; exit 1; }',
     "  exit 0",
+    'elif [ "$1 $2 $3" = "exec -- git-cliff" ]; then',
+    '  echo "$*" >> ../cliff.log',
+    '  [ -f cliff-fail ] && { echo "git-cliff: no repository"; exit 1; }',
+    '  case "$*" in *--include-path*) paths="pkl" ;; *) paths=". :(exclude)pkl" ;; esac',
+    "  ids=$(git log --format='%H %s' \"$4\" -- $paths |",
+    '    awk \'$2 ~ /!:$/ { printf "%s{\\"id\\":\\"%s\\",\\"breaking\\":true}", (n++ ? "," : ""), $1 }\')',
+    '  echo "[{\\"commits\\":[$ids]}]"',
     "else",
     "  exit 2",
     "fi",
@@ -64,7 +74,7 @@ function fixture() {
       env,
       encoding: "utf8",
     });
-  return { repo, base, wip, last, commit, check };
+  return { repo, git, base, wip, last, commit, check };
 }
 
 describe("devkit commits check", () => {
@@ -118,6 +128,53 @@ describe("devkit commits check", () => {
 
     assert.equal(result.status, 0, result.stderr);
     assert.match(result.stdout, /pre-push hook accepts HEAD\^\.\.HEAD\./);
+  });
+
+  it("warns about a breaking commit that counts for several Release Units", () => {
+    const { repo, git, last, commit, check } = fixture();
+    const single = check("--from", last);
+    const cliffRanForOneUnit = existsSync(join(repo, "..", "cliff.log"));
+    writeFileSync(join(repo, "devkit.toml"), '[release]\npkl = "pkl"\n');
+    mkdirSync(join(repo, "pkl"));
+    commit("pkl/a.pkl", "feat(pkl)!: only the pkl unit");
+    writeFileSync(join(repo, "pkl", "b.pkl"), "b\n");
+    git("add", "pkl/b.pkl");
+    commit("c.txt", "feat!: both units");
+
+    const result = check("--from", last);
+
+    assert.equal(single.status, 0, single.stderr);
+    assert.equal(cliffRanForOneUnit, false);
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(
+      result.stdout,
+      /! These breaking commits count for several Release Units, .*\n {2}\w+ feat!: both units \(npm, pkl\)$/m,
+    );
+    assert.doesNotMatch(result.stdout, /only the pkl unit/);
+  });
+
+  it("warns and passes when git-cliff fails", () => {
+    const { repo, wip, check } = fixture();
+    writeFileSync(join(repo, "devkit.toml"), '[release]\npkl = "pkl"\n');
+    writeFileSync(join(repo, "cliff-fail"), "");
+
+    const result = check("--from", wip);
+
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(
+      result.stdout,
+      /! No commit was checked for breaking more than one Release Unit:\n {2}git-cliff failed:\n.*no repository/,
+    );
+  });
+
+  it("warns and passes when devkit.toml is invalid", () => {
+    const { repo, wip, check } = fixture();
+    writeFileSync(join(repo, "devkit.toml"), "[release]\npkl = 1\n");
+
+    const result = check("--from", wip);
+
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stdout, /! No commit was checked .*\n.*release\.pkl must be/);
   });
 
   it("warns and passes when hk.pkl has no pre-push hook", () => {

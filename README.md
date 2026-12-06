@@ -124,7 +124,8 @@ Every step must pass; any failure leaves `main` unchanged.
   and the commits of `main..HEAD` through its hk `pre-push` hook, as in
   [`devkit commits check`](#devkit-commits-check), so commits made with
   `--no-verify` meet the repository's own rules, and the Hook Baseline scans
-  every commit for secrets.
+  every commit for secrets. It warns, as `devkit commits check` does, about a
+  breaking commit that counts for several Release Units.
 - **Main's checkout.** Uncommitted and untracked files in the worktree that
   has `main` checked out stop the landing before the rebase when the branch
   changes the same paths, because `git merge --ff-only` would refuse them after
@@ -275,6 +276,12 @@ devkit commits check --from <commit> [--to <commit>]
   `hk run pre-push --from-ref <from> --to-ref <to>` with mise, as a push of
   these commits would. Without `hk.pkl`, or when `hk.pkl` has no `pre-push`
   hook, it warns and runs none.
+- **Release Units.** With more than one Release Unit (`release.pkl` in
+  `devkit.toml`), it warns about a breaking commit that counts for several of
+  them, because each unit gets a major release; usually one commit should
+  carry the breaking change of one unit. git-cliff decides with each unit's
+  path filter, as `devkit release prepare` does. When git-cliff fails or
+  `devkit.toml` is invalid, it warns and checks none.
 - **Errors.** It reports the rejections of both hooks, each with the end of
   the hook's output.
 - **CI.** The local hooks only cover commits made and pushed with the hooks

@@ -130,6 +130,12 @@ function pklUnit(directory) {
 
 export const UNIT_NAMES = KINDS.map((kind) => kind.name);
 
+/** Every unit that the `[release]` table `release` enables. */
+export const releaseUnits = (release) =>
+  KINDS.filter((kind) => !kind.enabledBy || release[kind.enabledBy]).map((kind) =>
+    releaseUnit(release, kind.name),
+  );
+
 /**
  * The unit `name` of the `[release]` table `release`; an error names an
  * unknown unit or a pkl unit that the table does not enable.

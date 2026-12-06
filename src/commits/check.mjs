@@ -17,7 +17,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 
+import { loadConfig } from "../config.mjs";
 import { git, runGit } from "../git.mjs";
+import { miseExec, outputTail } from "../mise.mjs";
+import { releaseUnits } from "../release/units.mjs";
 import { indent, plural, tail } from "../text.mjs";
 
 export const USAGE = "Usage: devkit commits check --from <commit> [--to <commit>]";
@@ -82,6 +85,55 @@ export function prePushResult(from, to) {
   return { failure: indent(tail(output, 15)) };
 }
 
+/**
+ * A warning about the commits of `from..to` that git-cliff counts as breaking
+ * for more than one Release Unit, so each of those units gets a major release,
+ * or undefined. git-cliff decides both what is breaking and which unit a
+ * commit counts for, as the release preparation does. A repository with one
+ * unit runs no git-cliff. The check only advises, so a failure of it, such as
+ * an invalid devkit.toml or a git-cliff that fails, is a warning too.
+ */
+export function breakingAcrossUnits(from, to) {
+  let unitsOf;
+  try {
+    unitsOf = breakingUnits(from, to);
+  } catch (error) {
+    return `No commit was checked for breaking more than one Release Unit:\n${indent(error.message)}`;
+  }
+  const commits = [...unitsOf]
+    .filter(([, names]) => names.length > 1)
+    .map(([sha, names]) => `${git(["log", "-1", "--format=%h %s", sha])} (${names.join(", ")})`);
+  if (commits.length === 0) return undefined;
+  return `These breaking commits count for several Release Units, and each of them gets a major release; split a commit that breaks only one unit (git rebase -i ${from}):\n${indent(commits.join("\n"))}`;
+}
+
+/** The names of the Release Units each breaking commit of `from..to` counts for, by SHA. */
+function breakingUnits(from, to) {
+  const root = git(["rev-parse", "--show-toplevel"]);
+  const units = releaseUnits(loadConfig(root).release);
+  const unitsOf = new Map();
+  if (units.length < 2) return unitsOf;
+  for (const unit of units) {
+    const result = miseExec(["git-cliff", `${from}..${to}`, "--context", ...unit.cliffArgs], {
+      cwd: root,
+      env: unit.cliffEnv,
+    });
+    if (result.status !== 0) throw new Error(`git-cliff failed:\n${outputTail(result)}`);
+    let releases;
+    try {
+      releases = JSON.parse(result.stdout);
+    } catch (error) {
+      throw new Error(`git-cliff printed no JSON context: ${error.message}`, { cause: error });
+    }
+    for (const release of releases) {
+      for (const commit of release.commits ?? []) {
+        if (commit.breaking) unitsOf.set(commit.id, [...(unitsOf.get(commit.id) ?? []), unit.name]);
+      }
+    }
+  }
+  return unitsOf;
+}
+
 const isCommit = (ref) =>
   runGit(["rev-parse", "--verify", "--quiet", `${ref}^{commit}`]).status === 0;
 
@@ -112,6 +164,7 @@ export function commitsCheck(argv, log = console.log) {
     from === undefined
       ? { skipped: `${values.to} is a root commit, so no pre-push hook ran.` }
       : prePushResult(from, values.to);
+  const unitWarning = from === undefined ? undefined : breakingAcrossUnits(from, values.to);
   const errors = [];
   if (rejected.length > 0) {
     errors.push(
@@ -129,5 +182,6 @@ export function commitsCheck(argv, log = console.log) {
   } else {
     log(`✓ The pre-push hook accepts ${from}..${values.to}.`);
   }
+  if (unitWarning) log(`! ${unitWarning}`);
   if (errors.length > 0) throw new Error(errors.join("\n"));
 }

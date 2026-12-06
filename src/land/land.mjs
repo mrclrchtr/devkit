@@ -51,7 +51,7 @@ import { existsSync, lstatSync, realpathSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 
-import { prePushResult, rejectedMessages } from "../commits/check.mjs";
+import { breakingAcrossUnits, prePushResult, rejectedMessages } from "../commits/check.mjs";
 import { CONFIG_FILE, loadConfig } from "../config.mjs";
 import { git, runGit, worktreeOf } from "../git.mjs";
 import { indent, plural, tail } from "../text.mjs";
@@ -469,6 +469,8 @@ export async function land(argv, log = console.log) {
     );
   }
   if (prePush.skipped) log(`! ${prePush.skipped}`);
+  const unitWarning = breakingAcrossUnits(MAIN, "HEAD");
+  if (unitWarning) log(`! ${unitWarning}`);
 
   // Checked before the rebase, so neither it nor the checks run for a landing
   // whose fast-forward would fail. The rebase can only drop paths whose change

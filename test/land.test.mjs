@@ -581,6 +581,26 @@ describe("devkit land", () => {
     assert.equal(existsSync(join(feature, "ran")), false);
   });
 
+  it("warns about a breaking commit that counts for several Release Units and lands", () => {
+    const { main, feature, commit, land, head } = fixture();
+    // A stand-in for mise whose git-cliff counts HEAD as breaking for every unit.
+    const bin = join(main, "..", "bin");
+    standIn(bin, "mise", [
+      'case "$*" in *git-cliff*) echo "[{\\"commits\\":[{\\"id\\":\\"$(git rev-parse HEAD)\\",\\"breaking\\":true}]}]" ;; esac',
+    ]);
+    const env = { PATH: `${bin}:${process.env.PATH}` };
+    commit(feature, "devkit.toml", '[release]\npkl = "pkl"\n', "feat!: change both units");
+
+    const result = land({ env }, "--", "true");
+
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(
+      result.stdout,
+      /! These breaking commits count for several Release Units, .*\n {2}\w+ feat!: change both units \(npm, pkl\)/,
+    );
+    assert.equal(head(main), head(feature));
+  });
+
   it("takes each and failure-pattern from devkit.toml unless the command line sets them", () => {
     const { main, feature, commit, land, head } = fixture();
     commit(
