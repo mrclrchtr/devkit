@@ -20,8 +20,12 @@ The lock that lets one **Land** of a repository run at a time, from the rebase t
 _Avoid_: Merge queue, land mutex
 
 **Numbered Worktree**:
-A linked Git worktree in the sibling directory `<repository>-wtN`, on a branch of the same name, where `N` is the next free number. It is the standard place to work, but not a condition to **Land**.
+A linked Git worktree in the sibling directory `<repository>-wtN`, on its **Worktree Branch**, where `N` is the next free number. It is the standard place to work, but not a condition to **Land**.
 _Avoid_: Feature branch, checkout
+
+**Worktree Branch**:
+The branch `<repository>-wtN` of a **Numbered Worktree**, named like its directory. After a **Land** from another branch, the worktree returns to it at `main`.
+_Avoid_: Default branch (GitHub's term for `main`), home branch
 
 **Release Commit**:
 A commit on `main` that releases version `X.Y.Z` of one **Release Unit**: its subject is exactly `chore: release X.Y.Z` for the npm packages or `chore(pkl): release X.Y.Z` for the Pkl package, the unit's changelog starts with a section for `X.Y.Z` with notes, and for the npm packages their manifests carry `X.Y.Z`. Pushing it releases `X.Y.Z`; the unit's tag, `vX.Y.Z` or `pkl-vX.Y.Z`, consumes the version.

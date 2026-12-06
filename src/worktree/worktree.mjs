@@ -1,6 +1,7 @@
 /**
  * Create and remove Numbered Worktrees: a linked worktree in the sibling
- * directory `<repository>-wtN` on a branch of the same name.
+ * directory `<repository>-wtN` on a branch of the same name, its Worktree
+ * Branch.
  *
  * `add` takes the next free number, trusts the worktree's mise configuration,
  * installs the dependencies its lockfile names, and runs the `setup` commands
@@ -37,6 +38,16 @@ export const REMOVE_USAGE = "Usage: devkit worktree remove <N> [--force]";
 export function worktreeNumber(name) {
   const match = /-wt([1-9]\d*)$/.exec(name);
   return match ? Number(match[1]) : null;
+}
+
+/**
+ * The Worktree Branch of the worktree at `root`, `<repository>-wtN`, when the
+ * worktree is the Numbered Worktree of that name; null otherwise.
+ */
+export function worktreeBranch(root, worktrees) {
+  const name = basename(root);
+  const number = worktreeNumber(name);
+  return number !== null && name === `${basename(worktrees[0].path)}-wt${number}` ? name : null;
 }
 
 function options(argv, config, usage) {

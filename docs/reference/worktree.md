@@ -1,7 +1,9 @@
 # `devkit worktree`
 
 Create and remove numbered worktrees: a linked worktree in the sibling
-directory `<repository>-wtN` on a branch of the same name.
+directory `<repository>-wtN` on a branch of the same name, its Worktree
+Branch. After a landing from another branch,
+[`devkit land`](land.md) switches the worktree back to it.
 
 ```sh
 devkit worktree add [--base <ref>]

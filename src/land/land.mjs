@@ -50,7 +50,14 @@
  * pre-commit steps, the check) stops after `--timeout <min>` minutes (default
  * 15), so a hung step cannot hold the lock forever.
  *
- * After the fast-forward it prints the `gh` commands that close the issues the
+ * After the fast-forward, in a Numbered Worktree that landed another branch, it
+ * moves the Worktree Branch `<repository>-wtN` to the landed commit, switches
+ * to it, and deletes the landed branch, so the next change does not start on a
+ * branch named after the landed one. It leaves a Worktree Branch with commits
+ * that `main` lacks, or one checked out elsewhere, and says why; a missing one
+ * it creates.
+ *
+ * It then prints the `gh` commands that close the issues the
  * closing keywords of the landed messages name, removing the labels of
  * `remove-labels` in the `[land]` table; it does not run them.
  */
@@ -60,8 +67,9 @@ import { parseArgs } from "node:util";
 
 import { breakingAcrossUnits, prePushResult, rejectedMessages } from "../commits/check.mjs";
 import { CONFIG_FILE, loadConfig } from "../config.mjs";
-import { git, runGit, worktreeOf } from "../git.mjs";
+import { git, listWorktrees, runGit, worktreeOf } from "../git.mjs";
 import { indent, plural, tail } from "../text.mjs";
+import { worktreeBranch } from "../worktree/worktree.mjs";
 import { closeCommand, closedIssues, issueName } from "./closing-refs.mjs";
 import { dirtyLines, statusEntries } from "./dirty.mjs";
 import { acquireLandLock } from "./lock.mjs";
@@ -512,6 +520,71 @@ function expectMismatch(expect, count) {
   ].join("\n  ");
 }
 
+/**
+ * Move the Worktree Branch of this Numbered Worktree to the landed commit,
+ * switch to it, and delete the landed branch. `main` is landed by now, so a
+ * failure only warns. The Worktree Branch moves before the switch, so the switch
+ * changes no file; a ref update that names the old commit leaves a branch that
+ * moved meanwhile alone.
+ */
+function returnToWorktreeBranch(landed, log) {
+  const stay = `the worktree stays on ${landed}`;
+  /** @type {string | null} */
+  let own = null;
+  let old;
+  let moved = false;
+  try {
+    const worktrees = listWorktrees();
+    own = worktreeBranch(git(["rev-parse", "--show-toplevel"]), worktrees);
+    if (!own || own === landed) return;
+    const ref = `refs/heads/${own}`;
+    old = runGit(["rev-parse", "--verify", "--quiet", ref]).stdout.trim();
+    const landedCommit = git(["rev-parse", "HEAD"]);
+    if (old) {
+      const elsewhere = worktrees.find((worktree) => worktree.branch === own);
+      if (elsewhere) {
+        log(
+          `! The Worktree Branch ${own} is checked out in ${elsewhere.path}; ${stay}. Switch that worktree to another branch, then run git switch ${own} here.`,
+        );
+        return;
+      }
+      if (runGit(["merge-base", "--is-ancestor", old, landedCommit]).status !== 0) {
+        log(
+          `! The Worktree Branch ${own} has commits that ${MAIN} lacks, so land leaves it; ${stay}. Land or move them, then run git switch ${own}.`,
+        );
+        return;
+      }
+      git(["update-ref", "-m", `devkit land: ${landed}`, ref, landedCommit, old]);
+      moved = true;
+    }
+    // A failing post-checkout hook sets the exit status of a switch that happened.
+    const switched = runGit(["switch", ...(old ? [] : ["-c"]), own]);
+    if (git(["branch", "--show-current"]) !== own) {
+      throw new Error(tail(`${switched.stdout}\n${switched.stderr}`, 20));
+    }
+  } catch (error) {
+    const name = own ?? "<repository>-wtN";
+    log(
+      `! Could not switch to the Worktree Branch ${name}${moved ? `, which now points at ${MAIN}` : ""}; ${MAIN} is landed, ${stay}. Fix the cause, then run git switch ${name}.\n${indent(error.message)}`,
+    );
+    return;
+  }
+  log(`→ ${old ? "switched to" : "created and switched to"} the Worktree Branch ${own} at ${MAIN}`);
+  // `git branch -d` compares a branch that tracks a remote one with its
+  // upstream, which lacks the rebased commits, so land checks `main` itself.
+  if (runGit(["merge-base", "--is-ancestor", landed, MAIN]).status !== 0) {
+    log(`! ${landed} has commits that ${MAIN} lacks, so land keeps it; land them, then delete it.`);
+    return;
+  }
+  const deleted = runGit(["branch", "-D", landed]);
+  if (deleted.status === 0) log(`→ deleted ${landed}, which ${MAIN} contains`);
+  else {
+    log(
+      `! Could not delete ${landed}; delete it with git branch -D ${landed}.\n${indent(tail(deleted.stderr, 20))}`,
+    );
+  }
+}
+
 const real = (path) => (existsSync(path) ? realpathSync(path) : path);
 
 /**
@@ -630,6 +703,7 @@ export async function land(argv, log = console.log) {
     release();
   }
   log(`✓ ${MAIN} is at ${git(["rev-parse", "--short", MAIN])}`);
+  returnToWorktreeBranch(branch, log);
   if (issues.length > 0) {
     const labels = defaults["remove-labels"] ?? [];
     log(

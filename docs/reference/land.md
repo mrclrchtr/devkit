@@ -20,7 +20,8 @@ flowchart TD
   F --> G["HEAD and worktree unchanged?"]
   G --> H["Fast-forward main to the checked commit in its worktree"]
   H -->|"main moved during the check, retries left"| D
-  H --> I["Print the commands that close the issues the landed commits close"]
+  H --> W["In a Numbered Worktree, switch to its Worktree Branch at main and delete the landed branch"]
+  W --> I["Print the commands that close the issues the landed commits close"]
 ```
 
 Every step must pass; any failure leaves `main` unchanged.
@@ -140,6 +141,16 @@ Every step must pass; any failure leaves `main` unchanged.
   moves; it stops as usual on a conflict, a revert, or a failed check. After `n`
   retries it stops with the commits that arrived; `--retries 0` stops at the
   first move.
+- **Worktree Branch.** In a Numbered Worktree (`<repository>-wtN`) that landed
+  another branch, for example a Renovate branch, land moves the Worktree
+  Branch `<repository>-wtN` to the landed commit, switches to it, and deletes
+  the landed branch, which `main` now contains, so the next change does not
+  start on a branch named after the landed one. Branches of the remote stay.
+  The switch changes no file, because the Worktree Branch moves first. land
+  creates a missing Worktree Branch and leaves one with commits that `main`
+  lacks, or one that another worktree has checked out, and says why. `main` is
+  landed at this point, so a failure here only warns. Other worktrees keep
+  their branch.
 - **Closed issues.** GitHub closes an issue that a closing keyword names
   (`Closes #8`, `fixes: owner/repo#8`, `Resolves https://github.com/owner/repo/issues/8`)
   only when the commit is pushed. After the fast-forward, land prints a

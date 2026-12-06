@@ -40,12 +40,15 @@ afterEach(() => {
   }
 });
 
-/** A repository with `main` checked out and a linked worktree on `feature`, one commit ahead. */
-function fixture() {
+/**
+ * A repository with `main` checked out and a linked worktree on `feature`, one
+ * commit ahead. The names select the directories and the worktree's branch.
+ */
+function fixture({ repository = "main", worktree = "feature", branch = "feature" } = {}) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "devkit-land-test-")));
   directories.push(root);
-  const main = join(root, "main");
-  const feature = join(root, "feature");
+  const main = join(root, repository);
+  const feature = join(root, worktree);
   const env = isolatedEnv();
   const git = (cwd, ...args) => {
     const result = spawnSync("git", args, { cwd, env, encoding: "utf8" });
@@ -61,7 +64,7 @@ function fixture() {
   git(main, "config", "user.name", "Land test");
   git(main, "config", "user.email", "land@example.invalid");
   commit(main, "a.txt", "base\n");
-  git(main, "worktree", "add", "-q", "-b", "feature", feature);
+  git(main, "worktree", "add", "-q", "-b", branch, feature);
   commit(feature, "a.txt", "feature\n");
   // A leading object adds environment variables for this call.
   const land = (...args) => {
@@ -876,6 +879,124 @@ describe("devkit land", () => {
     });
     assert.equal(result.status, 1);
     assert.match(result.stderr, /Run land on a worktree branch other than main, not main/);
+  });
+
+  describe("in a Numbered Worktree", () => {
+    const numbered = (branch) => fixture({ repository: "repo", worktree: "repo-wt1", branch });
+    const current = ({ git, feature }) => git(feature, "branch", "--show-current");
+    const exists = ({ git, main }, name) => git(main, "branch", "--list", name) !== "";
+
+    it("switches to the Worktree Branch at main and deletes the landed branch", () => {
+      const repo = numbered("feature-x");
+      const { main, feature, git, commit, land, head } = repo;
+      const base = head(main);
+      git(main, "branch", "repo-wt1", base);
+      git(main, "branch", "stale", base);
+      // An upstream without the landed commit: `git branch -d` refuses such a branch.
+      git(feature, "branch", "--set-upstream-to", "stale");
+      commit(main, "b.txt", "b\n");
+
+      const result = land("--", "true");
+
+      assert.equal(result.status, 0, result.stderr);
+      assert.match(result.stdout, /switched to the Worktree Branch repo-wt1 at main/);
+      assert.match(result.stdout, /deleted feature-x, which main contains/);
+      assert.equal(current(repo), "repo-wt1");
+      assert.equal(head(feature), head(main));
+      assert.equal(exists(repo, "feature-x"), false);
+    });
+
+    it("switches even when a post-checkout hook fails", () => {
+      const repo = numbered("feature-x");
+      const { main, feature, git, land, head } = repo;
+      git(main, "branch", "repo-wt1", head(main));
+      standIn(join(main, ".git", "hooks"), "post-checkout", ["exit 1"]);
+
+      const result = land("--", "true");
+
+      assert.equal(result.status, 0, result.stderr);
+      assert.equal(current(repo), "repo-wt1");
+      assert.equal(head(feature), head(main));
+      assert.equal(exists(repo, "feature-x"), false);
+    });
+
+    it("keeps the branch of a worktree named after another repository", () => {
+      const repo = fixture({ repository: "repo", worktree: "other-wt1", branch: "feature-x" });
+      const { main, feature, git, land, head } = repo;
+      git(main, "branch", "other-wt1", head(main));
+
+      const result = land("--", "true");
+
+      assert.equal(result.status, 0, result.stderr);
+      assert.doesNotMatch(result.stdout, /Worktree Branch/);
+      assert.equal(current(repo), "feature-x");
+      assert.equal(head(feature), head(main));
+    });
+
+    it("keeps landing on the Worktree Branch itself as before", () => {
+      const repo = numbered("repo-wt1");
+      const { main, feature, land, head } = repo;
+
+      const result = land("--", "true");
+
+      assert.equal(result.status, 0, result.stderr);
+      assert.doesNotMatch(result.stdout, /Worktree Branch/);
+      assert.equal(current(repo), "repo-wt1");
+      assert.equal(head(feature), head(main));
+    });
+
+    it("creates a missing Worktree Branch", () => {
+      const repo = numbered("feature-x");
+      const { main, git, land, head } = repo;
+
+      const result = land("--", "true");
+
+      assert.equal(result.status, 0, result.stderr);
+      assert.match(result.stdout, /created and switched to the Worktree Branch repo-wt1 at main/);
+      assert.equal(current(repo), "repo-wt1");
+      assert.equal(git(main, "rev-parse", "repo-wt1"), head(main));
+      assert.equal(exists(repo, "feature-x"), false);
+    });
+
+    it("leaves a Worktree Branch with commits that main lacks", () => {
+      const repo = numbered("feature-x");
+      const { main, git, land, head } = repo;
+      const own = git(main, "commit-tree", "HEAD^{tree}", "-p", "HEAD", "-m", "feat: own");
+      git(main, "branch", "repo-wt1", own);
+
+      const result = land("--", "true");
+
+      assert.equal(result.status, 0, result.stderr);
+      assert.match(
+        result.stdout,
+        /! The Worktree Branch repo-wt1 has commits that main lacks, so land leaves it; the worktree stays on feature-x\./,
+      );
+      assert.equal(git(main, "rev-parse", "repo-wt1"), own);
+      assert.equal(current(repo), "feature-x");
+      assert.equal(exists(repo, "feature-x"), true);
+      assert.equal(head(main), head(repo.feature));
+    });
+
+    it("leaves a Worktree Branch that another worktree has checked out", () => {
+      const repo = numbered("feature-x");
+      const { main, git, land, head } = repo;
+      const base = head(main);
+      const other = join(main, "..", "other");
+      git(main, "worktree", "add", "-q", "-b", "repo-wt1", other);
+
+      const result = land("--", "true");
+
+      assert.equal(result.status, 0, result.stderr);
+      assert.ok(
+        result.stdout.includes(
+          `! The Worktree Branch repo-wt1 is checked out in ${realpathSync(other)}; the worktree stays on feature-x.`,
+        ),
+        result.stdout,
+      );
+      assert.equal(git(main, "rev-parse", "repo-wt1"), base);
+      assert.equal(current(repo), "feature-x");
+      assert.equal(exists(repo, "feature-x"), true);
+    });
   });
 });
 
