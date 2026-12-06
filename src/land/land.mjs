@@ -4,6 +4,12 @@
  * that has it checked out. Every step must pass, so `main` only receives
  * checked commits.
  *
+ * A worktree with uncommitted or untracked files is refused, except for the
+ * local-only files that `allow-dirty` in the `[land]` table of `devkit.toml`
+ * names: untracked files and unstaged changes to tracked files. Land names them,
+ * keeps them out of the landed commits with `git rebase --autostash`, and
+ * refuses a landing whose rebase would change them.
+ *
  * Before it looks for `main`'s worktree it refuses a shared Git config with
  * `core.bare = true` or a `core.worktree` that is not the checkout of the Git
  * directory, and names the repair.
@@ -131,7 +137,7 @@ function toPattern(source, name) {
  * untracked files listed as `-u<untracked>` selects. An explicit mode
  * overrides `status.showUntrackedFiles = no`, which would hide them.
  */
-function statusOf(target, untracked) {
+function statusOf(target, untracked, pathspecs = []) {
   // Untrimmed: the status of a path changed only in the work tree starts with a space.
   const status = runGit([
     "-C",
@@ -141,6 +147,8 @@ function statusOf(target, untracked) {
     "-z",
     `-u${untracked}`,
     "--no-renames",
+    "--",
+    ...pathspecs,
   ]);
   if (status.error || status.status !== 0) {
     throw new Error(
@@ -150,15 +158,8 @@ function statusOf(target, untracked) {
   return statusEntries(status.stdout);
 }
 
-/**
- * Refuse a worktree with uncommitted or untracked files and name them. An
- * untracked directory is one entry, whose age is that of its own modification
- * time, so a large untracked tree does not fill the list.
- */
-function assertClean(when) {
-  const root = git(["rev-parse", "--show-toplevel"]);
-  const entries = statusOf(root, "normal");
-  if (entries.length === 0) return;
+/** The status lines of `entries` in the worktree at `root`, untracked ones dated. */
+function entryLines(root, entries) {
   const mtimeOf = (path) => {
     try {
       return lstatSync(join(root, path)).mtimeMs;
@@ -166,10 +167,80 @@ function assertClean(when) {
       return undefined;
     }
   };
+  return dirtyLines(entries, mtimeOf, Date.now()).join("\n");
+}
+
+/**
+ * The status entries of the current worktree, split into the local-only files
+ * that the `allow` patterns (Git glob pathspecs) name and the rest. A local-only
+ * file is untracked or changed only in the work tree; a staged change to it is
+ * on its way into a commit and blocks like any other. Git applies the patterns,
+ * so an untracked directory that holds other files besides allowed ones stays
+ * one blocking entry.
+ */
+function worktreeChanges(root, allow) {
+  if (allow.length === 0) return { blocking: statusOf(root, "normal"), kept: [] };
+  const allowed = statusOf(
+    root,
+    "all",
+    allow.map((pattern) => `:(glob)${pattern}`),
+  );
+  const localOnly = ({ code }) => code === "??" || code[0] === " ";
+  const others = statusOf(root, "normal", [
+    ".",
+    ...allow.map((pattern) => `:(exclude,glob)${pattern}`),
+  ]);
+  return {
+    blocking: [...others, ...allowed.filter((entry) => !localOnly(entry))],
+    kept: allowed.filter(localOnly),
+  };
+}
+
+/**
+ * Refuse a worktree with uncommitted or untracked files, other than the
+ * local-only files that `allow` names, and name them. An untracked directory is
+ * one entry, whose age is that of its own modification time, so a large
+ * untracked tree does not fill the list. Returns the local-only files.
+ */
+function assertClean(when, allow) {
+  const root = git(["rev-parse", "--show-toplevel"]);
+  const { blocking, kept } = worktreeChanges(root, allow);
+  if (blocking.length === 0) return kept;
+  const scope =
+    allow.length > 0
+      ? ` besides unstaged local-only files of land.allow-dirty in ${CONFIG_FILE}`
+      : "";
+  const unstage = allow.length > 0 ? ", unstage," : "";
   throw new Error(
-    `The worktree has uncommitted or untracked files ${when}; commit or remove them first (they may belong to another session). ${MAIN} unchanged.\n${indent(dirtyLines(entries, mtimeOf, Date.now()).join("\n"))}`,
+    `The worktree has uncommitted or untracked files ${when}${scope}; commit${unstage} or remove them first (they may belong to another session). ${MAIN} unchanged.\n${indent(entryLines(root, blocking))}`,
   );
 }
+
+/**
+ * Refuse a rebase that would change a local-only file: `git rebase --autostash`
+ * could not apply its change again, or would overwrite the untracked file. Every
+ * path the rebase can change differs between `HEAD` and `main`; the check also
+ * refuses a path that only the branch changed, which the rebase keeps, because
+ * telling the two apart is not worth the risk to the user's file.
+ */
+function assertKeptUntouched(allow) {
+  if (allow.length === 0) return;
+  const root = git(["rev-parse", "--show-toplevel"]);
+  const kept = worktreeChanges(root, allow).kept.map((entry) => entry.path);
+  if (kept.length === 0) return;
+  const changed = git(["diff", "--name-only", "-z", "--no-renames", "HEAD", MAIN, "--"])
+    .split("\0")
+    .filter(Boolean);
+  const touched = kept.filter((path) => changed.some((other) => overlaps(path, other)));
+  if (touched.length > 0) {
+    throw new Error(
+      `The branch or ${MAIN} changes local-only files of land.allow-dirty in ${CONFIG_FILE}, so the rebase cannot keep them; ${MAIN} unchanged. Commit, move, or reset them, then run land again:\n${indent(touched.join("\n"))}`,
+    );
+  }
+}
+
+/** Whether one path is the other or lies inside it. */
+const overlaps = (a, b) => a === b || a.startsWith(`${b}/`) || b.startsWith(`${a}/`);
 
 /**
  * The uncommitted and untracked paths in `target` that the diff of `revisions`
@@ -182,7 +253,6 @@ function blockingChanges(target, ...revisions) {
   const changed = git(["diff", "--name-only", "-z", "--no-renames", ...revisions, "--"])
     .split("\0")
     .filter(Boolean);
-  const overlaps = (a, b) => a === b || a.startsWith(`${b}/`) || b.startsWith(`${a}/`);
   return statusOf(target, "all")
     .map((entry) => entry.path)
     .filter((path) => changed.some((other) => overlaps(path, other)));
@@ -252,7 +322,12 @@ async function rebase(each, timeout, commits) {
   // repository by discovery without the variables.
   const exec = each ? ["--exec", `unset ${repositoryVariables().join(" ")}; ${each}`] : [];
   const limit = each ? timeout * commits : timeout;
-  const result = await runStep("git", ["rebase", MAIN, ...exec], { timeoutMs: limit * 60_000 });
+  // The worktree is clean but for local-only files. --autostash sets their
+  // changes aside in a commit of its own, not on the stash stack that all
+  // worktrees share, and applies them again after the rebase and its abort.
+  const result = await runStep("git", ["rebase", "--autostash", MAIN, ...exec], {
+    timeoutMs: limit * 60_000,
+  });
   if (result.error) {
     throw new Error(`git could not start: ${result.error.message}; ${MAIN} unchanged.`);
   }
@@ -341,11 +416,13 @@ function fastForwardError(target, checked, merge) {
  * the landed messages close.
  */
 async function rebaseCheckAndFastForward(options, log) {
-  const { check, each, allowUndo, failurePattern, retries, timeout, branch, target } = options;
+  const { check, each, allowUndo, failurePattern, retries, timeout, branch, target, allow } =
+    options;
   // A retry rebases again; name each small reverted commit only once.
   const noticed = new Set();
   for (let attempt = 0; ; attempt++) {
     const incoming = git(["rev-list", "--count", `HEAD..${MAIN}`]);
+    assertKeptUntouched(allow);
     log(
       `→ rebase ${branch} onto ${MAIN} (${plural(Number(incoming), "new commit")} on ${MAIN})${each ? `, running \`${each}\` after each commit` : ""}`,
     );
@@ -375,7 +452,7 @@ async function rebaseCheckAndFastForward(options, log) {
     }
 
     await runPreCommit(timeout, log);
-    assertClean("after the pre-commit steps");
+    assertClean("after the pre-commit steps", allow);
 
     const checked = git(["rev-parse", "HEAD"]);
     log(`→ check: ${check.join(" ")}`);
@@ -383,7 +460,7 @@ async function rebaseCheckAndFastForward(options, log) {
     if (git(["rev-parse", "HEAD"]) !== checked) {
       throw new Error(`HEAD moved during the check; ${MAIN} unchanged. Run land again.`);
     }
-    assertClean("after the check");
+    assertClean("after the check", allow);
     // Read before the fast-forward, which empties the range.
     const messages = git(["log", "-z", "--reverse", "--format=%B", `${MAIN}..${checked}`]);
 
@@ -461,7 +538,13 @@ export async function land(argv, log = console.log) {
   }
   const target = worktreeOf(MAIN);
   if (!target) throw new Error(`No worktree has ${MAIN} checked out.`);
-  assertClean("before landing");
+  const allow = defaults["allow-dirty"] ?? [];
+  const kept = assertClean("before landing", allow);
+  if (kept.length > 0) {
+    log(
+      `→ keep local-only files of land.allow-dirty out of the landing:\n${indent(entryLines(git(["rev-parse", "--show-toplevel"]), kept))}`,
+    );
+  }
 
   const commits = git(["log", "--oneline", "--reverse", `${MAIN}..HEAD`]);
   const count = commits ? commits.split("\n").length : 0;
@@ -509,7 +592,7 @@ export async function land(argv, log = console.log) {
   let issues;
   try {
     issues = await rebaseCheckAndFastForward(
-      { ...options, each, failurePattern, timeout, branch, target },
+      { ...options, each, failurePattern, timeout, branch, target, allow },
       log,
     );
   } finally {

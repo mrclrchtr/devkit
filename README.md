@@ -18,6 +18,8 @@ error.
 
 ```toml
 [land]
+# Local-only files that do not block landing (Git glob pathspecs from the root).
+allow-dirty = [".pi/settings.json", ".pi/supi/agents/*/profile.json"]
 # Default for --each.
 each = "pnpm typecheck"
 # Default for --failure-pattern.
@@ -118,6 +120,20 @@ Every step must pass; any failure leaves `main` unchanged.
   time, so files that another session put there stand out. An untracked
   directory is one entry; its time changes only when entries are added to it or
   removed from it.
+- **Local-only files.** `allow-dirty` in the `[land]` table of `devkit.toml`
+  lists files that users keep in the worktree on purpose and never commit,
+  such as personal tool settings, as Git glob pathspecs relative to the
+  repository root (`*` stays within a directory, `**` crosses directories).
+  An untracked file or an unstaged change to a tracked file that matches does
+  not block landing; a staged change to it still does, and so does every other
+  file. land names the files it keeps out of the landed commits, rebases with
+  `git rebase --autostash`, which applies their changes again after the rebase
+  and also after an abort, without the stash stack that all worktrees share,
+  and leaves them in place whatever the outcome. The pre-commit steps and the
+  check run with them in the worktree, and `--each` with the untracked ones
+  only, so list only files that no check reads.
+  land refuses a landing whose rebase would change one of them, that is when
+  the branch or `main` changes the same path, and names it.
 - **`--expect <n>`** stops unless exactly `n` commits are ahead of `main`, so
   unrelated work on the branch never lands by accident.
 - **Commits.** Each message runs through the repository's `commit-msg` hook,

@@ -458,6 +458,97 @@ describe("devkit land", () => {
     assert.equal(head(main), mainBefore);
   });
 
+  /**
+   * A fixture whose `devkit.toml` allows the local-only files `settings.json`
+   * (tracked) and `.local/*.json`, with a local change to each, and a commit on
+   * main that the branch lacks, so land rebases.
+   */
+  function localOnlyFixture() {
+    const repo = fixture();
+    const { main, feature, git, commit } = repo;
+    commit(main, "devkit.toml", "[land]\nallow-dirty = ['settings.json', '.local/*.json']\n");
+    commit(main, "settings.json", "shared\n");
+    git(feature, "rebase", "-q", "main");
+    commit(main, "b.txt", "b\n");
+    writeFileSync(join(feature, "settings.json"), "mine\n");
+    mkdirSync(join(feature, ".local"));
+    writeFileSync(join(feature, ".local", "profile.json"), "{}\n");
+    return repo;
+  }
+
+  it("lands with the local-only files of land.allow-dirty and keeps them in place", () => {
+    const { main, feature, git, land, head } = localOnlyFixture();
+
+    const result = land("--", "test -f b.txt && grep -q mine settings.json");
+
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(
+      result.stdout,
+      /keep local-only files of land\.allow-dirty out of the landing:\n {2} M settings\.json\n {2}\?\? \.local\/profile\.json {2}\(modified less than 1 min ago\)\n/,
+    );
+    assert.equal(head(main), head(feature));
+    assert.equal(git(main, "show", "HEAD:settings.json"), "shared");
+    assert.equal(git(main, "ls-files", ".local"), "");
+    assert.equal(readFileSync(join(feature, "settings.json"), "utf8"), "mine\n");
+    assert.equal(existsSync(join(feature, ".local", "profile.json")), true);
+    assert.equal(git(feature, "stash", "list"), "");
+  });
+
+  it("keeps the local-only files in place when the rebase or the check fails", () => {
+    const { main, feature, git, land, head } = localOnlyFixture();
+    const mainBefore = head(main);
+
+    // A failing --each aborts the rebase, which applies the autostash again.
+    const rebase = land("--each", "false", "--", "true");
+    assert.equal(rebase.status, 1);
+    assert.match(rebase.stderr, /Rebase onto main aborted; main and this branch unchanged/);
+    assert.equal(readFileSync(join(feature, "settings.json"), "utf8"), "mine\n");
+
+    const result = land("--", "false");
+
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /Check failed \(exit 1\); main unchanged/);
+    assert.equal(head(main), mainBefore);
+    assert.equal(readFileSync(join(feature, "settings.json"), "utf8"), "mine\n");
+    assert.equal(git(feature, "stash", "list"), "");
+  });
+
+  it("refuses other changes, staged local-only files, and a rebase that changes them", () => {
+    const { main, feature, git, commit, land, head } = localOnlyFixture();
+    const mainBefore = head(main);
+
+    writeFileSync(join(feature, ".local", "notes.txt"), "notes\n");
+    writeFileSync(join(feature, "a.txt"), "changed\n");
+    const other = land("--", "touch ran");
+    assert.equal(other.status, 1);
+    assert.match(
+      other.stderr,
+      /files before landing besides unstaged local-only files of land\.allow-dirty in devkit\.toml; commit, unstage, or remove them first .*main unchanged\.\n {2} M a\.txt\n {2}\?\? \.local\/ {2}\(modified less than 1 min ago\)\n/,
+    );
+    git(feature, "checkout", "--", "a.txt");
+    rmSync(join(feature, ".local", "notes.txt"));
+
+    git(feature, "add", "settings.json");
+    const staged = land("--", "touch ran");
+    assert.equal(staged.status, 1);
+    assert.match(staged.stderr, /\n {2}M {2}settings\.json\n/);
+    git(feature, "reset", "-q", "settings.json");
+    assert.equal(head(main), mainBefore);
+
+    commit(main, "settings.json", "new shared\n");
+    const mainMoved = head(main);
+    const touched = land("--", "touch ran");
+    assert.equal(touched.status, 1);
+    assert.match(
+      touched.stderr,
+      /The branch or main changes local-only files of land\.allow-dirty in devkit\.toml, so the rebase cannot keep them; main unchanged\..*\n {2}settings\.json\n$/s,
+    );
+    assert.equal(head(main), mainMoved);
+    assert.equal(existsSync(join(feature, "ran")), false);
+    assert.equal(readFileSync(join(feature, "settings.json"), "utf8"), "mine\n");
+    assert.equal(git(feature, "stash", "list"), "");
+  });
+
   it("rejects messages the repository's commit-msg hook rejects", () => {
     const { main, feature, git, commit, land, head } = fixture();
     git(main, "config", "hook.conventional.event", "commit-msg");
@@ -636,7 +727,10 @@ describe("devkit land", () => {
     const result = land("--", "true");
 
     assert.equal(result.status, 1);
-    assert.match(result.stderr, /devkit\.toml: unknown key land\.ech; known keys: each, /);
+    assert.match(
+      result.stderr,
+      /devkit\.toml: unknown key land\.ech; known keys: allow-dirty, each, /,
+    );
     assert.equal(head(main), mainBefore);
   });
 

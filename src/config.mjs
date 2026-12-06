@@ -11,6 +11,7 @@ export const CONFIG_FILE = "devkit.toml";
 // typo does not silently fall back to the default.
 export const SCHEMA = {
   land: {
+    "allow-dirty": "strings",
     each: "string",
     "failure-pattern": "string",
     "remove-labels": "strings",
