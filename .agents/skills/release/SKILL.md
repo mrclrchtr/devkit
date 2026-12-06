@@ -51,6 +51,7 @@ Rewrite the body of the first section of the unit's changelog; keep its heading 
 - Group bullets under `###` headings by hook (`pre-commit`, `commit-msg`, install hooks) or by `steps`, largest first.
 - Each bullet says what changes in that repository's hooks: a step that is added or removed, a commit or message that is now rejected or accepted, a parameter it can now override.
 - A change the repository must make in its `hk.pkl` is breaking; its migration step shows the Pkl lines to change, before and after.
+- Take each migration step from the consumers' `hk.pkl` and `package.json` (AGENTS.md, Consumers): show the lines a consumer really changes, and say when none of them needs a change.
 - When the minimum hk version rises, the first bullet names the new minimum and the `hk` pin to set in `mise.toml`; raising it is breaking.
 
 Done when every commit in the unit's list from step 1.3 is covered by a bullet or deliberately dropped as internal. The draft lists only `feat`, `fix`, `perf`, `revert`, and breaking commits; read every other commit in the range too, because a `chore`, `refactor`, or `docs` commit can change what a user sees.
