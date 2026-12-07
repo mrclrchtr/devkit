@@ -170,7 +170,8 @@ local function installDependencies(installCommand: String): Config.Step = new {
 local minimumDevkitVersion = "1.3.0"
 
 /// The oldest devkit on PATH that the `commitlint` step accepts: the first
-/// that prints its version through `devkit --version`.
+/// that prints its version through `devkit --version`. CI checks it before a
+/// pkl release, as `minimumDevkitVersion`.
 local minimumPathDevkitVersion = "1.4.0"
 
 // Renovate updates this module and the npm package in separate pull requests,
@@ -181,6 +182,8 @@ local minimumPathDevkitVersion = "1.4.0"
 // devkit version has. A repository without package.json pins devkit with mise's
 // npm backend, which puts it on PATH, so a devkit there needs `--version`. A
 // step passes the script in its environment, so hk shows a one-line command.
+// Pkl resolves backslash escapes before Node.js reads the script: write `\\n`
+// for a JavaScript `\n` and `\\`` for a JavaScript `\``.
 local devkitCommitMsg: Mapping<String, String> = new {
   ["DEVKIT_COMMIT_MSG"] = """
     const [need, pathNeed, file] = process.argv.slice(1);
