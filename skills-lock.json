@@ -85,10 +85,10 @@
       "sourceType": "github"
     },
     "improve-codebase-architecture": {
-      "commit": "fe3b143d813e0d9f0b22531e4e4c5f239745d643",
-      "computedHash": "f0820b18426a7d9a6c823a890988ba0ac70bf0fd596d30d7ef07c88558728c23",
+      "commit": "b00ed00aef75caf4722b4b6281105f60945ccb83",
+      "computedHash": "3598cc24f8ff572cd19f9d2e544e0fae1cbd699805d3be07476d5edddb048da0",
       "skillPath": "skills/engineering/improve-codebase-architecture/SKILL.md",
-      "source": "mattpocock/skills",
+      "source": "mrclrchtr/supi",
       "sourceType": "github"
     },
     "retro": {
