@@ -16,6 +16,10 @@ the Pkl module `pkl/hk.pkl`, released as the Pkl package `devkit` with the
 - **Steps.** `check-merge-conflict`, `check-added-large-files`,
   `trailing-whitespace`, and gitleaks on the staged files. hk runs the
   top-level `steps` in the `pre-commit`, `fix`, and `check` hooks.
+  The `check` hook (`hk check --all`) usually runs only as the check of
+  `devkit land`, after its rebase, and in CI; agents verify their work with
+  the repository's own commands. A step meant to reach an agent while it
+  works belongs in `pre-commit`.
 - **pre-push.** gitleaks on every commit of the pushed range
   (`scan = "commits"`), so a secret that a later commit removes still fails.
   The scan needs one range: a `git push` that updates several refs at once
