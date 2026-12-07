@@ -122,6 +122,49 @@ describe("devkit docs links", () => {
     assert.equal(other.status, 0, other.stderr);
   });
 
+  it("checks code-span paths under installed roots against the file system", () => {
+    const links = fixture(
+      {
+        "devkit.toml": "[docs]\ninstalled-roots = ['node_modules/@scope/pkg/']\n",
+        "README.md": [
+          "Read `node_modules/@scope/pkg/docs/a.md:3` in `node_modules/@scope/pkg/docs/`.",
+          "`node_modules/@scope/pkg/docs/gone.md`, `node_modules/@scope/pkg2/a.md`, `node_modules/.bin/tool`",
+        ].join("\n"),
+      },
+      { "node_modules/@scope/pkg/docs/a.md": "# A\n" },
+    );
+
+    const result = links();
+
+    assert.equal(result.status, 1);
+    assert.equal(
+      result.stderr.trim(),
+      [
+        "✗ 1 broken link(s) or path(s) in Markdown files:",
+        "README.md:2: missing installed path: node_modules/@scope/pkg/docs/gone.md",
+      ].join("\n"),
+    );
+  });
+
+  it("reports a missing installed root once instead of each path under it", () => {
+    const links = fixture({
+      "devkit.toml": "[docs]\ninstalled-roots = ['node_modules/pkg']\n",
+      "README.md": "`node_modules/pkg/a.md`\n`node_modules/pkg/b.md`\n",
+      "docs/guide.md": "`node_modules/pkg/c.md`\n",
+    });
+
+    const result = links();
+
+    assert.equal(result.status, 1);
+    assert.equal(
+      result.stderr.trim(),
+      [
+        "✗ 1 broken link(s) or path(s) in Markdown files:",
+        "README.md:1: missing installed root (install the dependencies first): node_modules/pkg",
+      ].join("\n"),
+    );
+  });
+
   it("skips ignored prefixes and absent paths from devkit.toml, and checks only named files", () => {
     const links = fixture({
       "devkit.toml": "[docs]\nignore = ['vendor/']\nabsent-paths = ['src/removed.mjs']\n",

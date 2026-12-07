@@ -8,8 +8,10 @@
  *
  * Without files it checks every tracked and every untracked, not ignored
  * Markdown file, so a new document is checked before it is staged. The
- * `[docs]` table of `devkit.toml` adds ignored path prefixes (`ignore`) and
- * paths that documents name although they do not exist (`absent-paths`).
+ * `[docs]` table of `devkit.toml` adds ignored path prefixes (`ignore`),
+ * paths that documents name although they do not exist (`absent-paths`), and
+ * installed directories whose paths are checked against the file system
+ * (`installed-roots`).
  */
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
@@ -105,17 +107,17 @@ function githubRepository(root) {
 }
 
 /**
- * Paths below one of the `roots` (top-level directories) named in inline code
- * outside fenced blocks, with their line numbers. Globs and placeholders are
- * no paths; a `:line` or `#anchor` suffix is dropped.
+ * Paths named in inline code outside fenced blocks that `checked` accepts,
+ * with their line numbers. Globs and placeholders are no paths; a `:line` or
+ * `#anchor` suffix is dropped.
  */
-export function codePaths(markdown, roots) {
+export function codePaths(markdown, checked) {
   const text = markdown.replace(FENCED_BLOCK, blank);
   const paths = [];
   for (const match of text.matchAll(/`([^`\n]+)`/g)) {
     const path = match[1].replace(/(?::\d+(?:-\d+)?|#.*)$/, "");
     const slash = path.indexOf("/");
-    if (slash < 1 || !roots.has(path.slice(0, slash))) continue;
+    if (slash < 1 || !checked(path)) continue;
     if (/[\s*<>{}…$]/.test(path) || path.includes("...")) continue;
     paths.push({ path, line: lineOf(text, match.index) });
   }
@@ -142,10 +144,14 @@ function trackedPaths(root) {
   return paths;
 }
 
-function brokenLinks(root, files, absent) {
+function brokenLinks(root, files, absent, installed) {
   const tracked = trackedPaths(root);
   const repository = githubRepository(root);
   const roots = new Set([...tracked].filter((path) => !path.includes("/")));
+  const installedRoot = (path) =>
+    installed.find((prefix) => path === prefix || path.startsWith(`${prefix}/`));
+  const checked = (path) => installedRoot(path) !== undefined || roots.has(path.split("/")[0]);
+  const reportedRoots = new Set();
   const anchorCache = new Map();
   const anchorsOf = (path) => {
     if (!anchorCache.has(path)) anchorCache.set(path, headingAnchors(readFileSync(path, "utf8")));
@@ -155,8 +161,24 @@ function brokenLinks(root, files, absent) {
   for (const file of files) {
     const source = join(root, file);
     const markdown = readFileSync(source, "utf8");
-    for (const { path, line } of codePaths(markdown, roots)) {
-      if (absent.has(path) || tracked.has(path.replace(/\/+$/, ""))) continue;
+    for (const { path, line } of codePaths(markdown, checked)) {
+      if (absent.has(path)) continue;
+      const prefix = installedRoot(path);
+      // An installed root exists only after the dependency install, so its
+      // paths are checked against the file system, not against tracked files.
+      if (prefix !== undefined) {
+        if (!existsSync(join(root, prefix))) {
+          if (!reportedRoots.has(prefix)) {
+            reportedRoots.add(prefix);
+            const reason = "missing installed root (install the dependencies first)";
+            broken.push({ file, line, target: prefix, reason });
+          }
+        } else if (!existsSync(join(root, path))) {
+          broken.push({ file, line, target: path, reason: "missing installed path" });
+        }
+        continue;
+      }
+      if (tracked.has(path.replace(/\/+$/, ""))) continue;
       // CI checks out tracked files only, so a new file must be staged.
       const reason = existsSync(join(root, path))
         ? "untracked path (stage it with git add)"
@@ -208,7 +230,8 @@ export function docsLinks(argv, log = console.log) {
   const files = candidates
     .filter((file) => !ignored.some((prefix) => file.startsWith(prefix)))
     .filter((file) => existsSync(join(root, file)));
-  const broken = brokenLinks(root, files, new Set(config["absent-paths"] ?? []));
+  const installed = (config["installed-roots"] ?? []).map((prefix) => prefix.replace(/\/+$/, ""));
+  const broken = brokenLinks(root, files, new Set(config["absent-paths"] ?? []), installed);
   if (broken.length > 0) {
     throw new Error(
       [

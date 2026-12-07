@@ -28,6 +28,8 @@ teardown = ["docker compose down --volumes"]
 ignore = ["docs/contracts/"]
 # Paths that documents name although they do not exist.
 absent-paths = ["supabase/functions/.env"]
+# Installed directories whose code-span paths are checked against the file system.
+installed-roots = ["node_modules/@earendil-works/pi-coding-agent"]
 
 [release]
 # Package directories that share the root's release version; dir/* names each

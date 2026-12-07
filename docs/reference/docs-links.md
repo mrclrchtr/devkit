@@ -24,6 +24,14 @@ devkit docs links [<file.md>...]
   (`src/land/land.mjs`, also with a `:line` suffix) must name a tracked file or
   directory, because CI checks out tracked files only. Globs and placeholders
   are not paths; `absent-paths` in `devkit.toml` lists the exceptions.
+- **Installed paths.** An inline code span that starts with one of the
+  `installed-roots` of `devkit.toml`, such as
+  `node_modules/@earendil-works/pi-coding-agent/docs/extensions.md`, must name
+  an existing file or directory, checked against the file system because the
+  root exists only after the dependency install. The span is checked as
+  written, so the root is a path, not a package name. A missing root is
+  reported once, with the hint to install the dependencies first, instead of
+  once per path under it.
 - **hk.** As a pre-commit step on the staged Markdown files:
 
   ```pkl
