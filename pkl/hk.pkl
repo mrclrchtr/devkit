@@ -104,8 +104,9 @@ function hooks(installCommand: String?): Mapping<String, Config.Hook> = new {
 
 /// Warns on a commit when local `main` has commits that the branch lacks: other
 /// worktrees land on `main` while an agent works, and the agent otherwise learns
-/// it only when `devkit land` rebases. It mirrors `devkit worktree behind` in
-/// shell, so the Hook Baseline needs no newer devkit for it.
+/// it only when `devkit land` rebases. It mirrors the count and subjects of
+/// `devkit worktree behind` in shell, so the Hook Baseline needs no newer devkit
+/// for it, and points to that command for the files main shares with the branch.
 local mainBehind: Config.Step = new {
   // A warning, not a failure: hk shows a failed step's output even with
   // --quiet, while it hides the output of a step that passes.
@@ -118,6 +119,7 @@ local mainBehind: Config.Step = new {
     echo "! Local main has $commits that this branch lacks; rebase onto it (git rebase main) before you verify further:" >&2
     git log --format='  %h %s' -10 HEAD..refs/heads/main >&2
     [ "$behind" -gt 10 ] && echo "  … and $((behind - 10)) more" >&2
+    echo "  Run devkit worktree behind for the files they share with this branch." >&2
     exit 1
     """#
   // devkit's `hook-baseline-tests` step runs them with `hk test`. Each builds its
@@ -137,7 +139,7 @@ local mainBehind: Config.Step = new {
       before = "git init -q -b main && \(commitEmpty) first && git switch -q -c feature && git switch -q main && for i in 1 2 3 4 5 6 7 8 9 10 11; do \(commitEmpty) \"rule $i\"; done && git switch -q feature"
       expect {
         code = 1
-        stderr = "rule 2\n  … and 1 more"
+        stderr = "rule 2\n  … and 1 more\n  Run devkit worktree behind"
       }
     }
     ["stays silent on main"] {

@@ -39,7 +39,8 @@ devkit worktree behind [--json]
   (as in CI), so a repository's verify script can run it first. It is
   read-only and uses only local refs. The Hook Baseline's
   [`pre-commit`](hook-baseline.md) hook prints the count and subjects,
-  without the overlap.
+  without the overlap; from the Hook Baseline 2.3.0 on, it points here for
+  it.
 - **Commands.** `setup` and `teardown` run through the shell in the worktree,
   with its mise environment, `DEVKIT_MAIN_WORKTREE` (the path of the main
   worktree), and `DEVKIT_WORKTREE_NUMBER`. A failing command stops `add` or

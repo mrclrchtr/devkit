@@ -9,7 +9,9 @@ the Pkl module `pkl/hk.pkl`, released as the Pkl package `devkit` with the
   a commit never rewrites a file. Fixes run explicitly through `hk fix`.
   Its `main-behind` step warns when local `main` has commits that the branch
   lacks, with their subjects, as
-  [`devkit worktree behind`](worktree.md) does. It never blocks the commit:
+  [`devkit worktree behind`](worktree.md) does; from the Hook Baseline 2.3.0
+  on, it ends by pointing to that command for the files those commits share
+  with the branch. It never blocks the commit:
   it fails with `allow_failure = true`, because hk shows a failed step's
   output even with `--quiet`, so the step shows as `✗ main-behind – ERROR`
   while the hook passes. Without a local `main`, as in CI, it stays silent.
