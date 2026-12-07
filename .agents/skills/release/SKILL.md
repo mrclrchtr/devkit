@@ -24,9 +24,9 @@ You are the editor: git-cliff writes a commit list, you turn it into notes the u
    tag=$(git describe --tags --abbrev=0 --match 'pkl-v[0-9]*' 2>/dev/null); git log --format='%h %s' ${tag:+"$tag"..}HEAD -- pkl
    ```
 
-   A unit is releasable when its list has a `feat`, `fix`, `perf`, or `revert` commit, or a breaking one (`!` or a `BREAKING CHANGE:` footer). A commit that changes both `pkl/` and other files counts for both. Release the unit the user named. When the user named none and both are releasable, show both lists and ask which unit to release first; one Release Commit releases one unit. When neither is releasable, report that and stop.
+   A unit is releasable when its list has a `feat`, `fix`, `perf`, or `revert` commit, or a breaking one (`!` or a `BREAKING CHANGE:` footer). A commit that changes both `pkl/` and other files counts for both. Release the unit the user named. When the user named none and both are releasable, release npm and offer pkl once npm is complete; one Release Commit releases one unit. When neither is releasable, report that and stop.
 
-   When both are releasable, release npm first: `verify` refuses a pkl Release Commit while npm lacks the `@mrclrchtr/devkit` version that `minimumDevkitVersion` or `minimumPathDevkitVersion` in `pkl/hk.pkl` names, whichever is higher.
+   npm goes first because `verify` refuses a pkl Release Commit while npm lacks the `@mrclrchtr/devkit` version that `minimumDevkitVersion` or `minimumPathDevkitVersion` in `pkl/hk.pkl` names, whichever is higher.
 4. Run `node bin/devkit.mjs release prepare` for npm or `node bin/devkit.mjs release prepare --unit pkl` for pkl, with `--version X.Y.Z` only when the user named a version. The first pkl release, when no `pkl-v` tag exists, is `--unit pkl --version 1.0.0`. Keep the output: the draft and the commit range are your input.
 5. On an error, report it verbatim and stop.
 
@@ -67,7 +67,9 @@ Done when the user answered an explicit yes to the shown state.
 1. Commit with hooks enabled; add `--allow-empty` when a re-prepare left nothing to commit:
    - npm: `git add -A && git commit -m "chore: release X.Y.Z"`
    - pkl: `git add -A && git commit -m "chore(pkl): release X.Y.Z"`
-2. `git push origin main`.
+2. `git push origin main`. When it is rejected because `origin/main` has new commits, `git fetch origin` and read them with `git log --format='%h %s' HEAD..origin/main`:
+   - None is releasable for the unit (step 1.3): `git rebase origin/main`, wait for the CI of the new base with `node bin/devkit.mjs github run watch --commit "$(git rev-parse origin/main)"`, and push again.
+   - One is: keep the curated section from `git show HEAD:<changelog>`, drop the Release Commit with `git reset --keep origin/main`, and go back to step 1.4. Curate the saved notes plus the new commits, and show the result again in step 3.
 
 Done when `git rev-parse origin/main` prints the Release Commit and its subject is exactly the one above.
 
