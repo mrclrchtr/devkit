@@ -131,7 +131,7 @@ describe("devkit worktree", () => {
     const lines = behind.stdout.trimEnd().split("\n");
     assert.equal(
       lines[0],
-      "! Local main has 12 commits that this branch lacks; rebase onto it (git rebase main) before you verify further:",
+      "! Local main has 12 commits that this branch lacks; no overlap: none of them changes a file this branch changes; rebase onto it (git rebase main) before you verify further or land:",
     );
     assert.match(lines[1], /^ {2}[0-9a-f]+ feat: change file12\.txt$/);
     assert.match(lines[10], /^ {2}[0-9a-f]+ feat: change file3\.txt$/);
@@ -139,13 +139,71 @@ describe("devkit worktree", () => {
     assert.equal(lines.length, 12);
   });
 
-  it("stays silent without a local main", () => {
+  it("lists first the commits that change files the branch changes, committed or not", () => {
+    const { root, main, git, commit, devkit } = fixture();
+    commit(main, "shared.txt", "base\n");
+    commit(main, "moved.txt", "base\n");
+    commit(main, "committed.txt", "base\n");
+    devkit(main, "add");
+    const worktree = join(root, "repo-wt1");
+    commit(worktree, "committed.txt", "branch\n");
+    commit(main, "committed.txt", "main\n");
+    commit(main, "shared.txt", "main\n");
+    commit(main, "other.txt", "main\n");
+    commit(main, "moved.txt", "main\n");
+    commit(main, "new.txt", "main\n");
+    // Uncommitted, a rename, and untracked: the overlap #1141 met with no commit on the branch.
+    writeFileSync(join(worktree, "shared.txt"), "branch\n");
+    git(worktree, "mv", "moved.txt", "renamed.txt");
+    writeFileSync(join(worktree, "new.txt"), "branch\n");
+    mkdirSync(join(worktree, "sub"));
+
+    // From a subdirectory, so paths must stay relative to the repository root.
+    const text = devkit(join(worktree, "sub"), "behind");
+    const json = devkit(worktree, "behind", "--json");
+
+    assert.equal(text.status, 0, text.stderr);
+    const lines = text.stdout.trimEnd().split("\n");
+    assert.equal(
+      lines[0],
+      "! Local main has 5 commits that this branch lacks; 4 of them change files this branch also changes; rebase onto it now (git rebase main):",
+    );
+    assert.match(lines[1], /^ {2}[0-9a-f]+ feat: change new\.txt$/);
+    assert.equal(lines[2], "      new.txt");
+    assert.match(lines[3], /^ {2}[0-9a-f]+ feat: change moved\.txt$/);
+    assert.equal(lines[4], "      moved.txt");
+    assert.match(lines[5], /^ {2}[0-9a-f]+ feat: change shared\.txt$/);
+    assert.equal(lines[6], "      shared.txt");
+    assert.match(lines[7], /^ {2}[0-9a-f]+ feat: change committed\.txt$/);
+    assert.equal(lines[8], "      committed.txt");
+    assert.match(lines[9], /^ {2}[0-9a-f]+ feat: change other\.txt$/);
+    assert.equal(lines.length, 10);
+
+    assert.equal(json.status, 0, json.stderr);
+    const { behind, overlap } = JSON.parse(json.stdout);
+    assert.equal(behind, 5);
+    assert.deepEqual(
+      overlap.map(({ subject, files }) => [subject, files]),
+      [
+        ["feat: change new.txt", ["new.txt"]],
+        ["feat: change moved.txt", ["moved.txt"]],
+        ["feat: change shared.txt", ["shared.txt"]],
+        ["feat: change committed.txt", ["committed.txt"]],
+      ],
+    );
+    assert.equal(overlap[0].commit, git(main, "rev-parse", "main"));
+  });
+
+  it("stays silent without a local main, and reports nothing behind with --json", () => {
     const { main, git, devkit } = fixture();
     git(main, "branch", "-m", "main", "trunk");
 
     const result = devkit(main, "behind");
+    const json = devkit(main, "behind", "--json");
 
     assert.equal(result.status, 0, result.stderr);
     assert.equal(result.stdout, "");
+    assert.equal(json.status, 0, json.stderr);
+    assert.deepEqual(JSON.parse(json.stdout), { behind: 0, overlap: [] });
   });
 });

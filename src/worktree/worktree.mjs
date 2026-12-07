@@ -8,9 +8,9 @@
  * of the `[worktree]` table in `devkit.toml`. `remove` refuses while the
  * worktree is in use or holds work that `main` lacks, runs the `teardown`
  * commands, and deletes the worktree and its branch. `behind` warns when local
- * `main` has commits that the current branch lacks: other worktrees land on
- * `main` while an agent works, and the agent otherwise learns it only when
- * `devkit land` rebases.
+ * `main` has commits that the current branch lacks and names the files they
+ * share with the branch: other worktrees land on `main` while an agent works,
+ * and the agent otherwise learns it only when `devkit land` rebases.
  *
  * Setup and teardown commands run through the shell in the worktree, with
  * `DEVKIT_MAIN_WORKTREE` (path of the main worktree) and
@@ -37,7 +37,7 @@ const INSTALLS = [
 
 export const ADD_USAGE = "Usage: devkit worktree add [--base <ref>]";
 export const REMOVE_USAGE = "Usage: devkit worktree remove <N> [--force]";
-export const BEHIND_USAGE = "Usage: devkit worktree behind";
+export const BEHIND_USAGE = "Usage: devkit worktree behind [--json]";
 
 // Enough subjects to show what moved, few enough to keep the warning short.
 const BEHIND_SUBJECTS = 10;
@@ -144,28 +144,101 @@ export function addWorktree(argv, log = console.log) {
   log(`✓ Created ${root} on branch ${name} (from ${values.base})`);
 }
 
+const nulSeparated = (output) => output.split("\0").filter(Boolean);
+
 /**
- * Warn when local `main` has commits that HEAD lacks, with their subjects.
- * It only warns, so a verify script can run it first; without a local `main`,
- * as in CI, or without a commit on HEAD it prints nothing. The Hook Baseline's
- * `main-behind` step (pkl/hk.pkl) prints the same warning in shell; change both.
+ * The files the branch changes since it forked from `main`, in its commits or
+ * in the working tree, untracked files included. Both sides of a rename count,
+ * so a file `main` edits still overlaps when the branch moved it.
  */
-export function behindMain(argv, log = console.log) {
-  options(argv, { options: {} }, BEHIND_USAGE);
+function branchFiles(main) {
+  const base = runGit(["merge-base", "HEAD", main]);
+  // Unrelated histories have no merge base; the working tree still counts against HEAD.
+  const from = base.status === 0 ? base.stdout.trim() : "HEAD";
+  // A harness runs this before each prompt, beside the agent's own git commands:
+  // without optional locks, diff never takes index.lock to refresh the index.
+  const changed = nulSeparated(
+    runGit(["diff", "-z", "--name-only", "--no-renames", from], {
+      env: { ...process.env, GIT_OPTIONAL_LOCKS: "0" },
+    }).stdout,
+  );
+  // `:/` and --full-name list the whole repository with root-relative paths from any directory.
+  const untracked = nulSeparated(
+    runGit(["ls-files", "-z", "--others", "--exclude-standard", "--full-name", "--", ":/"]).stdout,
+  );
+  return new Set([...changed, ...untracked]);
+}
+
+/** The commits of `range`, newest first, as `{ commit, short, subject, files }`. */
+function commitsWithFiles(range) {
+  // \x1e starts a commit and \x1f separates its fields; -z ends the subject and each file with NUL.
+  return runGit(["log", "-z", "--format=%x1e%H%x1f%h%x1f%s", "--name-only", "--no-renames", range])
+    .stdout.split("\x1e")
+    .filter(Boolean)
+    .map((entry) => {
+      const [header, ...files] = entry.split("\0");
+      const [commit, short, subject] = header.split("\x1f");
+      // git puts a newline between the subject and the first file.
+      const names = files.map((file) => file.replace(/^\n/, "")).filter(Boolean);
+      return { commit, short, subject, files: names };
+    });
+}
+
+/**
+ * The commits that local `main` has and HEAD lacks, and among them the overlap:
+ * each commit that changes a file the branch also changes, with those files.
+ */
+function collectBehind() {
   const main = `refs/heads/${MAIN}`;
   const count = runGit(["rev-list", "--count", `HEAD..${main}`]);
   const behind = count.status === 0 ? Number(count.stdout.trim()) : 0;
+  if (behind === 0) return { behind, commits: [], overlap: [] };
+  const ours = branchFiles(main);
+  const commits = commitsWithFiles(`HEAD..${main}`);
+  const overlap = commits
+    .map((entry) => ({ ...entry, files: entry.files.filter((file) => ours.has(file)) }))
+    .filter(({ files }) => files.length > 0);
+  return { behind, commits, overlap };
+}
+
+/**
+ * Warn when local `main` has commits that HEAD lacks: first the commits that
+ * change files the branch also changes, which call for a rebase now, then the
+ * other subjects. It only warns, so a verify script can run it first; without
+ * a local `main`, as in CI, or without a commit on HEAD it prints nothing, or
+ * `behind: 0` with --json. The Hook Baseline's `main-behind` step (pkl/hk.pkl)
+ * prints the count and subjects in shell, without the overlap.
+ */
+export function behindMain(argv, log = console.log) {
+  const { values } = options(
+    argv,
+    { options: { json: { type: "boolean", default: false } } },
+    BEHIND_USAGE,
+  );
+  const { behind, commits, overlap } = collectBehind();
+  if (values.json) {
+    const entries = overlap.map(({ commit, subject, files }) => ({ commit, subject, files }));
+    log(JSON.stringify({ behind, overlap: entries }, null, 2));
+    return;
+  }
   if (behind === 0) return;
-  // Not git(): its trim would cut the indent of the first subject.
-  const subjects = runGit([
-    "log",
-    "--format=  %h %s",
-    `-${BEHIND_SUBJECTS}`,
-    `HEAD..${main}`,
-  ]).stdout.trimEnd();
-  const more = behind > BEHIND_SUBJECTS ? `\n  … and ${behind - BEHIND_SUBJECTS} more` : "";
+  const overlapping = new Set(overlap.map(({ commit }) => commit));
+  const rest = commits
+    .filter(({ commit }) => !overlapping.has(commit))
+    .map((entry) => ({ ...entry, files: [] }));
+  // Every overlapping commit, even beyond the limit: each one is a reason to rebase now.
+  const shown = [...overlap, ...rest]
+    .slice(0, Math.max(BEHIND_SUBJECTS, overlap.length))
+    .map(({ short, subject, files }) =>
+      [`  ${short} ${subject}`, ...files.map((file) => `      ${file}`)].join("\n"),
+    );
+  const more = behind > shown.length ? `\n  … and ${behind - shown.length} more` : "";
+  const advice =
+    overlap.length > 0
+      ? `${overlap.length} of them change${overlap.length === 1 ? "s" : ""} files this branch also changes; rebase onto it now (git rebase ${MAIN})`
+      : `no overlap: none of them changes a file this branch changes; rebase onto it (git rebase ${MAIN}) before you verify further or land`;
   log(
-    `! Local ${MAIN} has ${plural(behind, "commit")} that this branch lacks; rebase onto it (git rebase ${MAIN}) before you verify further:\n${subjects}${more}`,
+    `! Local ${MAIN} has ${plural(behind, "commit")} that this branch lacks; ${advice}:\n${shown.join("\n")}${more}`,
   );
 }
 

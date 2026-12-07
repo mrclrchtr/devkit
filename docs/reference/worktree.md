@@ -8,7 +8,7 @@ Branch. After a landing from another branch,
 ```sh
 devkit worktree add [--base <ref>]
 devkit worktree remove <N> [--force]
-devkit worktree behind
+devkit worktree behind [--json]
 ```
 
 - **`add`** takes the next free number and branches from `main` or `--base`. It
@@ -23,11 +23,23 @@ devkit worktree behind
   deletes the worktree and its branch.
 - **`behind`** warns when local `main` has commits that the current branch
   lacks: other worktrees land on `main` while you work, and otherwise
-  `devkit land` finds out only when it rebases. It prints the count and the
-  subjects of the newest ten, and asks to rebase with `git rebase main`.
-  It exits 0 and prints nothing without a local `main` (as in CI), so a
-  repository's verify script can run it first. The Hook Baseline's
-  [`pre-commit`](hook-baseline.md) hook prints the same warning.
+  `devkit land` finds out only when it rebases. It names the overlap: the
+  files that `main`'s new commits change and that the branch also changes,
+  in its commits since it forked from `main` or in the working tree (staged,
+  unstaged, and untracked). A rename counts with its old and new path. It
+  lists the overlapping commits first, each with those files, and asks to
+  rebase now (`git rebase main`); without overlap it says `no overlap` and
+  asks to rebase before you verify further or land. It shows ten commits, or
+  every overlapping one when more overlap, and counts the rest. Overlap is a file-level
+  hint, not a conflict prediction: the same file can rebase cleanly.
+  `--json` prints `{ "behind": <n>, "overlap": [{ "commit", "subject",
+  "files" }] }`, with full commit hashes, newest first, so a tool can run it
+  before each prompt and report only a change. It exits 0 and prints nothing,
+  or `{ "behind": 0, "overlap": [] }` with `--json`, without a local `main`
+  (as in CI), so a repository's verify script can run it first. It is
+  read-only and uses only local refs. The Hook Baseline's
+  [`pre-commit`](hook-baseline.md) hook prints the count and subjects,
+  without the overlap.
 - **Commands.** `setup` and `teardown` run through the shell in the worktree,
   with its mise environment, `DEVKIT_MAIN_WORKTREE` (the path of the main
   worktree), and `DEVKIT_WORKTREE_NUMBER`. A failing command stops `add` or
