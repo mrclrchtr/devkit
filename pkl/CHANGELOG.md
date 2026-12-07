@@ -1,5 +1,17 @@
 # Changelog
 
+## [2.1.0](https://github.com/mrclrchtr/devkit/compare/pkl-v2.0.0...pkl-v2.1.0) (2026-12-07)
+
+The `pre-commit` hook warns when local `main` has moved past the branch, and the `commit-msg` hook names the devkit version it needs. No repository needs to change its `hk.pkl`; supi and octalog-next take the update as is.
+
+### pre-commit
+
+* New step `main-behind`: on a commit, it lists the commits that local `main` has and the branch lacks (the newest ten subjects) and suggests `git rebase main`, so an agent in a worktree learns early that other work has landed. It never blocks the commit; without a local `main`, as in CI, or on `main` itself, it stays silent. It runs in shell and needs no newer devkit. ([#49](https://github.com/mrclrchtr/devkit/issues/49))
+
+### commit-msg
+
+* The `commitlint` step checks the installed `@mrclrchtr/devkit` first. With a devkit older than 1.3.0 it fails with the needed and the installed version, and without devkit in `node_modules` it names the missing install, instead of printing devkit's usage or `not found`. `devkit commits check` and `devkit land` repeat the message. Renovate proposes the npm update and this update in separate pull requests; merge the npm update first. ([#42](https://github.com/mrclrchtr/devkit/issues/42), [#43](https://github.com/mrclrchtr/devkit/issues/43))
+
 ## [2.0.0](https://github.com/mrclrchtr/devkit/compare/pkl-v1.0.0...pkl-v2.0.0) (2026-12-06)
 
 The `commit-msg` hook now checks messages with devkit's commitlint configuration through `devkit commit-msg`, which adds length, case, full-stop, and blank-line rules to the Conventional Commits check.
