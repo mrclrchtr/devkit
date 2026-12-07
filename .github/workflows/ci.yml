@@ -110,12 +110,17 @@ jobs:
         env:
           MISE_EXEC_AUTO_INSTALL: "false"
         run: |
-          need=$(sed -nE 's/^local minimumDevkitVersion = "([0-9]+\.[0-9]+\.[0-9]+)"$/\1/p' pkl/hk.pkl)
+          # The minimums of a devkit in node_modules and of a devkit on PATH; npm needs the higher.
+          need=
+          for name in minimumDevkitVersion minimumPathDevkitVersion; do
+            version=$(sed -nE "s/^local $name = \"([0-9]+\\.[0-9]+\\.[0-9]+)\"\$/\\1/p" pkl/hk.pkl)
+            if [ -z "$version" ]; then
+              echo "::error::pkl/hk.pkl sets no $name; nothing is tagged. Set the @mrclrchtr/devkit version the Hook Baseline needs and push a new Release Commit."
+              exit 1
+            fi
+            need=$(printf '%s\n' "$need" "$version" | sort -V | tail -n 1)
+          done
           have=$(mise exec -- npm view @mrclrchtr/devkit version --prefer-online)
-          if [ -z "$need" ]; then
-            echo "::error::pkl/hk.pkl sets no minimumDevkitVersion; nothing is tagged. Set the @mrclrchtr/devkit version the Hook Baseline needs and push a new Release Commit."
-            exit 1
-          fi
           if [ "$(printf '%s\n' "$need" "$have" | sort -V | head -n 1)" != "$need" ]; then
             echo "::error::the Hook Baseline needs @mrclrchtr/devkit $need, npm has $have; nothing is tagged. Release npm $need first, then dispatch release_sha with this Release Commit."
             exit 1

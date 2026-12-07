@@ -78,10 +78,10 @@ one after the other.
      package files `devkit@X.Y.Z`, `devkit@X.Y.Z.sha256`, `devkit@X.Y.Z.zip`,
      and `devkit@X.Y.Z.zip.sha256` exist. The `verify` job builds and checks
      the package before the tag, and refuses the release while npm lacks the
-     `@mrclrchtr/devkit` version that `minimumDevkitVersion` in `pkl/hk.pkl`
-     names; the `release` job tags, creates a draft
-     release, attaches the files, and publishes the release last, because an
-     import resolves only through them. The `publish` job does not run.
+     `@mrclrchtr/devkit` version that `minimumDevkitVersion` or
+     `minimumPathDevkitVersion` in `pkl/hk.pkl` names, whichever is higher;
+     the `release` job tags, creates a draft release, attaches the files, and
+     publishes the release last, because an import resolves only through them. The `publish` job does not run.
      Then a scratch repository whose `hk.pkl` amends the `Config.pkl` URI of
      the released `pkl/hk.pkl` and imports
      `package://github.com/mrclrchtr/devkit/releases/download/pkl-vX.Y.Z/devkit@X.Y.Z#/hk.pkl`
