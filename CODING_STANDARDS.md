@@ -11,7 +11,7 @@ Rules for review that no automated check enforces. Bun's linter, formatter, and 
 
 ## Errors
 
-- An error states what failed, what is unchanged (`main unchanged`), and the next step for the reader.
+- An error or warning states what failed, what is unchanged (`main unchanged`), and the next step for the reader.
 - An error that repeats tool output keeps its end, bounded to a fixed number of lines.
 - A step that only warns reports its own failure as the warning; it never stops the command.
 
