@@ -114,4 +114,38 @@ describe("devkit worktree", () => {
     assert.equal(forced.status, 0, forced.stderr);
     assert.equal(existsSync(worktree), false);
   });
+
+  it("warns with the first subjects when main has commits the branch lacks", () => {
+    const { main, git, commit, devkit } = fixture();
+    git(main, "switch", "-q", "-c", "feature");
+    const current = devkit(main, "behind");
+    git(main, "switch", "-q", "main");
+    for (let i = 1; i <= 12; i += 1) commit(main, `file${i}.txt`, `${i}\n`);
+    git(main, "switch", "-q", "feature");
+
+    const behind = devkit(main, "behind");
+
+    assert.equal(current.status, 0, current.stderr);
+    assert.equal(current.stdout, "");
+    assert.equal(behind.status, 0, behind.stderr);
+    const lines = behind.stdout.trimEnd().split("\n");
+    assert.equal(
+      lines[0],
+      "! Local main has 12 commits that this branch lacks; rebase onto it (git rebase main) before you verify further:",
+    );
+    assert.match(lines[1], /^ {2}[0-9a-f]+ feat: change file12\.txt$/);
+    assert.match(lines[10], /^ {2}[0-9a-f]+ feat: change file3\.txt$/);
+    assert.equal(lines[11], "  … and 2 more");
+    assert.equal(lines.length, 12);
+  });
+
+  it("stays silent without a local main", () => {
+    const { main, git, devkit } = fixture();
+    git(main, "branch", "-m", "main", "trunk");
+
+    const result = devkit(main, "behind");
+
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(result.stdout, "");
+  });
 });

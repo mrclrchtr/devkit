@@ -11,13 +11,21 @@ import { releaseCreate, USAGE as CREATE_USAGE } from "../src/release/create.mjs"
 import { releasePlanCommand, USAGE as PLAN_USAGE } from "../src/release/plan.mjs";
 import { releasePrepare, USAGE as PREPARE_USAGE } from "../src/release/prepare.mjs";
 import { releasePublish, USAGE as PUBLISH_USAGE } from "../src/release/publish.mjs";
-import { ADD_USAGE, addWorktree, REMOVE_USAGE, removeWorktree } from "../src/worktree/worktree.mjs";
+import {
+  ADD_USAGE,
+  addWorktree,
+  BEHIND_USAGE,
+  behindMain,
+  REMOVE_USAGE,
+  removeWorktree,
+} from "../src/worktree/worktree.mjs";
 
 // Command path → [run, usage]. The longest path that starts the arguments wins.
 /** @type {Record<string, [run: (argv: string[]) => unknown, usage: string]>} */
 const COMMANDS = {
   "worktree add": [addWorktree, ADD_USAGE],
   "worktree remove": [removeWorktree, REMOVE_USAGE],
+  "worktree behind": [behindMain, BEHIND_USAGE],
   land: [land, LAND_USAGE],
   "commit-msg": [commitMsg, COMMIT_MSG_USAGE],
   "commits check": [commitsCheck, COMMITS_CHECK_USAGE],

@@ -7,7 +7,10 @@
  * installs the dependencies its lockfile names, and runs the `setup` commands
  * of the `[worktree]` table in `devkit.toml`. `remove` refuses while the
  * worktree is in use or holds work that `main` lacks, runs the `teardown`
- * commands, and deletes the worktree and its branch.
+ * commands, and deletes the worktree and its branch. `behind` warns when local
+ * `main` has commits that the current branch lacks: other worktrees land on
+ * `main` while an agent works, and the agent otherwise learns it only when
+ * `devkit land` rebases.
  *
  * Setup and teardown commands run through the shell in the worktree, with
  * `DEVKIT_MAIN_WORKTREE` (path of the main worktree) and
@@ -20,6 +23,7 @@ import { parseArgs } from "node:util";
 
 import { loadConfig } from "../config.mjs";
 import { git, listWorktrees, runGit } from "../git.mjs";
+import { plural } from "../text.mjs";
 
 const MAIN = "main";
 const MISE_CONFIGS = ["mise.toml", ".mise.toml"];
@@ -33,6 +37,10 @@ const INSTALLS = [
 
 export const ADD_USAGE = "Usage: devkit worktree add [--base <ref>]";
 export const REMOVE_USAGE = "Usage: devkit worktree remove <N> [--force]";
+export const BEHIND_USAGE = "Usage: devkit worktree behind";
+
+// Enough subjects to show what moved, few enough to keep the warning short.
+const BEHIND_SUBJECTS = 10;
 
 /** The number of a `-wtN` name, or null. */
 export function worktreeNumber(name) {
@@ -134,6 +142,31 @@ export function addWorktree(argv, log = console.log) {
     throw new Error(`${error.message}\n${rest}`, { cause: error });
   }
   log(`✓ Created ${root} on branch ${name} (from ${values.base})`);
+}
+
+/**
+ * Warn when local `main` has commits that HEAD lacks, with their subjects.
+ * It only warns, so a verify script can run it first; without a local `main`,
+ * as in CI, or without a commit on HEAD it prints nothing. The Hook Baseline's
+ * `main-behind` step (pkl/hk.pkl) prints the same warning in shell; change both.
+ */
+export function behindMain(argv, log = console.log) {
+  options(argv, { options: {} }, BEHIND_USAGE);
+  const main = `refs/heads/${MAIN}`;
+  const count = runGit(["rev-list", "--count", `HEAD..${main}`]);
+  const behind = count.status === 0 ? Number(count.stdout.trim()) : 0;
+  if (behind === 0) return;
+  // Not git(): its trim would cut the indent of the first subject.
+  const subjects = runGit([
+    "log",
+    "--format=  %h %s",
+    `-${BEHIND_SUBJECTS}`,
+    `HEAD..${main}`,
+  ]).stdout.trimEnd();
+  const more = behind > BEHIND_SUBJECTS ? `\n  … and ${behind - BEHIND_SUBJECTS} more` : "";
+  log(
+    `! Local ${MAIN} has ${plural(behind, "commit")} that this branch lacks; rebase onto it (git rebase ${MAIN}) before you verify further:\n${subjects}${more}`,
+  );
 }
 
 /** Processes, other than this one, whose working directory is inside root. */
