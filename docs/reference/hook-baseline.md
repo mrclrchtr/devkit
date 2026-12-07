@@ -7,6 +7,12 @@ the Pkl module `pkl/hk.pkl`, released as the Pkl package `devkit` with the
 
 - **pre-commit.** Read-only (`fix = false`, `stash = "none"`, `stage = false`):
   a commit never rewrites a file. Fixes run explicitly through `hk fix`.
+  Its `main-behind` step warns when local `main` has commits that the branch
+  lacks, with their subjects, as
+  [`devkit worktree behind`](worktree.md) does. It never blocks the commit:
+  it fails with `allow_failure = true`, because hk shows a failed step's
+  output even with `--quiet`, so the step shows as `✗ main-behind – ERROR`
+  while the hook passes. Without a local `main`, as in CI, it stays silent.
 - **Steps.** `check-merge-conflict`, `check-added-large-files`,
   `trailing-whitespace`, and gitleaks on the staged files. hk runs the
   top-level `steps` in the `pre-commit`, `fix`, and `check` hooks.

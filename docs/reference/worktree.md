@@ -26,7 +26,8 @@ devkit worktree behind
   `devkit land` finds out only when it rebases. It prints the count and the
   subjects of the newest ten, and asks to rebase with `git rebase main`.
   It exits 0 and prints nothing without a local `main` (as in CI), so a
-  repository's verify script can run it first.
+  repository's verify script can run it first. The Hook Baseline's
+  [`pre-commit`](hook-baseline.md) hook prints the same warning.
 - **Commands.** `setup` and `teardown` run through the shell in the worktree,
   with its mise environment, `DEVKIT_MAIN_WORKTREE` (the path of the main
   worktree), and `DEVKIT_WORKTREE_NUMBER`. A failing command stops `add` or

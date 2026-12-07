@@ -51,6 +51,9 @@ function hooks(installCommand: String): Mapping<String, Config.Hook> = new {
     stash = "none"
     stage = false
     fail_on_fix = true
+    steps {
+      ["main-behind"] = mainBehind
+    }
   }
   ["fix"] {
     fix = true
@@ -94,6 +97,60 @@ function hooks(installCommand: String): Mapping<String, Config.Hook> = new {
     }
   }
 }
+
+/// Warns on a commit when local `main` has commits that the branch lacks: other
+/// worktrees land on `main` while an agent works, and the agent otherwise learns
+/// it only when `devkit land` rebases. It mirrors `devkit worktree behind` in
+/// shell, so the Hook Baseline needs no newer devkit for it.
+local mainBehind: Config.Step = new {
+  // A warning, not a failure: hk shows a failed step's output even with
+  // --quiet, while it hides the output of a step that passes.
+  allow_failure = true
+  // Without a local main, as in CI, or a commit on HEAD, there is nothing to compare.
+  check = #"""
+    behind=$(git rev-list --count HEAD..refs/heads/main 2>/dev/null) || exit 0
+    [ "$behind" -eq 0 ] && exit 0
+    if [ "$behind" -eq 1 ]; then commits="1 commit"; else commits="$behind commits"; fi
+    echo "! Local main has $commits that this branch lacks; rebase onto it (git rebase main) before you verify further:" >&2
+    git log --format='  %h %s' -10 HEAD..refs/heads/main >&2
+    [ "$behind" -gt 10 ] && echo "  … and $((behind - 10)) more" >&2
+    exit 1
+    """#
+  // devkit's `hook-baseline-tests` step runs them with `hk test`. Each builds its
+  // repository in a sandbox (tmpdir); without it, the test would run in the
+  // repository of the configuration.
+  tests {
+    ["warns with the commits main has"] {
+      tmpdir = true
+      before = "git init -q -b main && \(commitEmpty) first && git switch -q -c feature && git switch -q main && \(commitEmpty) new-rule && git switch -q feature"
+      expect {
+        code = 1
+        stderr = "! Local main has 1 commit that this branch lacks"
+      }
+    }
+    ["shortens the list after ten subjects"] {
+      tmpdir = true
+      before = "git init -q -b main && \(commitEmpty) first && git switch -q -c feature && git switch -q main && for i in 1 2 3 4 5 6 7 8 9 10 11; do \(commitEmpty) \"rule $i\"; done && git switch -q feature"
+      expect {
+        code = 1
+        stderr = "rule 2\n  … and 1 more"
+      }
+    }
+    ["stays silent on main"] {
+      tmpdir = true
+      before = "git init -q -b main && \(commitEmpty) first"
+      expect { code = 0 }
+    }
+    ["stays silent without a local main"] {
+      tmpdir = true
+      before = "git init -q -b trunk"
+      expect { code = 0 }
+    }
+  }
+}
+
+// The user's Git configuration may lack an identity or require signing.
+local commitEmpty = "git -c user.name=test -c user.email=test@example.invalid -c commit.gpgsign=false commit -q --allow-empty -m"
 
 // Keeps the dependencies in sync after pulls, merges, rebases, and branch switches.
 // A no-op install takes milliseconds; a frozen lockfile is never rewritten.
