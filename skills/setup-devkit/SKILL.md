@@ -13,31 +13,36 @@ devkit's reference has the details, one file per topic. The `docs/reference/` pa
 
 ## 1. Survey
 
-Read each area's files below and record its state: *matches*, *missing*, or the list of deviations.
+Read each area's files below and record its state: *matches*, *missing*, or the list of deviations. Record also the repository's start: no Git repository (then there are no tracked files to scan for area 4), a trunk named `main`, or another trunk name; whether `origin` is on GitHub; and whether `package.json` exists.
 
-Done when every area has a state, every step, hook, rule, and script the standard would remove or replace is named with what it does, and every index-only step and gitleaks finding (area 4) is named.
+Done when every area has a state, the start is recorded, every step, hook, rule, and script the standard would remove or replace is named with what it does, and every index-only step and gitleaks finding (area 4) is named.
 
 ## 2. Show and ask
 
 Show one table: area, current state, target state, and what is removed or replaced; below it, each gitleaks finding with file, rule, and its release. Then ask the maintainer, one area at a time, before any change that removes or replaces existing behavior; an addition needs no question. Name the replacement each time, as `docs/reference/hook-baseline.md` lists it, and each rule or step of the repository that has none.
 
-Done when every area with a removal or replacement has an answer.
+Ask also before any area:
+
+- **Another trunk name.** devkit needs `main`: rename the branch in step 3 (`git branch -m <trunk> main`; the maintainer moves the remote's default branch), or stop and report.
+- **No `package.json`.** Does the repository get one, and with which package manager, or does it stay without, as a Gradle or Maven project does? Areas 2, 3, 4, and 7 follow the answer.
+
+Done when every area with a removal or replacement, and each question above that applies, has an answer.
 
 ## 3. Apply
 
-Apply the accepted changes area by area, in the order below: each needs the ones before it. Commit each area on its own, following the repository's commit conventions.
+A directory without a Git repository first gets `git init -b main`; an agreed trunk rename comes first too. Then apply the accepted changes area by area, in the order below: each needs the ones before it. Commit each area on its own, following the repository's commit conventions.
 
-Done when each area passes its check.
+Done when each area passes its check, or its check cannot run here and is open (step 4).
 
 ## 4. Report
 
-Report per area: changed, kept by the maintainer's answer, or already matching, and the output of each check.
+Report per area: changed, kept by the maintainer's answer, or already matching, and the output of each check. Name each check that could not run as open, with what runs it later.
 
 ## Areas
 
 ### 1. mise
 
-Target, in the repository's mise configuration (`mise.toml` or `.mise.toml`):
+Target, in the repository's mise configuration (`mise.toml` or `.mise.toml`; a repository without one gets `mise.toml`):
 
 - `[settings] minimum_release_age = "7d"`.
 - `[tools]` pins `hk` and `gitleaks` to exact versions: an existing pin, or what `mise latest <tool>` prints once the release age is set. `hk` needs 2.15.0 or newer: when the existing pin or `mise latest hk` is older, pin `hk = "2.15.0"`. An exact version installs despite `minimum_release_age`. A gitleaks from another source, such as an npm package, moves to mise.
@@ -60,6 +65,7 @@ Target: packages install only after 7 days, except `@mrclrchtr/devkit`, which Re
 - pnpm, in `pnpm-workspace.yaml` (minutes): `minimumReleaseAge: 10080` and `'@mrclrchtr/devkit'` in `minimumReleaseAgeExclude`.
 - Bun, in the `[install]` table of `bunfig.toml` (seconds): `minimumReleaseAge = 604800` and `"@mrclrchtr/devkit"` in `minimumReleaseAgeExcludes`.
 - Another package manager: report that the standard has no setting for it.
+- A repository that gets its first `package.json` in area 3: the setting of the package manager chosen in step 2.
 - Without `package.json`: nothing to set; Renovate's cooldown covers the mise tools.
 
 Keep the repository's other excludes. Check: area 3 installs the current devkit even when it is younger than 7 days.
@@ -68,7 +74,9 @@ Keep the repository's other excludes. Check: area 3 installs the current devkit 
 
 Target: a devDependency at the exact current version (`npm view @mrclrchtr/devkit version`): `pnpm add -D --save-exact`, `bun add -d --exact`, or `npm install -D --save-exact`.
 
-A repository without `package.json` asks the maintainer whether it gets one, and which package manager, or stays without, as a Gradle or Maven project does. Without it, `[tools]` in the mise configuration pins `node` (an existing pin, or an exact version 22.12.0 or newer) and `"npm:@mrclrchtr/devkit"` at the exact current version, followed by `mise install`; see `docs/reference/hook-baseline.md`, section "Without package.json".
+A repository that gets its first `package.json` here pins its runtime and package manager first, in `[tools]` of the mise configuration at what `mise latest <tool>` prints: `node` (22.12.0 or newer) and `pnpm` or `bun`; npm comes with `node`. Then it runs `mise install` and the install command through `mise exec --`. An existing repository keeps how it provides them.
+
+A repository that stays without `package.json` (step 2): `[tools]` in the mise configuration pins `node` (an existing pin, or an exact version 22.12.0 or newer) and `"npm:@mrclrchtr/devkit"` at the exact current version, followed by `mise install`; see `docs/reference/hook-baseline.md`, section "Without package.json".
 
 `devkit.toml` holds only values that differ from the defaults; `docs/reference/configuration.md` lists the keys. Without such values there is no file.
 
@@ -170,4 +178,4 @@ Map each existing CI job:
 
 Keep the repository's action pins, runners, and job names; a job name that a branch ruleset requires as a status check stays, or the ruleset changes with it.
 
-Check: in a pull request, both steps run and pass, and the job log of `devkit commits check` shows `✓ The pre-push hook accepts`.
+Check: in a pull request, both steps run and pass, and the job log of `devkit commits check` shows `✓ The pre-push hook accepts`. Without an `origin` on GitHub, the workflow is still created and the check stays open (step 4).
