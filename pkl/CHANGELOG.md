@@ -1,5 +1,19 @@
 # Changelog
 
+## [2.2.0](https://github.com/mrclrchtr/devkit/compare/pkl-v2.1.0...pkl-v2.2.0) (2026-12-07)
+
+The Hook Baseline now works in a repository without `package.json`, such as a Gradle or Maven project that pins devkit in mise. No repository needs to change its `hk.pkl`; supi and octalog-next take the update as is.
+
+### commit-msg
+
+* The `commitlint` step takes devkit from `node_modules` first and, without it there, from `PATH`, as mise puts `npm:@mrclrchtr/devkit` there. A devkit on `PATH` must be 1.4.0 or newer; an older one fails with the needed and the found version and names `mise.toml` to raise it.
+* A repository with `package.json` whose `node_modules` lacks devkit now runs a devkit on `PATH`, if one answers, instead of failing. Without one, the message names both places and the error of `devkit --version`, such as a mise shim without an installed devkit.
+* A devkit in `node_modules` that cannot start, such as a missing `.bin/devkit`, fails with a message that names the install command instead of the shell's bare `not found`.
+
+### Install hooks
+
+* `devkit.hooks(null)` leaves out the `post-checkout`, `post-merge`, and `post-rewrite` hooks, for a repository without dependencies to install. A repository that passes its install command keeps them unchanged.
+
 ## [2.1.0](https://github.com/mrclrchtr/devkit/compare/pkl-v2.0.0...pkl-v2.1.0) (2026-12-07)
 
 The `pre-commit` hook warns when local `main` has moved past the branch, and the `commit-msg` hook names the devkit version it needs. No repository needs to change its `hk.pkl`; supi and octalog-next take the update as is.
