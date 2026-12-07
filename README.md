@@ -1,47 +1,145 @@
 # devkit
 
-Shared tooling and standards for our repositories: workflow commands for
-trunk-based development with Git worktrees, a shared set of Git hooks, and a
-Renovate preset.
+devkit gives a repository one workflow for trunk-based development with Git
+worktrees: work in isolated worktrees, land on `main` only what passed the
+checks, and run the same checks in the Git hooks and in CI. It ships as an npm
+package with the `devkit` command, a shared hk configuration, and a Renovate
+preset.
 
-- **Work in Numbered Worktrees.** One command creates a worktree with its
-  dependencies installed; another removes it safely.
-- **Land on `main` only what passed.** `devkit land` rebases the branch, runs
-  the checks on the final commits, and fast-forwards local `main`. Any failure
-  leaves `main` unchanged.
-- **One set of rules, locally and in CI.** The Hook Baseline checks commit
-  messages, scans for secrets, and keeps commits read-only; CI runs the same
-  checks as a landing.
+## What devkit solves
+
+| Problem | With devkit |
+| --- | --- |
+| Several tasks or coding agents work in one checkout and overwrite each other's files. | Each task gets its own **Numbered Worktree** `../<repository>-wtN`, created with its dependencies installed by one command. |
+| A branch passed its checks, but `main` moved since, and the merged result is broken. | **`devkit land`** rebases the branch, runs the checks on the final commits, and only then fast-forwards local `main`. Any failure leaves `main` unchanged. |
+| Two landings at the same time check against a `main` that the other one changes. | A second landing waits until the first one ends. |
+| CI fails on what passed locally, because it runs other checks. | CI runs the checks of a landing: `devkit commits check` and `hk check --all`. |
+| Every repository maintains its own hooks, commitlint configuration, and secret scan. | The **Hook Baseline** is one shared hk configuration: commit-message rules, a secret scan (gitleaks), and file checks. The repository adds its own steps. |
+| Dependency updates are configured differently in every repository. | One **Renovate preset** groups routine updates and applies a seven-day minimum release age. |
+
+```mermaid
+flowchart TD
+  A["devkit worktree add: Numbered Worktree with dependencies"] --> B["Commit: hooks check the message and the staged files"]
+  B --> C["devkit land: rebase onto main, run the checks on the final commits"]
+  C -->|"a check fails"| B
+  C -->|"all checks pass"| D["Local main is fast-forwarded"]
+  D --> E["git push: CI runs the same checks"]
+```
 
 ## Requirements
 
 devkit assumes the standard stack of [mise](https://mise.jdx.dev),
 [hk](https://hk.jdx.dev), GitHub Actions, and Conventional Commits
-([ADR 0001](https://github.com/mrclrchtr/devkit/blob/main/docs/adr/0001-standard-stack.md)). The package manager (pnpm, Bun,
-or npm) and the runtime (Node.js ≥ 22.12 or Bun) are the repository's choice.
+([ADR 0001](https://github.com/mrclrchtr/devkit/blob/main/docs/adr/0001-standard-stack.md)),
+and a trunk named `main`. The package manager (pnpm, Bun, or npm) and the
+runtime (Node.js ≥ 22.12 or Bun) are the repository's choice.
 
-## Setup
+## Quick start
 
-The agent skill `setup-devkit` sets up a new repository on the devkit standard
-and aligns an existing one. It surveys the mise configuration, the package
-manager's release cooldown, the devkit dependency and `devkit.toml`, `hk.pkl`,
-the Renovate configuration, the agent workflow in `AGENTS.md` or `CLAUDE.md`,
-and the CI checks. It shows each deviation, asks before it removes or replaces
-existing behavior, applies the changes, and runs each area's check.
+### With the setup skill (recommended)
 
-Install it with the [skills CLI](https://github.com/vercel-labs/skills) and
-invoke it by name (`/setup-devkit`); it is user-invoked only:
+The agent skill `setup-devkit` sets up a new repository and aligns an existing
+one. Install it with the [skills CLI](https://github.com/vercel-labs/skills)
+and invoke it by name in your coding agent (`/setup-devkit`); it is
+user-invoked only:
 
 ```sh
 npx skills add mrclrchtr/devkit --skill setup-devkit
 ```
 
-To set up by hand, install the package and follow the sections
-[Hook Baseline](#hook-baseline), [CI](#ci), and [Renovate](#renovate) below:
+It surveys the repository, shows each deviation from the standard, asks before
+it removes or replaces existing behavior, applies the changes, and runs each
+area's check. Beyond the steps below, it aligns the package manager's release
+cooldown and the agent workflow in `AGENTS.md` or `CLAUDE.md`, and it moves
+existing hooks, commitlint configuration, and CI jobs onto the standard.
+
+### By hand
+
+The examples use pnpm; with Bun or npm, replace the install command and
+`pnpm exec`.
+
+**1. Pin hk and gitleaks in `mise.toml`** and add the task that installs the
+Git hooks. The Hook Baseline needs hk 2.15.0 or newer:
+
+```toml
+[tools]
+hk = "2.15.0"
+gitleaks = "8.30.1"
+
+[tasks.hooks]
+description = "Install git hooks (via hk, using mise)"
+run = "hk install --mise"
+```
+
+**2. Install devkit** as a devDependency:
 
 ```sh
-pnpm add -D @mrclrchtr/devkit   # or: bun add -d @mrclrchtr/devkit
+mise install
+pnpm add -D --save-exact @mrclrchtr/devkit   # or: bun add -d --exact @mrclrchtr/devkit
 ```
+
+**3. Create `hk.pkl`**, which imports the Hook Baseline and passes the
+repository's frozen install command (`pnpm install --frozen-lockfile`,
+`bun install --frozen-lockfile`, or `npm ci`):
+
+```pkl
+amends "hk:/Config.pkl"
+
+import "package://github.com/mrclrchtr/devkit/releases/download/pkl-vX.Y.Z/devkit@X.Y.Z#/hk.pkl" as devkit
+
+steps = devkit.steps
+hooks = devkit.hooks("pnpm install --frozen-lockfile")
+```
+
+Replace `X.Y.Z` with the latest Hook Baseline release, which this command
+prints:
+
+```sh
+git ls-remote --tags --refs https://github.com/mrclrchtr/devkit.git 'pkl-v*' | sed 's|.*refs/tags/pkl-v||' | sort -V | tail -1
+```
+
+[Hook Baseline](docs/reference/hook-baseline.md) shows how to add the
+repository's own steps and hooks, such as lint and tests in the `check` hook,
+and what the baseline replaces in an existing repository.
+
+**4. Install the Git hooks and run the checks:**
+
+```sh
+mise run hooks
+mise exec -- hk check --all
+```
+
+Run `mise run hooks` again after an update of the baseline that adds a hook.
+
+**5. Run the checks in CI**, on every pull request and push to `main`:
+
+```yaml
+- name: Check the commits
+  env:
+    FROM_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+    TO_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+  run: mise exec -- pnpm exec devkit commits check --from "$FROM_SHA" --to "$TO_SHA"
+- name: Run hk checks
+  run: mise exec -- hk check --all
+```
+
+[CI](docs/reference/ci.md) has the complete job, including the checkout with
+the full history that `devkit commits check` needs.
+
+**6. Extend the Renovate preset** in `.github/renovate.json`:
+
+```json
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": ["github>mrclrchtr/devkit"]
+}
+```
+
+It also proposes each new Hook Baseline in its own pull request. The
+repository's own `packageRules` override the preset's;
+[Renovate preset](docs/reference/renovate.md) lists what it sets.
+
+Commit the setup, then start with the [daily workflow](#daily-workflow).
 
 ## Daily workflow
 
@@ -114,7 +212,8 @@ setup = ["cp \"$DEVKIT_MAIN_WORKTREE/.env.local\" .env.local"]
 ## Hook Baseline
 
 The Hook Baseline is the hk configuration that every repository using devkit
-shares, released as a Pkl package:
+shares, released as a Pkl package and imported by the repository's `hk.pkl`
+([Quick start](#by-hand), step 3):
 
 - **pre-commit** only checks and never rewrites a file: merge conflict
   markers, large files, trailing whitespace, and secrets (gitleaks) in the
@@ -127,58 +226,8 @@ shares, released as a Pkl package:
 - **post-checkout, post-merge, post-rewrite** run the repository's install
   command, so `node_modules` follows the lockfile.
 
-The repository's `hk.pkl` imports the baseline and passes its install command:
-
-```pkl
-amends "hk:/Config.pkl"
-
-import "package://github.com/mrclrchtr/devkit/releases/download/pkl-vX.Y.Z/devkit@X.Y.Z#/hk.pkl" as devkit
-
-steps = devkit.steps
-hooks = devkit.hooks("pnpm install --frozen-lockfile")
-```
-
-It needs hk 2.15.0 or newer and gitleaks, both pinned in mise. Install the Git
-hooks with `hk install --mise`, and again after an update of the baseline that
-adds a hook.
-
-[Hook Baseline](docs/reference/hook-baseline.md) shows how to add steps and
-hooks, override a baseline step, and what the baseline replaces in an existing
-repository.
-
-## CI
-
-A repository's CI runs the checks of `devkit land` on every pull request and
-push to `main`:
-
-```yaml
-- name: Check the commits
-  env:
-    FROM_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
-    TO_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
-  run: mise exec -- pnpm exec devkit commits check --from "$FROM_SHA" --to "$TO_SHA"
-- name: Run hk checks
-  run: mise exec -- hk check --all
-```
-
-[CI](docs/reference/ci.md) has the complete job, including the checkout with
-the full history that `devkit commits check` needs.
-
-## Renovate
-
-`.github/renovate.json` extends devkit's preset:
-
-```json
-{
-  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "extends": ["github>mrclrchtr/devkit"]
-}
-```
-
-It groups routine updates, applies a seven-day minimum release age, and
-proposes each new Hook Baseline in its own pull request. The repository's own
-`packageRules` override the preset's.
-[Renovate preset](docs/reference/renovate.md) lists what it sets.
+[Hook Baseline](docs/reference/hook-baseline.md) describes each hook and how
+to extend or override it.
 
 ## Updating
 
