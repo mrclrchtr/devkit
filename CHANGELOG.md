@@ -1,5 +1,35 @@
 # Changelog
 
+## [1.4.0](https://github.com/mrclrchtr/devkit/compare/v1.3.0...v1.4.0) (2026-12-07)
+
+`devkit land` cleans up after landing another branch from a Numbered Worktree and points to the issues a closed issue unblocks; `devkit worktree behind` and `devkit --version` are new, and `devkit release publish` and `devkit docs links` check links that leave the package.
+
+### devkit land
+
+* In a Numbered Worktree that landed another branch, land now moves the Worktree Branch `<repository>-wtN` to the landed commit, switches to it, and deletes the landed branch, also a Renovate branch. It creates a missing Worktree Branch; it leaves one with commits that `main` lacks, or one checked out elsewhere, and says so. These steps only warn on failure, because `main` is landed by then. ([#46](https://github.com/mrclrchtr/devkit/issues/46))
+* After the close commands, land prints for each closed issue a `gh` command that lists the open issues it blocks through GitHub's issue dependencies, and asks to comment on them with what shipped once the user agrees. land itself still runs neither `gh` nor the network. ([#41](https://github.com/mrclrchtr/devkit/issues/41))
+
+### devkit release
+
+* `devkit release publish` refuses a packed Markdown file whose relative link names a file the tarball does not ship, a link that is dead under `node_modules/<name>/`. Link such files with an absolute URL instead. ([#48](https://github.com/mrclrchtr/devkit/issues/48))
+* The changelog draft of `devkit release prepare` now links issues from `Refs` footers, not only from `Closes` and `Fixes`.
+
+### devkit docs links
+
+* `devkit docs links` now checks links to `blob/main` and `tree/main` of the repository's GitHub `origin` like relative links, file and heading, so a renamed file no longer breaks them unnoticed. It reads the remote offline; without a GitHub `origin` it skips them.
+* A link with a malformed `%` escape is reported as "malformed % escape" instead of a bare `URIError`.
+
+### devkit worktree behind
+
+* New `devkit worktree behind` prints how many commits local `main` has that the branch lacks, with the newest ten subjects, and always exits 0, so a verify script can run it first. ([#49](https://github.com/mrclrchtr/devkit/issues/49))
+
+### devkit
+
+* New `devkit --version` prints the installed version. ([#45](https://github.com/mrclrchtr/devkit/issues/45))
+* The npm package ships `CHANGELOG.md`, so an agent updating a repository finds the release notes and migration steps under `node_modules/@mrclrchtr/devkit/`. ([#44](https://github.com/mrclrchtr/devkit/issues/44))
+* devkit now requires Node.js 22.12 or newer (`engines`), the oldest version its tests run on; it was `>=22`. A repository that runs devkit on Node.js 22.0 to 22.11 must update Node.js.
+* The Hook Baseline's documentation in `docs/reference/` describes the new `main-behind` step and the devkit version check of the `commit-msg` hook; both ship in the next pkl release. ([#42](https://github.com/mrclrchtr/devkit/issues/42), [#43](https://github.com/mrclrchtr/devkit/issues/43))
+
 ## [1.3.0](https://github.com/mrclrchtr/devkit/compare/v1.2.0...v1.3.0) (2026-12-06)
 
 devkit gets two new commands, `devkit commit-msg` to check commit messages with the shared commitlint configuration and `devkit github run watch` to wait for a CI run, and `devkit land` explains more of the cases where it stops or warns.

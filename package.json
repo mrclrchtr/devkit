@@ -1,6 +1,6 @@
 {
   "name": "@mrclrchtr/devkit",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "description": "Shared tooling and standards for our repositories: workflow commands for trunk-based development with Git worktrees.",
   "license": "MIT",
   "author": "Marcel Richter <mail@mrclrchtr.de>",
