@@ -1,5 +1,23 @@
 # Changelog
 
+## [1.5.0](https://github.com/mrclrchtr/devkit/compare/v1.4.0...v1.5.0) (2026-12-07)
+
+devkit now also sets up repositories without `package.json`, such as Gradle or Maven projects, by pinning devkit in mise, and the setup skill starts a new repository from scratch.
+
+### Setup skill
+
+* A repository without `package.json` can get one, with a package manager, or stay without it. Without it, the skill pins Node.js and `npm:@mrclrchtr/devkit` in mise instead of a devDependency, passes `devkit.hooks(null)` in `hk.pkl` to leave out the install hooks, and runs `mise exec -- devkit` in CI. This needs the Hook Baseline 2.2.0 or newer; the skill stops while that is not released.
+* The skill sets up a new repository from scratch: it runs `git init -b main` in a directory without Git, renames a trunk not named `main` or stops, pins Node.js and the package manager in mise for a new `package.json`, and creates `mise.toml` when the repository has no mise configuration. Without an origin on GitHub, the CI check is reported as open instead of blocking the setup.
+
+### Renovate preset
+
+* Updates of devkit pinned in mise, the dependency `npm:@mrclrchtr/devkit`, are proposed without the cooldown, like `@mrclrchtr/devkit` in `package.json`.
+
+### Documentation
+
+* The README opens with the problems devkit solves and a diagram of the workflow; one Quick start section, the setup skill first and then six steps by hand, replaces the separate Setup, CI, and Renovate sections.
+* `docs/reference/` describes a repository without `package.json`: the Hook Baseline's `commit-msg` hook takes devkit from `node_modules` or, without it, from `PATH` (devkit 1.4.0 or newer), and its CI job runs `mise exec -- devkit commits check`. This ships in the Hook Baseline 2.2.0.
+
 ## [1.4.0](https://github.com/mrclrchtr/devkit/compare/v1.3.0...v1.4.0) (2026-12-07)
 
 `devkit land` cleans up after landing another branch from a Numbered Worktree and points to the issues a closed issue unblocks; `devkit worktree behind` and `devkit --version` are new, and `devkit release publish` and `devkit docs links` check links that leave the package.
