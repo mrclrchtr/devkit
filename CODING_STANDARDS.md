@@ -34,3 +34,5 @@ Rules for review that no automated check enforces. Bun's linter, formatter, and 
 - A comment states why the code is as it is; the code states what it does.
 - A change that makes a command run a tool updates every comment and document that says where the tool runs; search the repository for the tool's name, beyond the diff.
 - Documents use the terms of `GLOSSARY.md`.
+- A document that consumers read from `main` (a skill, `docs/reference/`, `README.md`) and that describes Hook Baseline behavior newer than the latest `pkl-v*` release names the first Hook Baseline version with it.
+- Skills under `skills/` and `.agents/skills/` follow `.agents/skills/writing-for-agents/SKILL.md`.
