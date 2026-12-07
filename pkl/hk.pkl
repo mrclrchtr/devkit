@@ -39,8 +39,10 @@ steps: Mapping<String, Config.Step | Config.Group> = new Mapping<String, Config.
 }
 
 /// The baseline hooks. `installCommand` installs the dependencies with a frozen
-/// lockfile, for example `bun install --frozen-lockfile --no-progress`.
-function hooks(installCommand: String): Mapping<String, Config.Hook> = new {
+/// lockfile, for example `bun install --frozen-lockfile --no-progress`; `null`
+/// leaves out the install hooks, for a repository without dependencies to
+/// install, such as one that pins devkit in mise instead of package.json.
+function hooks(installCommand: String?): Mapping<String, Config.Hook> = new {
   // Read-only: fixes run explicitly through `hk fix`, so a commit never rewrites
   // a file. stash = "none" because "git" and "patch-file" have data-loss bugs:
   // - "git": discards fixer changes (#368), resurrects deleted files (#209), corrupts binaries (#743)
@@ -76,23 +78,25 @@ function hooks(installCommand: String): Mapping<String, Config.Hook> = new {
       ["commitlint"] = commitlint
     }
   }
-  ["post-checkout"] {
-    steps {
-      ["install-dependencies"] = (installDependencies(installCommand)) {
-        step_condition = "is_branch_checkout"
+  when (installCommand != null) {
+    ["post-checkout"] {
+      steps {
+        ["install-dependencies"] = (installDependencies(installCommand)) {
+          step_condition = "is_branch_checkout"
+        }
       }
     }
-  }
-  // `git pull` merges (post-merge) or, with pull.rebase/branch.*.rebase, rebases (post-rewrite).
-  ["post-merge"] {
-    steps {
-      ["install-dependencies"] = installDependencies(installCommand)
+    // `git pull` merges (post-merge) or, with pull.rebase/branch.*.rebase, rebases (post-rewrite).
+    ["post-merge"] {
+      steps {
+        ["install-dependencies"] = installDependencies(installCommand)
+      }
     }
-  }
-  ["post-rewrite"] {
-    steps {
-      ["install-dependencies"] = (installDependencies(installCommand)) {
-        step_condition = "hook_args == 'rebase'"
+    ["post-rewrite"] {
+      steps {
+        ["install-dependencies"] = (installDependencies(installCommand)) {
+          step_condition = "hook_args == 'rebase'"
+        }
       }
     }
   }
@@ -165,88 +169,173 @@ local function installDependencies(installCommand: String): Config.Step = new {
 /// CI reads it before a pkl release and refuses one while npm lacks it.
 local minimumDevkitVersion = "1.3.0"
 
+/// The oldest devkit on PATH that the `commitlint` step accepts: the first
+/// that prints its version through `devkit --version`.
+local minimumPathDevkitVersion = "1.4.0"
+
 // Renovate updates this module and the npm package in separate pull requests,
-// so a repository can run this module with an older devkit or without
-// node_modules. An older devkit prints only its usage for an unknown command,
-// and a missing one only `not found`; this names the version and the fix. It
-// reads package.json, which every devkit version has. A step passes it in its
-// environment, so hk shows a one-line command.
-local devkitVersionCheck: Mapping<String, String> = new {
-  ["DEVKIT_VERSION_CHECK"] = """
-    const need = process.argv[1];
-    const file = "node_modules/@mrclrchtr/devkit/package.json";
+// so a repository can run this module with an older devkit or without one. An
+// older devkit prints only its usage for an unknown command, and a missing one
+// only `not found`; this names the version and the fix before it runs devkit.
+// devkit in node_modules comes first, read from its package.json, which every
+// devkit version has. A repository without package.json pins devkit with mise's
+// npm backend, which puts it on PATH, so a devkit there needs `--version`. A
+// step passes the script in its environment, so hk shows a one-line command.
+local devkitCommitMsg: Mapping<String, String> = new {
+  ["DEVKIT_COMMIT_MSG"] = """
+    const [need, pathNeed, file] = process.argv.slice(1);
+    const { readFileSync } = require("fs");
+    const { spawnSync } = require("child_process");
+    let devkit = "node_modules/.bin/devkit";
+    let where = "installed";
+    let raise = "raise it in package.json";
+    let install = "run the repository's install command";
     let have;
-    try { have = JSON.parse(require("fs").readFileSync(file, "utf8")).version; } catch {}
+    let pathError = "";
+    try { have = JSON.parse(readFileSync("node_modules/@mrclrchtr/devkit/package.json", "utf8")).version; } catch {}
+    if (have === undefined) {
+      // A devkit older than pathNeed fails here, and so does a mise shim when
+      // mise has no devkit installed; the message names the error's first line.
+      const found = spawnSync("devkit", ["--version"], { encoding: "utf8" });
+      if (found.status === 0) {
+        devkit = "devkit";
+        where = "on PATH";
+        raise = 'raise "npm:@mrclrchtr/devkit" in mise.toml';
+        install = "run mise install";
+        have = found.stdout.trim();
+      } else if (!found.error) {
+        pathError = ` (\\`devkit --version\\` failed: ${(found.stderr || found.stdout).trim().split(/\\r?\\n/)[0]})`;
+      }
+    }
     const parts = (v) => v.split(/[.+-]/).slice(0, 3).map(Number);
     // The first differing field decides; NaN, from a version that is no number, fails.
     const order = have && (parts(have).map((n, i) => n - parts(need)[i]).find((d) => d !== 0) ?? 0);
-    if (order >= 0) process.exit(0);
-    console.error(have
-      ? `The Hook Baseline needs @mrclrchtr/devkit >= ${need} (installed: ${have}); raise it in package.json and run the repository's install command.`
-      : `The Hook Baseline needs @mrclrchtr/devkit >= ${need} in node_modules; add it to the repository's dependencies and run its install command.`);
-    process.exit(1);
+    if (!(order >= 0)) {
+      console.error(have === undefined
+        ? `The Hook Baseline needs @mrclrchtr/devkit >= ${need} in node_modules or, ${pathNeed} or newer, on PATH${pathError}; add it to the repository's dependencies and run its install command, or, without package.json, pin "npm:@mrclrchtr/devkit" in mise.toml and run mise install.`
+        : `The Hook Baseline needs @mrclrchtr/devkit >= ${need} (${where}: ${have}); ${raise} and ${install}.`);
+      process.exit(1);
+    }
+    const run = spawnSync(devkit, ["commit-msg", file], { stdio: "inherit" });
+    if (run.error) console.error(`${devkit} could not start (${run.error.message}); ${install} and try again.`);
+    process.exit(run.status ?? 1);
     """
 }
 
-// Versions above the minimum for the commitlint tests.
+// Versions below and above the minimum for the commitlint tests.
+local olderVersion = "1.2.99"
 local minimumParts = minimumDevkitVersion.split(".").map((part) -> part.toInt())
 local newerMinor = "\(minimumParts[0]).\(minimumParts[1] + 7).0"
 local newerMajor = "\(minimumParts[0] + 1).0.0"
 
-/// The commit-message rules of devkit's commitlint configuration, which the
-/// `@mrclrchtr/devkit` package in `node_modules` ships with its `commit-msg`
-/// command.
+// A devkit for the commitlint tests in `{{tmp}}/node_modules`.
+local function nodeModulesDevkit(version: String): Mapping<String, String> = new {
+  ["{{tmp}}/node_modules/@mrclrchtr/devkit/package.json"] = #"{"version":"\#(version)"}"#
+  ["{{tmp}}/node_modules/.bin/devkit"] = "#!/bin/sh\necho \"devkit $1\"\n"
+}
+
+// A devkit for the commitlint tests in `{{tmp}}/bin`, which `pathDevkitEnv` puts
+// first on PATH, as mise puts the bin directory of its npm backend.
+local function pathDevkit(version: String): Mapping<String, String> = new {
+  ["{{tmp}}/bin/devkit"] = #"""
+    #!/bin/sh
+    if [ "$1" = --version ]; then echo "\#(version)"; else echo "devkit on PATH $1"; fi
+
+    """#
+}
+
+// hk passes a test's env unrendered, so the test puts the relative `bin` first:
+// the test runs in its sandbox, where `bin` is `{{tmp}}/bin`. A machine
+// without PATH still evaluates the module.
+local pathDevkitEnv: Mapping<String, String> = new {
+  ["PATH"] = "bin:\(read?("env:PATH") ?? "")"
+}
+
+/// The commit-message rules of devkit's commitlint configuration, which
+/// `@mrclrchtr/devkit` ships with its `commit-msg` command: from `node_modules`,
+/// or, in a repository without package.json, from PATH.
 local commitlint: Config.Step = new {
-  env = devkitVersionCheck
+  env = devkitCommitMsg
   // hk inserts the path unquoted. `hk test` defines no commit_msg_file.
-  check = #"node -e "$DEVKIT_VERSION_CHECK" \#(minimumDevkitVersion) && node_modules/.bin/devkit commit-msg "{{ commit_msg_file | default(value="") }}""#
+  check = #"node -e "$DEVKIT_COMMIT_MSG" \#(minimumDevkitVersion) \#(minimumPathDevkitVersion) "{{ commit_msg_file | default(value="") }}""#
   // devkit's `hook-baseline-tests` step runs them with `hk test`.
   tests {
+    // The devkit on PATH fails, as a mise shim without an installed devkit does,
+    // so a devkit that the machine has on PATH does not answer instead.
     ["names the missing install"] {
+      write {
+        ["{{tmp}}/bin/devkit"] = "#!/bin/sh\necho 'mise ERROR devkit is not installed' >&2\nexit 1\n"
+      }
+      env = pathDevkitEnv
+      before = "chmod +x {{tmp}}/bin/devkit"
       expect {
         code = 1
-        stderr = "needs @mrclrchtr/devkit >= \(minimumDevkitVersion) in node_modules; add it"
+        stderr = "needs @mrclrchtr/devkit >= \(minimumDevkitVersion) in node_modules or, \(minimumPathDevkitVersion) or newer, on PATH (`devkit --version` failed: mise ERROR devkit is not installed); add it"
       }
     }
     ["names an older installed devkit"] {
-      write { ["{{tmp}}/node_modules/@mrclrchtr/devkit/package.json"] = #"{"version":"1.2.99"}"# }
+      write = nodeModulesDevkit(olderVersion)
       expect {
         code = 1
-        stderr = "needs @mrclrchtr/devkit >= \(minimumDevkitVersion) (installed: 1.2.99); raise it"
+        stderr = "needs @mrclrchtr/devkit >= \(minimumDevkitVersion) (installed: \(olderVersion)); raise it"
       }
     }
     ["names an installed version that is no number"] {
-      write { ["{{tmp}}/node_modules/@mrclrchtr/devkit/package.json"] = #"{"version":"next"}"# }
+      write = nodeModulesDevkit("next")
       expect {
         code = 1
         stderr = "(installed: next)"
       }
     }
     ["runs devkit commit-msg with the minimum devkit"] {
-      write {
-        ["{{tmp}}/node_modules/@mrclrchtr/devkit/package.json"] = #"{"version":"\#(minimumDevkitVersion)"}"#
-        ["{{tmp}}/node_modules/.bin/devkit"] = "#!/bin/sh\necho \"devkit $1\"\n"
-      }
+      write = nodeModulesDevkit(minimumDevkitVersion)
       before = "chmod +x {{tmp}}/node_modules/.bin/devkit"
       expect { stdout = "devkit commit-msg" }
     }
     // Usually a minor with one more digit, which a text comparison orders lower.
     ["runs devkit commit-msg with a newer minor version"] {
-      write {
-        ["{{tmp}}/node_modules/@mrclrchtr/devkit/package.json"] = #"{"version":"\#(newerMinor)"}"#
-        ["{{tmp}}/node_modules/.bin/devkit"] = "#!/bin/sh\necho \"devkit $1\"\n"
-      }
+      write = nodeModulesDevkit(newerMinor)
       before = "chmod +x {{tmp}}/node_modules/.bin/devkit"
       expect { stdout = "devkit commit-msg" }
     }
     // The major decides, even over a lower minor.
     ["runs devkit commit-msg with a newer major version"] {
-      write {
-        ["{{tmp}}/node_modules/@mrclrchtr/devkit/package.json"] = #"{"version":"\#(newerMajor)"}"#
-        ["{{tmp}}/node_modules/.bin/devkit"] = "#!/bin/sh\necho \"devkit $1\"\n"
-      }
+      write = nodeModulesDevkit(newerMajor)
       before = "chmod +x {{tmp}}/node_modules/.bin/devkit"
       expect { stdout = "devkit commit-msg" }
+    }
+    ["names a devkit in node_modules that cannot start"] {
+      write {
+        ["{{tmp}}/node_modules/@mrclrchtr/devkit/package.json"] = #"{"version":"\#(minimumDevkitVersion)"}"#
+      }
+      expect {
+        code = 1
+        stderr = "node_modules/.bin/devkit could not start (spawnSync node_modules/.bin/devkit ENOENT); run the repository's install command and try again."
+      }
+    }
+    ["prefers devkit in node_modules over devkit on PATH"] {
+      write {
+        ...nodeModulesDevkit(minimumDevkitVersion)
+        ...pathDevkit(minimumDevkitVersion)
+      }
+      env = pathDevkitEnv
+      before = "chmod +x {{tmp}}/node_modules/.bin/devkit {{tmp}}/bin/devkit"
+      expect { stdout = "devkit commit-msg" }
+    }
+    ["runs devkit commit-msg from PATH without node_modules"] {
+      write = pathDevkit(minimumDevkitVersion)
+      env = pathDevkitEnv
+      before = "chmod +x {{tmp}}/bin/devkit"
+      expect { stdout = "devkit on PATH commit-msg" }
+    }
+    ["names an older devkit on PATH"] {
+      write = pathDevkit(olderVersion)
+      env = pathDevkitEnv
+      before = "chmod +x {{tmp}}/bin/devkit"
+      expect {
+        code = 1
+        stderr = "needs @mrclrchtr/devkit >= \(minimumDevkitVersion) (on PATH: \(olderVersion)); raise \"npm:@mrclrchtr/devkit\" in mise.toml"
+      }
     }
   }
 }

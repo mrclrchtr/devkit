@@ -25,24 +25,29 @@ the Pkl module `pkl/hk.pkl`, released as the Pkl package `devkit` with the
   The scan needs one range: a `git push` that updates several refs at once
   fails; push them one at a time. `devkit commits check` and `devkit land` run
   this hook over their range.
-- **commit-msg.** The `commitlint` step runs
-  `node_modules/.bin/devkit commit-msg` (see
-  [Commit messages](commits.md#commit-messages)), so it needs `@mrclrchtr/devkit` 1.3.0
-  or newer among the repository's dependencies, installed; `devkit commits
-  check` and `devkit land` run it too, in CI as well. Before it runs devkit,
-  the step checks the installed version: with an older devkit, it fails and
-  names the version it needs and the installed one; without devkit in
-  `node_modules`, it names the missing install. Renovate proposes the npm
-  update and the Hook Baseline update in separate pull requests, so merge the
-  npm update first.
+- **commit-msg.** The `commitlint` step runs `devkit commit-msg` (see
+  [Commit messages](commits.md#commit-messages)); `devkit commits check` and
+  `devkit land` run it too, in CI as well. It takes `@mrclrchtr/devkit` 1.3.0
+  or newer from `node_modules`, so a repository with `package.json` has it
+  among its dependencies, installed. Without devkit in `node_modules`, it
+  takes the `devkit` on `PATH`, 1.4.0 or newer, which a repository without
+  `package.json` pins in mise (see
+  [Without package.json](#without-packagejson)); a mise shim of a devkit
+  that another repository installed serves there too. Before it runs
+  devkit, the step checks its version: with an older devkit, it fails and
+  names the version it needs and the one it found; without devkit, it names
+  the missing install. Renovate proposes the devkit update and the Hook
+  Baseline update in separate pull requests, so merge the devkit update
+  first.
 - **Install hooks.** `post-checkout` (branch switches), `post-merge`
   (including `git pull`), and `post-rewrite` (rebases) run the repository's
-  install command.
+  install command. `devkit.hooks(null)` leaves them out.
 
 The module requires hk 2.15.0 or newer. A repository's `hk.pkl` stays a normal
 hk configuration: it amends hk's `Config.pkl`, imports the module as a library,
 and assigns `steps` and `hooks` from it. `hooks` takes the command that
-installs the dependencies with a frozen lockfile. The baseline applies only
+installs the dependencies with a frozen lockfile, or `null` without
+dependencies to install. The baseline applies only
 where the repository assigns both; a repository that writes its own `steps` or
 `hooks` instead drops the baseline's.
 
@@ -124,3 +129,36 @@ In an existing repository, the baseline replaces:
 
 hk installs one Git hook per hook of `hk.pkl`, so a clone runs a hook that a
 new Hook Baseline adds, such as `pre-push`, only after `mise run hooks` again.
+
+## Without package.json
+
+A repository without `package.json`, such as a Gradle or Maven project, needs
+the Hook Baseline 2.2.0 or newer and devkit 1.4.0 or newer. It pins
+Node.js and devkit in mise; mise's npm backend puts `devkit` on `PATH`, where
+the `commitlint` step finds it:
+
+```toml
+[tools]
+node = "24.12.0"
+"npm:@mrclrchtr/devkit" = "1.4.0"
+```
+
+With no dependencies to install after a checkout, `devkit.hooks(null)` leaves
+out the install hooks:
+
+```pkl
+amends "hk:/Config.pkl"
+
+import "package://github.com/mrclrchtr/devkit/releases/download/pkl-vX.Y.Z/devkit@X.Y.Z#/hk.pkl" as devkit
+
+steps = devkit.steps
+hooks = (devkit.hooks(null)) {
+  ["check"] {
+    steps {
+      ["gradle"] {
+        check = "./gradlew check"
+      }
+    }
+  }
+}
+```
