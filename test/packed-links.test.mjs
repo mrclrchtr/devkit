@@ -32,7 +32,7 @@ describe("packedLinkProblems", () => {
       "README.md:1: CONTRIBUTING.md is not in the tarball; ship it or link an absolute URL",
       "README.md:3: /assets/logo.png is not in the tarball; ship it or link an absolute URL",
       "docs/guide.md:1: ../../README.md is not in the tarball; ship it or link an absolute URL",
-      "docs/guide.md:1: a%zz.md is not a valid link; fix its % escapes",
+      "docs/guide.md:1: a%zz.md is not a valid link; write % as %25",
     ]);
   });
 });

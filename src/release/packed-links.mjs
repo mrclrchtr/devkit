@@ -6,7 +6,7 @@
  */
 import { posix } from "node:path";
 
-import { relativeLinks } from "../docs/links.mjs";
+import { linkParts, relativeLinks } from "../docs/links.mjs";
 
 const PREFIX = "package/";
 
@@ -31,11 +31,9 @@ export function packedLinkProblems(entries, read) {
       continue;
     }
     for (const { target, line } of relativeLinks(markdown)) {
-      let path;
-      try {
-        path = decodeURIComponent(target.split("#")[0].split("?")[0]);
-      } catch {
-        problems.push(`${name}:${line}: ${target} is not a valid link; fix its % escapes`);
+      const path = linkParts(target)?.path;
+      if (path === undefined) {
+        problems.push(`${name}:${line}: ${target} is not a valid link; write % as %25`);
         continue;
       }
       if (!path) continue;

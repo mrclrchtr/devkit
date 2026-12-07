@@ -1,7 +1,10 @@
 /**
  * Check the Markdown files of the repository: a relative link must name an
  * existing file and heading, and an inline code span that names a repository
- * path must name a tracked one. External links are not requested.
+ * path must name a tracked one. A GitHub link to the repository's own main
+ * branch must name an existing file too: a package links its unshipped
+ * repository files that way, and a rename would break them unnoticed. External
+ * links are not requested.
  *
  * Without files it checks every tracked and every untracked, not ignored
  * Markdown file, so a new document is checked before it is staged. The
@@ -13,7 +16,7 @@ import { dirname, join, relative, resolve } from "node:path";
 import { parseArgs } from "node:util";
 
 import { loadConfig } from "../config.mjs";
-import { git } from "../git.mjs";
+import { git, runGit } from "../git.mjs";
 
 export const USAGE = "Usage: devkit docs links [<file.md>...]";
 
@@ -44,19 +47,61 @@ export function headingAnchors(markdown) {
   return anchors;
 }
 
-/** Relative link targets outside code, with their line numbers. */
-export function relativeLinks(markdown) {
+/** Link targets outside code, with their line numbers. */
+function markdownLinks(markdown) {
   const text = markdown
     .replace(FENCED_BLOCK, blank)
     .replace(/`[^`\n]*`/g, (code) => " ".repeat(code.length));
-  const links = [];
   const pattern = /\[(?:[^\]\\]|\\.)*\]\(\s*<?([^)\s>]+)>?(?:\s+"[^"]*")?\s*\)/g;
-  for (const match of text.matchAll(pattern)) {
-    const target = match[1];
-    if (/^[a-z][a-z0-9+.-]*:/i.test(target) || target.startsWith("//")) continue;
-    links.push({ target, line: lineOf(text, match.index) });
+  return [...text.matchAll(pattern)].map((match) => ({
+    target: match[1],
+    line: lineOf(text, match.index),
+  }));
+}
+
+/** Relative link targets outside code, with their line numbers. */
+export const relativeLinks = (markdown) =>
+  markdownLinks(markdown).filter(
+    ({ target }) => !/^[a-z][a-z0-9+.-]*:/i.test(target) && !target.startsWith("//"),
+  );
+
+/**
+ * Links outside code to a file or directory of `repository` (`owner/name`) on
+ * GitHub's main branch; `local` is the root-relative target, such as `/docs/a.md#x`.
+ */
+function repositoryLinks(markdown, repository) {
+  const prefix = `https://github.com/${repository}/`.toLowerCase();
+  const links = [];
+  for (const { target, line } of markdownLinks(markdown)) {
+    if (!target.toLowerCase().startsWith(prefix)) continue;
+    const rest = /^(?:blob|tree)\/main(?=$|[/?#])(\/[^?#]*)?(.*)$/.exec(
+      target.slice(prefix.length),
+    );
+    if (rest) links.push({ target, line, local: `${rest[1] ?? "/"}${rest[2]}` });
   }
   return links;
+}
+
+/**
+ * The decoded path of a link target without query, and its decoded anchor in
+ * lower case ("" for none); null for a malformed % escape.
+ */
+export function linkParts(target) {
+  const [path, anchor = ""] = target.split("#");
+  try {
+    return {
+      path: decodeURIComponent(path.split("?")[0]),
+      anchor: decodeURIComponent(anchor).toLowerCase(),
+    };
+  } catch {
+    return null;
+  }
+}
+
+/** `owner/name` of the GitHub remote `origin`; null without one. Offline, as the hook runs. */
+function githubRepository(root) {
+  const url = runGit(["remote", "get-url", "origin"], { cwd: root }).stdout?.trim() ?? "";
+  return /(?:^|[@/])github\.com[:/]([^/]+\/[^/]+?)(?:\.git)?\/?$/.exec(url)?.[1] ?? null;
 }
 
 /**
@@ -99,6 +144,7 @@ function trackedPaths(root) {
 
 function brokenLinks(root, files, absent) {
   const tracked = trackedPaths(root);
+  const repository = githubRepository(root);
   const roots = new Set([...tracked].filter((path) => !path.includes("/")));
   const anchorCache = new Map();
   const anchorsOf = (path) => {
@@ -117,9 +163,17 @@ function brokenLinks(root, files, absent) {
         : "missing path";
       broken.push({ file, line, target: path, reason });
     }
-    for (const { target, line } of relativeLinks(markdown)) {
-      const [rawPath, rawAnchor] = target.split("#");
-      const path = decodeURIComponent(rawPath.split("?")[0]);
+    const links = [
+      ...relativeLinks(markdown).map((link) => ({ ...link, local: link.target })),
+      ...(repository ? repositoryLinks(markdown, repository) : []),
+    ].sort((a, b) => a.line - b.line);
+    for (const { target, line, local } of links) {
+      const parts = linkParts(local);
+      if (!parts) {
+        broken.push({ file, line, target, reason: "malformed % escape (write % as %25)" });
+        continue;
+      }
+      const { path, anchor } = parts;
       const resolved = !path
         ? source
         : path.startsWith("/")
@@ -127,8 +181,8 @@ function brokenLinks(root, files, absent) {
           : resolve(dirname(source), path);
       if (!existsSync(resolved)) {
         broken.push({ file, line, target, reason: "missing file" });
-      } else if (rawAnchor && resolved.endsWith(".md") && statSync(resolved).isFile()) {
-        if (!anchorsOf(resolved).has(decodeURIComponent(rawAnchor).toLowerCase())) {
+      } else if (anchor && resolved.endsWith(".md") && statSync(resolved).isFile()) {
+        if (!anchorsOf(resolved).has(anchor)) {
           broken.push({ file, line, target, reason: "missing heading" });
         }
       }

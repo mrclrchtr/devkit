@@ -9,8 +9,11 @@ import { temporaryDirectory } from "./helpers.mjs";
 
 const bin = fileURLToPath(new URL("../bin/devkit.mjs", import.meta.url));
 
-/** A repository with the given files; all but `untracked` are added to the index. */
-function fixture(files, untracked = {}) {
+/**
+ * A repository with the given files; all but `untracked` are added to the
+ * index. `origin` is the URL of the remote origin, if any.
+ */
+function fixture(files, untracked = {}, origin = null) {
   const root = temporaryDirectory("devkit-docs-test-");
   const write = (entries) => {
     for (const [file, content] of Object.entries(entries)) {
@@ -20,6 +23,7 @@ function fixture(files, untracked = {}) {
   };
   const run = (program, ...args) => spawnSync(program, args, { cwd: root, encoding: "utf8" });
   run("git", "init", "-q");
+  if (origin) run("git", "remote", "add", "origin", origin);
   write(files);
   run("git", "add", "-A");
   write(untracked);
@@ -69,6 +73,53 @@ describe("devkit docs links", () => {
     assert.match(result.stderr, /README\.md:2: missing heading: docs\/guide\.md#nowhere/);
     assert.match(result.stderr, /README\.md:3: missing path: src\/gone\.mjs/);
     assert.match(result.stderr, /README\.md:3: untracked path .*: src\/local\.mjs/);
+  });
+
+  it("checks GitHub links to the repository's own main branch like links from its root", () => {
+    const own = "https://github.com/owner/repo";
+    const links = fixture(
+      {
+        "docs/a.md": [
+          `[ok](${own}/blob/main/docs/b.md#first) [dir](${own}/tree/main/docs)`,
+          `[gone](${own}/blob/main/docs/gone.md) [heading](${own}/blob/main/docs/b.md#nowhere)`,
+          `[other](https://github.com/other/repo/blob/main/gone.md) [tag](${own}/blob/v1/gone.md)`,
+          `[branch](${own}/blob/main-v2/gone.md)`,
+          "[bad](100%.md)",
+        ].join("\n"),
+        "docs/b.md": "# First\n",
+      },
+      {},
+      "git@github.com:Owner/Repo.git",
+    );
+
+    const result = links();
+
+    assert.equal(result.status, 1);
+    assert.equal(
+      result.stderr.trim(),
+      [
+        "✗ 3 broken link(s) or path(s) in Markdown files:",
+        `docs/a.md:2: missing file: ${own}/blob/main/docs/gone.md`,
+        `docs/a.md:2: missing heading: ${own}/blob/main/docs/b.md#nowhere`,
+        "docs/a.md:5: malformed % escape (write % as %25): 100%.md",
+      ].join("\n"),
+    );
+  });
+
+  it("reads an https origin, and skips GitHub links without a GitHub origin", () => {
+    const files = { "README.md": "[gone](https://github.com/owner/repo/tree/main/gone)\n" };
+
+    const https = fixture(files, {}, "https://github.com/owner/repo.git")();
+    const none = fixture(files)();
+    const other = fixture(files, {}, "https://mygithub.com/owner/repo.git")();
+
+    assert.equal(https.status, 1);
+    assert.match(
+      https.stderr,
+      /README\.md:1: missing file: https:\/\/github\.com\/owner\/repo\/tree\/main\/gone/,
+    );
+    assert.equal(none.status, 0, none.stderr);
+    assert.equal(other.status, 0, other.stderr);
   });
 
   it("skips ignored prefixes and absent paths from devkit.toml, and checks only named files", () => {
