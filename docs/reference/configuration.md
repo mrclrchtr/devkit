@@ -26,6 +26,8 @@ teardown = ["docker compose down --volumes"]
 [docs]
 # Path prefixes of Markdown files that `devkit docs links` skips.
 ignore = ["docs/contracts/"]
+# Prefixes under .agents/, .pi/, or .claude/ that `devkit docs links` checks; ignore wins.
+include = [".pi/skills/", ".pi/prompts/"]
 # Paths that documents name although they do not exist.
 absent-paths = ["supabase/functions/.env"]
 # Installed directories whose code-span paths are checked against the file system.

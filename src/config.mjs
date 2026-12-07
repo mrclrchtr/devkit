@@ -19,7 +19,12 @@ export const SCHEMA = /** @type {const} */ ({
     timeout: "minutes",
   },
   worktree: { setup: "strings", teardown: "strings" },
-  docs: { ignore: "strings", "absent-paths": "strings", "installed-roots": "strings" },
+  docs: {
+    ignore: "strings",
+    include: "strings",
+    "absent-paths": "strings",
+    "installed-roots": "strings",
+  },
   release: {
     packages: "strings",
     "package-changelogs": "boolean",

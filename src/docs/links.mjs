@@ -9,11 +9,17 @@
  * Without files it checks every tracked and every untracked, not ignored
  * Markdown file, so a new document is checked before it is staged. The
  * `[docs]` table of `devkit.toml` adds ignored path prefixes (`ignore`),
+ * checks prefixes of the skipped agent directories again (`include`), names
  * paths that documents name although they do not exist (`absent-paths`), and
  * installed directories whose paths are checked against the file system
  * (`installed-roots`).
+ *
+ * In a skill, a directory with a `SKILL.md`, a code-span path is resolved
+ * from the skill directory first, then from the repository root: skills name
+ * their bundled files relative to the skill root
+ * (https://agentskills.io/specification#file-references).
  */
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { parseArgs } from "node:util";
 
@@ -22,8 +28,9 @@ import { git, runGit } from "../git.mjs";
 
 export const USAGE = "Usage: devkit docs links [<file.md>...]";
 
-// Vendored agent skills are not maintained in the repository that installs them.
-const IGNORED = [".agents/", ".pi/", ".claude/"];
+// Vendored agent skills are not maintained in the repository that installs
+// them; `include` checks the repository's own files under these prefixes.
+const AGENT_DIRECTORIES = [".agents/", ".pi/", ".claude/"];
 const FENCED_BLOCK = /^(```|~~~)[\s\S]*?^\1[^\n]*$/gm;
 const blank = (text) => text.replace(/[^\n]/g, "");
 const lineOf = (text, index) => text.slice(0, index).split("\n").length;
@@ -129,6 +136,13 @@ const listFiles = (root, args) =>
     .split("\0")
     .filter(Boolean);
 
+/** The parent directories of a root-relative `file`, nearest first. */
+function* ancestors(file) {
+  for (let end = file.lastIndexOf("/"); end > 0; end = file.lastIndexOf("/", end - 1)) {
+    yield file.slice(0, end);
+  }
+}
+
 /**
  * Tracked files and their parent directories. CI checks out only tracked
  * files, so a path that exists locally because Git ignores it does not count.
@@ -137,11 +151,20 @@ function trackedPaths(root) {
   const paths = new Set();
   for (const file of listFiles(root, [])) {
     paths.add(file);
-    for (let end = file.lastIndexOf("/"); end > 0; end = file.lastIndexOf("/", end - 1)) {
-      paths.add(file.slice(0, end));
-    }
+    for (const directory of ancestors(file)) paths.add(directory);
   }
   return paths;
+}
+
+/**
+ * The nearest directory above `file` with a `SKILL.md`; null outside a skill.
+ * An unstaged `SKILL.md` counts, so a new skill gets the hint to stage its files.
+ */
+function skillOf(root, file) {
+  for (const directory of ancestors(file)) {
+    if (existsSync(join(root, directory, "SKILL.md"))) return directory;
+  }
+  return null;
 }
 
 function brokenLinks(root, files, absent, installed) {
@@ -150,7 +173,6 @@ function brokenLinks(root, files, absent, installed) {
   const roots = new Set([...tracked].filter((path) => !path.includes("/")));
   const installedRoot = (path) =>
     installed.find((prefix) => path === prefix || path.startsWith(`${prefix}/`));
-  const checked = (path) => installedRoot(path) !== undefined || roots.has(path.split("/")[0]);
   const reportedRoots = new Set();
   const anchorCache = new Map();
   const anchorsOf = (path) => {
@@ -161,8 +183,20 @@ function brokenLinks(root, files, absent, installed) {
   for (const file of files) {
     const source = join(root, file);
     const markdown = readFileSync(source, "utf8");
+    const skill = skillOf(root, file);
+    const inSkill = (path) => (skill ? `${skill}/${path}` : null);
+    const checked = (path) => {
+      const top = inSkill(path.split("/")[0]);
+      return (
+        installedRoot(path) !== undefined ||
+        roots.has(path.split("/")[0]) ||
+        (top !== null && existsSync(join(root, top)))
+      );
+    };
     for (const { path, line } of codePaths(markdown, checked)) {
       if (absent.has(path)) continue;
+      const own = inSkill(path);
+      if (own && tracked.has(own.replace(/\/+$/, ""))) continue;
       const prefix = installedRoot(path);
       // An installed root exists only after the dependency install, so its
       // paths are checked against the file system, not against tracked files.
@@ -180,7 +214,8 @@ function brokenLinks(root, files, absent, installed) {
       }
       if (tracked.has(path.replace(/\/+$/, ""))) continue;
       // CI checks out tracked files only, so a new file must be staged.
-      const reason = existsSync(join(root, path))
+      const locations = own ? [own, path] : [path];
+      const reason = locations.some((location) => existsSync(join(root, location)))
         ? "untracked path (stage it with git add)"
         : "missing path";
       broken.push({ file, line, target: path, reason });
@@ -222,13 +257,25 @@ export function docsLinks(argv, log = console.log) {
   }
   const root = git(["rev-parse", "--show-toplevel"]);
   const config = loadConfig(root).docs;
-  const ignored = [...IGNORED, ...(config.ignore ?? [])];
+  const under = (file, prefixes) => (prefixes ?? []).some((prefix) => file.startsWith(prefix));
+  const skipped = (file) =>
+    under(file, config.ignore) || (under(file, AGENT_DIRECTORIES) && !under(file, config.include));
   const candidates =
     named.length > 0
-      ? named.map((file) => relative(root, resolve(file)))
+      ? // A file named through a symbolic link, such as a linked skill, is
+        // checked at its target, as without named files.
+        [
+          ...new Set(
+            named.map((file) =>
+              existsSync(file)
+                ? relative(realpathSync(root), realpathSync(file))
+                : relative(root, resolve(file)),
+            ),
+          ),
+        ]
       : listFiles(root, ["--cached", "--others", "--exclude-standard", "*.md"]);
   const files = candidates
-    .filter((file) => !ignored.some((prefix) => file.startsWith(prefix)))
+    .filter((file) => !skipped(file))
     .filter((file) => existsSync(join(root, file)));
   const installed = (config["installed-roots"] ?? []).map((prefix) => prefix.replace(/\/+$/, ""));
   const broken = brokenLinks(root, files, new Set(config["absent-paths"] ?? []), installed);

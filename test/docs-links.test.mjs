@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { describe, it } from "node:test";
 
@@ -7,14 +7,16 @@ import { devkit, gitIn, isolatedEnv, temporaryDirectory } from "./helpers.mjs";
 
 /**
  * A repository with the given files; all but `untracked` are added to the
- * index. `origin` is the URL of the remote origin, if any.
+ * index; a `{ symlink: target }` value creates a symbolic link. `origin` is
+ * the URL of the remote origin, if any.
  */
 function fixture(files, untracked = {}, origin = null) {
   const root = temporaryDirectory("devkit-docs-test-");
   const write = (entries) => {
     for (const [file, content] of Object.entries(entries)) {
       mkdirSync(dirname(join(root, file)), { recursive: true });
-      writeFileSync(join(root, file), content);
+      if (typeof content === "string") writeFileSync(join(root, file), content);
+      else symlinkSync(content.symlink, join(root, file));
     }
   };
   const env = isolatedEnv();
@@ -176,5 +178,92 @@ describe("devkit docs links", () => {
     const all = links();
     assert.equal(all.status, 1);
     assert.match(all.stderr, /^✗ 1 broken[^\n]*\ndocs\/broken\.md:1: missing file: gone\.md\n$/);
+  });
+
+  it("checks included agent directories, unless ignored, also when named", () => {
+    const links = fixture({
+      "devkit.toml": "[docs]\ninclude = ['.pi/prompts/']\nignore = ['.pi/prompts/old/']\n",
+      ".pi/prompts/a.md": "[gone](gone.md)\n",
+      ".pi/prompts/old/b.md": "[gone](gone.md)\n",
+      ".pi/other.md": "[gone](gone.md)\n",
+    });
+
+    const all = links();
+    const named = links(".pi/other.md", ".pi/prompts/a.md");
+
+    assert.equal(all.status, 1);
+    assert.match(
+      all.stderr,
+      /^✗ 1 broken[^\n]*\n\.pi\/prompts\/a\.md:1: missing file: gone\.md\n$/,
+    );
+    assert.equal(named.stderr, all.stderr);
+  });
+
+  it("resolves code-span paths in a skill from the skill directory first", () => {
+    const links = fixture({
+      "skills/a/SKILL.md": [
+        "Run `scripts/check` and read `references/b.md`, `src/app.mjs`.",
+        "`scripts/gone` and `references/gone.md`",
+      ].join("\n"),
+      "skills/a/references/b.md": "Run `scripts/check`.\n",
+      "skills/a/scripts/check": "",
+      "scripts/other": "",
+      "src/app.mjs": "",
+      "docs/guide.md": "`scripts/check` and `references/gone.md`\n",
+    });
+
+    const result = links();
+
+    assert.equal(result.status, 1);
+    assert.equal(
+      result.stderr.trim(),
+      [
+        "✗ 3 broken link(s) or path(s) in Markdown files:",
+        "docs/guide.md:1: missing path: scripts/check",
+        "skills/a/SKILL.md:2: missing path: scripts/gone",
+        "skills/a/SKILL.md:2: missing path: references/gone.md",
+      ].join("\n"),
+    );
+  });
+
+  it("resolves paths in an unstaged skill from it, with the hint to stage them", () => {
+    const links = fixture(
+      { "scripts/other": "" },
+      {
+        "skills/a/SKILL.md": "`scripts/check` and `references/gone.md`\n",
+        "skills/a/scripts/check": "",
+        "skills/a/references/b.md": "",
+      },
+    );
+
+    const result = links();
+
+    assert.equal(result.status, 1);
+    assert.equal(
+      result.stderr.trim(),
+      [
+        "✗ 2 broken link(s) or path(s) in Markdown files:",
+        "skills/a/SKILL.md:1: untracked path (stage it with git add): scripts/check",
+        "skills/a/SKILL.md:1: missing path: references/gone.md",
+      ].join("\n"),
+    );
+  });
+
+  it("checks a symlinked skill once, at its target", () => {
+    const links = fixture({
+      "devkit.toml": "[docs]\ninclude = ['.pi/skills/']\n",
+      "skills/a/SKILL.md": "[gone](gone.md)\n",
+      ".pi/skills/a": { symlink: "../../skills/a" },
+    });
+
+    const result = links();
+    const named = links(".pi/skills/a/SKILL.md", "skills/a/SKILL.md");
+
+    assert.equal(named.stderr, result.stderr);
+    assert.equal(result.status, 1);
+    assert.match(
+      result.stderr,
+      /^✗ 1 broken[^\n]*\nskills\/a\/SKILL\.md:1: missing file: gone\.md\n$/,
+    );
   });
 });
