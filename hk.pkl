@@ -159,6 +159,17 @@ local testInputs = List("**/*")
 
 // --no-progress keeps bun's log readable without a TTY.
 hooks = (devkit.hooks("bun install --frozen-lockfile --no-progress")) {
+  // The staged Markdown files, so a broken path fails the commit, not only
+  // `hk check`; `check` below also finds links that a rename broke elsewhere.
+  ["pre-commit"] {
+    steps {
+      ["docs-links"] {
+        glob = List("**/*.md")
+        check = "node bin/devkit.mjs docs links {{files}}"
+        stomp = true
+      }
+    }
+  }
   // devkit is not in its own node_modules; its commit-msg command is bin/devkit.mjs.
   ["commit-msg"] {
     steps {
