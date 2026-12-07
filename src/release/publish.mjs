@@ -25,6 +25,7 @@ import { currentRepository } from "../github/gh.mjs";
 import { miseExec, outputTail } from "../mise.mjs";
 import { packageChangelogProblems } from "./package-changelog.mjs";
 import { commitTree, readJson } from "./packages.mjs";
+import { packedLinkProblems } from "./packed-links.mjs";
 import { buildPackage } from "./pkl-package.mjs";
 import { compareVersions, STABLE_VERSION } from "./release-commit.mjs";
 import { releaseCommit, shaOption, short, taggedCommit } from "./release-state.mjs";
@@ -120,7 +121,8 @@ function promisedFiles(manifest) {
 /**
  * The broken rules of the tarball of `manifest` at `version`: readable, every
  * entry below `package/` without `..`, a package.json with the name, version,
- * and no `workspace:` range, the files of `bin` and `main`, and with
+ * and no `workspace:` range, the files of `bin` and `main`, Markdown files
+ * whose relative links name entries of the tarball, and with
  * `packageChangelogs` a CHANGELOG.md that `packageChangelogProblems` accepts.
  */
 export function tarballProblems(tarball, manifest, version, { packageChangelogs = false } = {}) {
@@ -156,6 +158,7 @@ export function tarballProblems(tarball, manifest, version, { packageChangelogs 
   for (const file of promisedFiles(packed)) {
     if (!entries.includes(file)) problems.push(`${file.slice("package/".length)} is missing`);
   }
+  problems.push(...packedLinkProblems(entries, read));
   if (packageChangelogs) {
     const changelog = entries.includes("package/CHANGELOG.md")
       ? read("package/CHANGELOG.md")

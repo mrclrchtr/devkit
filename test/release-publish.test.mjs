@@ -221,6 +221,19 @@ describe("devkit release publish", () => {
     );
 
     it(
+      "when a packed Markdown file links a repository file the package does not ship",
+      refuses(
+        {
+          ...MONOREPO,
+          "CONTRIBUTING.md": "# Contributing\n",
+          "packages/b/README.md": "# b\n\n[Contributing](../../CONTRIBUTING.md)\n",
+        },
+        null,
+        /The tarball of b is broken:\n {2}README\.md:3: \.\.\/\.\.\/CONTRIBUTING\.md is not in the tarball; ship it or link an absolute URL/,
+      ),
+    );
+
+    it(
       "when a package changelog is missing",
       refuses(
         Object.fromEntries(

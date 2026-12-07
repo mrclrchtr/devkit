@@ -17,7 +17,7 @@ Renovate preset.
 
 devkit assumes the standard stack of [mise](https://mise.jdx.dev),
 [hk](https://hk.jdx.dev), GitHub Actions, and Conventional Commits
-([ADR 0001](docs/adr/0001-standard-stack.md)). The package manager (pnpm, Bun,
+([ADR 0001](https://github.com/mrclrchtr/devkit/blob/main/docs/adr/0001-standard-stack.md)). The package manager (pnpm, Bun,
 or npm) and the runtime (Node.js ≥ 22.12 or Bun) are the repository's choice.
 
 ## Setup
@@ -185,9 +185,9 @@ proposes each new Hook Baseline in its own pull request. The repository's own
 Renovate proposes each new version of `@mrclrchtr/devkit` and of the Hook
 Baseline. Apply the wrapper or `hk.pkl` changes that the release notes name in
 the same pull request. [CHANGELOG.md](CHANGELOG.md) lists the npm releases, and
-[pkl/CHANGELOG.md](pkl/CHANGELOG.md) those of the Hook Baseline.
+[pkl/CHANGELOG.md](https://github.com/mrclrchtr/devkit/blob/main/pkl/CHANGELOG.md) those of the Hook Baseline.
 
 ## Contributing
 
-[CONTRIBUTING.md](CONTRIBUTING.md) describes how to work on devkit itself and
+[CONTRIBUTING.md](https://github.com/mrclrchtr/devkit/blob/main/CONTRIBUTING.md) describes how to work on devkit itself and
 how it is released.

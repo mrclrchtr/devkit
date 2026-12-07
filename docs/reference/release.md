@@ -125,7 +125,11 @@ devkit release publish --sha <commit> [--check]
   first. The checkout is the commit and clean, the commit is a Release Commit,
   and without `--check` the tag `vX.Y.Z` points at it. Each tarball holds only
   `package/` entries without `..`, a `package.json` with the name and version
-  and no `workspace:` range, and the files of its `bin` and `main`.
+  and no `workspace:` range, and the files of its `bin` and `main`. Every
+  relative link in a packed Markdown file names a file or directory of the
+  tarball, because agents read the documents under `node_modules/<name>/`;
+  a link to a repository file the package does not ship becomes an absolute
+  URL.
 - **Package changelogs.** With `package-changelogs = true`, each tarball of
   `release.packages` must contain a `CHANGELOG.md` (the package's `files`
   must include it) with at least one section; every `## ` heading is
