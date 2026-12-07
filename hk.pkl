@@ -55,6 +55,24 @@ steps = (devkit.steps) {
       fi
       """#
   }
+  // CODING_STANDARDS.md, Tests: a test runs git with the user's Git configuration
+  // disabled. Inherited, a hook's GIT_DIR makes `git init` in a temporary
+  // directory reinitialize this repository. A coarse guard: it matches `("git"` on
+  // one line and a file that never names isolatedEnv; review checks the rest.
+  ["test-isolated-git"] {
+    glob = List("test/**/*.mjs")
+    exclude = List("test/helpers.mjs")
+    check = #"""
+      status=0
+      for file in {{files}}; do
+        if grep -qE '\([[:space:]]*"git"' "$file" && ! grep -q isolatedEnv "$file"; then
+          echo "$file runs git without isolatedEnv(); pass isolatedEnv() from test/helpers.mjs as its environment." >&2
+          status=1
+        fi
+      done
+      exit $status
+      """#
+  }
   ["terraform-fmt"] = Builtins.terraform
   ["tflint"] {
     glob = List("infra/**/*.tf", "infra/.tflint.hcl")

@@ -1,13 +1,9 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { describe, it } from "node:test";
-import { fileURLToPath } from "node:url";
 
-import { temporaryDirectory } from "./helpers.mjs";
-
-const bin = fileURLToPath(new URL("../bin/devkit.mjs", import.meta.url));
+import { devkit, gitIn, isolatedEnv, temporaryDirectory } from "./helpers.mjs";
 
 /**
  * A repository with the given files; all but `untracked` are added to the
@@ -21,13 +17,14 @@ function fixture(files, untracked = {}, origin = null) {
       writeFileSync(join(root, file), content);
     }
   };
-  const run = (program, ...args) => spawnSync(program, args, { cwd: root, encoding: "utf8" });
-  run("git", "init", "-q");
-  if (origin) run("git", "remote", "add", "origin", origin);
+  const env = isolatedEnv();
+  const git = gitIn(root, env);
+  git("init", "-q");
+  if (origin) git("remote", "add", "origin", origin);
   write(files);
-  run("git", "add", "-A");
+  git("add", "-A");
   write(untracked);
-  return (...args) => run(process.execPath, bin, "docs", "links", ...args);
+  return (...args) => devkit(root, env, "docs", "links", ...args);
 }
 
 describe("devkit docs links", () => {
