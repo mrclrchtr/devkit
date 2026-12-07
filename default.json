@@ -59,8 +59,8 @@
       "minimumReleaseAge": "7 days"
     },
     {
-      "description": "Our own packages, the npm package and the Hook Baseline: propose their updates without the cooldown; exempt the npm package in the package manager's own cooldown too.",
-      "matchDepNames": ["@mrclrchtr/devkit", "devkit-hook-baseline"],
+      "description": "Our own packages, the npm package and the Hook Baseline: propose their updates without the cooldown; exempt the npm package in the package manager's own cooldown too. The mise manager names the npm package npm:@mrclrchtr/devkit in a repository without package.json.",
+      "matchDepNames": ["@mrclrchtr/devkit", "npm:@mrclrchtr/devkit", "devkit-hook-baseline"],
       "minimumReleaseAge": null
     },
     {

@@ -25,14 +25,18 @@ pull request and push to `main`, so they pass or fail as on a laptop
   the `pre-push` hook over the commits, which scans them for secrets (see
   [`devkit commits check`](commits.md#devkit-commits-check)). The
   [Hook Baseline](hook-baseline.md)'s `commit-msg` hook runs devkit from
-  `node_modules`, so the job installs the repository's dependencies first,
-  as above, and runs the installed devkit; `pnpm dlx` or `npx` without an
-  install fails.
+  `node_modules`, or, without it, from `PATH`, so a repository with
+  `package.json` installs its dependencies first, as above, and runs the
+  installed devkit.
 - **`hk check --all`** runs the checks that need only the files: the top-level
   `steps` and the repository's `check` hook. It is also the landing's check
   (`devkit land -- "mise exec -- hk check --all --quiet"`); a further check
   goes into the `check` hook, so CI runs it only through `hk check --all`, not
   in a job of its own.
+- **Without package.json.** A repository that pins devkit in mise
+  ([Hook Baseline](hook-baseline.md#without-packagejson)) has no install
+  step for devkit: `jdx/mise-action` installs it, and the step runs
+  `mise exec -- devkit commits check --from "$FROM_SHA" --to "$TO_SHA"`.
 - **Other jobs.** A check that needs its own environment, such as an
   operating-system matrix, a database, or end-to-end tests, stays a job of its
   own.

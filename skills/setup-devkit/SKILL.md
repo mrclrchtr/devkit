@@ -2,14 +2,14 @@
 name: setup-devkit
 description: "Set up a repository on the devkit standard, or align an existing one with it."
 disable-model-invocation: true
-compatibility: Requires Git, mise, and a repository with Node.js or Bun (pnpm, Bun, or npm).
+compatibility: Requires Git and mise. A repository with package.json uses pnpm, Bun, or npm; one without, such as a Gradle or Maven project, gets Node.js from mise.
 ---
 
 # Set up devkit
 
 Bring the repository onto the devkit standard: a new one gets each area's target state; an existing one keeps its own tools and checks and loses only what the standard replaces. Out of scope: glossary and ADR conventions, and shared skills.
 
-devkit's reference has the details, one file per topic. The `docs/reference/` paths below are devkit's, not this repository's: read them under `node_modules/@mrclrchtr/devkit/` once area 3 is done, before that under <https://github.com/mrclrchtr/devkit/tree/main>. `<pm>` below is the repository's package manager (`pnpm`, `bun`, or `npm`).
+devkit's reference has the details, one file per topic. The `docs/reference/` paths below are devkit's, not this repository's: read them under <https://github.com/mrclrchtr/devkit/tree/main>, or under `node_modules/@mrclrchtr/devkit/` once area 3 has installed devkit there. `<pm> exec devkit` below runs the repository's devkit: `pnpm`, `bun`, or `npm` is its package manager; in a repository without `package.json` it stands for `mise exec -- devkit`.
 
 ## 1. Survey
 
@@ -60,20 +60,23 @@ Target: packages install only after 7 days, except `@mrclrchtr/devkit`, which Re
 - pnpm, in `pnpm-workspace.yaml` (minutes): `minimumReleaseAge: 10080` and `'@mrclrchtr/devkit'` in `minimumReleaseAgeExclude`.
 - Bun, in the `[install]` table of `bunfig.toml` (seconds): `minimumReleaseAge = 604800` and `"@mrclrchtr/devkit"` in `minimumReleaseAgeExcludes`.
 - Another package manager: report that the standard has no setting for it.
+- Without `package.json`: nothing to set; Renovate's cooldown covers the mise tools.
 
 Keep the repository's other excludes. Check: area 3 installs the current devkit even when it is younger than 7 days.
 
 ### 3. `@mrclrchtr/devkit`
 
-Target: a devDependency at the exact current version (`npm view @mrclrchtr/devkit version`): `pnpm add -D --save-exact`, `bun add -d --exact`, or `npm install -D --save-exact`. A new repository without `package.json` asks the maintainer for the package manager first.
+Target: a devDependency at the exact current version (`npm view @mrclrchtr/devkit version`): `pnpm add -D --save-exact`, `bun add -d --exact`, or `npm install -D --save-exact`.
+
+A repository without `package.json` asks the maintainer whether it gets one, and which package manager, or stays without, as a Gradle or Maven project does. Without it, `[tools]` in the mise configuration pins `node` (an existing pin, or an exact version 22.12.0 or newer) and `"npm:@mrclrchtr/devkit"` at the exact current version, followed by `mise install`; see `docs/reference/hook-baseline.md`, section "Without package.json".
 
 `devkit.toml` holds only values that differ from the defaults; `docs/reference/configuration.md` lists the keys. Without such values there is no file.
 
-Check: `<pm> exec devkit` prints the usage with the command list.
+Check: `<pm> exec devkit` prints the usage with the command list; without `package.json`, `mise exec -- devkit --version` prints the pinned version.
 
 ### 4. `hk.pkl` on the Hook Baseline
 
-Target: a normal hk configuration that imports the Hook Baseline, the released Pkl package `devkit`. The baseline's steps and hooks are in `docs/reference/hook-baseline.md`. Take the highest `pkl-vX.Y.Z` tag by version sort:
+Target: a normal hk configuration that imports the Hook Baseline, the released Pkl package `devkit`. The baseline's steps and hooks are in `docs/reference/hook-baseline.md`. Take the highest `pkl-vX.Y.Z` tag by version sort; a repository without `package.json` needs 2.2.0 or newer, so stop and report when the highest is older:
 
 ```sh
 git ls-remote --tags --refs https://github.com/mrclrchtr/devkit.git 'pkl-v*' | sed 's|.*refs/tags/||' | sort -V | tail -1
@@ -119,6 +122,7 @@ Moving an existing file onto it:
   | `pnpm-lock.yaml` | `pnpm install --frozen-lockfile` |
   | `bun.lock`, `bun.lockb` | `bun install --frozen-lockfile` |
   | `package-lock.json` | `npm ci` |
+  | none, without `package.json` | `devkit.hooks(null)`: no install hooks |
 
 Check, all through `mise exec --`:
 
@@ -148,13 +152,13 @@ Target, in `AGENTS.md` or `CLAUDE.md`, whichever the repository has (`AGENTS.md`
 
 A worktree or landing script of the repository's own is replaced only after step 2 listed what it does beyond `devkit worktree add`, `devkit worktree remove`, and `devkit land`, and the maintainer agreed; commands it runs in a new or removed worktree map to `setup` and `teardown` in `devkit.toml` (`docs/reference/worktree.md`).
 
-Check: `<pm> exec devkit worktree add` creates `<repository>-wtN` with the dependencies installed; remove it with `<pm> exec devkit worktree remove <N>` from the main checkout.
+Check: `<pm> exec devkit worktree add` creates `<repository>-wtN` with the dependencies installed, if any; remove it with `<pm> exec devkit worktree remove <N>` from the main checkout.
 
 ### 7. CI
 
-Target: one GitHub Actions job on every pull request and push to `main` runs the landing's checks, as in `docs/reference/ci.md`: checkout with `fetch-depth: 0`, mise, the frozen install, then
+Target: one GitHub Actions job on every pull request and push to `main` runs the landing's checks, as in `docs/reference/ci.md`: checkout with `fetch-depth: 0`, mise, the frozen install (none without `package.json`), then
 
-- `mise exec -- <pm> exec devkit commits check --from "$FROM_SHA" --to "$TO_SHA"`, which runs the `commit-msg` hook on every message and the `pre-push` hook (the secret scan) over the range;
+- `mise exec -- <pm> exec devkit commits check --from "$FROM_SHA" --to "$TO_SHA"` (without `package.json`: `mise exec -- devkit commits check ...`), which runs the `commit-msg` hook on every message and the `pre-push` hook (the secret scan) over the range;
 - `mise exec -- hk check --all`.
 
 Map each existing CI job:

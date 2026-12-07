@@ -10,8 +10,9 @@
 ```
 
 It sets the base presets, the time zone, labels, the commit body of grouped
-updates, a seven-day minimum release age (not for `@mrclrchtr/devkit`, the
-Hook Baseline, and security updates), one group for routine non-major updates,
+updates, a seven-day minimum release age (not for `@mrclrchtr/devkit`, also as
+the mise tool `npm:@mrclrchtr/devkit`, the Hook Baseline, and security
+updates), one group for routine non-major updates,
 and groups that keep GitHub Actions, hk with its `hk.pkl` imports, Biome, and
 Terraform together. A rule for a tool the repository does not use matches
 nothing.

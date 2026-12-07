@@ -103,8 +103,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           MISE_EXEC_AUTO_INSTALL: "false"
         run: mise exec -- zizmor --no-progress .github/workflows
-      # The Hook Baseline runs devkit's own commands from node_modules; a pkl
-      # release before the npm release they need breaks every importing repository.
+      # The Hook Baseline runs devkit's own commands from node_modules or PATH; a
+      # pkl release before the npm release they need breaks every importing repository.
       - name: Check the npm version the Hook Baseline needs
         if: steps.plan.outputs.mode != 'checks' && steps.plan.outputs.unit == 'pkl'
         env:

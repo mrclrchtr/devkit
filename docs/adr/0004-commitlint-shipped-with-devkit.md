@@ -45,8 +45,9 @@ the scissors line, and the titles Git writes.
 ## Consequences
 
 - The Hook Baseline needs `@mrclrchtr/devkit` 1.3.0 or newer in the
-  repository's `node_modules`; its `commit-msg` hook fails without
-  `node_modules`, while the other hooks run. The two Release Units thus depend
+  repository's `node_modules`, or, in a repository without `package.json`,
+  on `PATH` through mise ([ADR 0005](0005-devkit-through-mise-without-package-json.md));
+  its `commit-msg` hook fails without it, while the other hooks run. The two Release Units thus depend
   on each other: a Hook Baseline that calls a new devkit command needs a
   devkit release with it first.
 - devkit's own `hk.pkl` runs the step as `node bin/devkit.mjs commit-msg`,
