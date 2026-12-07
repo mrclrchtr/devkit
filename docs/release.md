@@ -54,6 +54,10 @@ flowchart TD
   change to `hk.pkl` or the new minimum hk version.
 - Each changelog keeps one section per version, newest first. The first
   section of the Release Commit becomes the GitHub release body unchanged.
+- A correction to a released version, such as a migration step its note
+  missed, goes into that version's section through a normal commit, and the
+  maintainer copies the section into the release body
+  (`gh release edit <tag> --notes-file <file>`), so both stay the same.
 
 ## Steps
 
