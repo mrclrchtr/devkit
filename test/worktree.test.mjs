@@ -1,35 +1,17 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import {
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readdirSync,
-  readFileSync,
-  realpathSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { afterEach, describe, it } from "node:test";
+import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { isolatedEnv } from "./helpers.mjs";
+import { isolatedEnv, temporaryDirectory } from "./helpers.mjs";
 
 const bin = fileURLToPath(new URL("../bin/devkit.mjs", import.meta.url));
-const directories = [];
-
-afterEach(() => {
-  for (const directory of directories.splice(0)) {
-    rmSync(directory, { recursive: true, force: true });
-  }
-});
 
 /** A repository `repo` on `main` whose devkit.toml records setup and teardown runs. */
 function fixture() {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), "devkit-worktree-test-")));
-  directories.push(root);
+  const root = temporaryDirectory("devkit-worktree-test-");
   const main = join(root, "repo");
   const env = isolatedEnv();
   const git = (cwd, ...args) => {

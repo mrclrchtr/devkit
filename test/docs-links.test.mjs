@@ -1,24 +1,17 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { afterEach, describe, it } from "node:test";
+import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 
-const bin = fileURLToPath(new URL("../bin/devkit.mjs", import.meta.url));
-const directories = [];
+import { temporaryDirectory } from "./helpers.mjs";
 
-afterEach(() => {
-  for (const directory of directories.splice(0)) {
-    rmSync(directory, { recursive: true, force: true });
-  }
-});
+const bin = fileURLToPath(new URL("../bin/devkit.mjs", import.meta.url));
 
 /** A repository with the given files; all but `untracked` are added to the index. */
 function fixture(files, untracked = {}) {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), "devkit-docs-test-")));
-  directories.push(root);
+  const root = temporaryDirectory("devkit-docs-test-");
   const write = (entries) => {
     for (const [file, content] of Object.entries(entries)) {
       mkdirSync(dirname(join(root, file)), { recursive: true });

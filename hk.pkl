@@ -43,6 +43,18 @@ steps = (devkit.steps) {
     check = "bun check --no-script"
     stomp = true
   }
+  // CODING_STANDARDS.md, Tests: shared fixture code lives in test/helpers.mjs.
+  // Copies of the temporary-directory fixture spread from file to file before.
+  ["test-temporary-directories"] {
+    glob = List("test/**/*.mjs")
+    exclude = List("test/helpers.mjs")
+    check = #"""
+      if grep -Hn mkdtempSync {{files}}; then
+        echo "Create a temporary directory with temporaryDirectory() from test/helpers.mjs; it removes the directory after the test." >&2
+        exit 1
+      fi
+      """#
+  }
   ["terraform-fmt"] = Builtins.terraform
   ["tflint"] {
     glob = List("infra/**/*.tf", "infra/.tflint.hcl")

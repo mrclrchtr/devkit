@@ -4,23 +4,20 @@ import {
   chmodSync,
   existsSync,
   mkdirSync,
-  mkdtempSync,
   readFileSync,
   realpathSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, it } from "node:test";
+import { describe, it } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 
 import { failureSummary } from "../src/land/land.mjs";
-import { isolatedEnv, standIn } from "./helpers.mjs";
+import { isolatedEnv, standIn, temporaryDirectory } from "./helpers.mjs";
 
 const bin = fileURLToPath(new URL("../bin/devkit.mjs", import.meta.url));
-const directories = [];
 // Enough distinct lines for the revert guard to judge a commit.
 const lines = Array.from({ length: 12 }, (_, index) => `line ${index}`).join("\n");
 
@@ -34,19 +31,12 @@ function running(pid) {
   }
 }
 
-afterEach(() => {
-  for (const directory of directories.splice(0)) {
-    rmSync(directory, { recursive: true, force: true });
-  }
-});
-
 /**
  * A repository with `main` checked out and a linked worktree on `feature`, one
  * commit ahead. The names select the directories and the worktree's branch.
  */
 function fixture({ repository = "main", worktree = "feature", branch = "feature" } = {}) {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), "devkit-land-test-")));
-  directories.push(root);
+  const root = temporaryDirectory("devkit-land-test-");
   const main = join(root, repository);
   const feature = join(root, worktree);
   const env = isolatedEnv();

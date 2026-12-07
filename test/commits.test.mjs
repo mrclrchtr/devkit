@@ -1,21 +1,13 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { afterEach, describe, it } from "node:test";
+import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { isolatedEnv, standIn } from "./helpers.mjs";
+import { isolatedEnv, standIn, temporaryDirectory } from "./helpers.mjs";
 
 const bin = fileURLToPath(new URL("../bin/devkit.mjs", import.meta.url));
-const directories = [];
-
-afterEach(() => {
-  for (const directory of directories.splice(0)) {
-    rmSync(directory, { recursive: true, force: true });
-  }
-});
 
 /**
  * A repository with hk.pkl and three commits: `feat: base`, `wip`, `feat: last`.
@@ -28,8 +20,7 @@ afterEach(() => {
  * the repository and fails while `cliff-fail` exists.
  */
 function fixture() {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), "devkit-commits-test-")));
-  directories.push(root);
+  const root = temporaryDirectory("devkit-commits-test-");
   const repo = join(root, "repo");
   const tools = join(root, "bin");
   standIn(tools, "mise", [
