@@ -268,7 +268,9 @@ local commitlint: Config.Step = new {
   env = devkitCommitMsg
   // hk inserts the path unquoted. `hk test` defines no commit_msg_file.
   check = #"DEVKIT_COMMIT_MSG_FILE="{{ commit_msg_file | default(value="") }}" node -e "$DEVKIT_COMMIT_MSG""#
-  // devkit's `hook-baseline-tests` step runs them with `hk test`.
+  // devkit's `hook-baseline-tests` step runs them with `hk test`. A test can set
+  // only the fields of `StepTest` in hk's `pkl/Config.pkl` (jdx/hk, at the
+  // version in mise.toml); `hk:/Config.pkl` is served by hk, not on disk.
   tests {
     // The devkit on PATH fails, as a mise shim without an installed devkit does,
     // so a devkit that the machine has on PATH does not answer instead.
