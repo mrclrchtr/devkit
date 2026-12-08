@@ -26,27 +26,17 @@ const MAX_DELAY_MS = 2 ** 31 - 1;
  */
 export async function runStep(command, args, options) {
   const { shell = false, timeoutMs, stdin = "ignore", env = process.env, echo = false } = options;
-  const spawnOptions = { detached: true, stdio: [stdin, "pipe", "pipe"], env };
-  const child = shell
-    ? spawn(command, { ...spawnOptions, shell: true })
-    : spawn(command, args, spawnOptions);
-  let output = "";
-  const collect = (target) => (chunk) => {
-    if (echo) target.write(chunk);
-    output = (output + chunk).slice(-KEPT_OUTPUT);
-  };
-  child.stdout.setEncoding("utf8").on("data", collect(process.stdout));
-  child.stderr.setEncoding("utf8").on("data", collect(process.stderr));
-
+  /** @type {number | undefined} The step's process ID, which also names its process group. */
+  let pid;
   let timedOut = false;
   let interrupted = null;
   /** @type {NodeJS.Timeout | undefined} */
   let escalation;
   const signalGroup = (signal) => {
     // A step that failed to start has no process group.
-    if (child.pid === undefined) return;
+    if (pid === undefined) return;
     try {
-      process.kill(-child.pid, signal);
+      process.kill(-pid, signal);
     } catch {
       // The group has already exited.
     }
@@ -55,6 +45,27 @@ export async function runStep(command, args, options) {
     signalGroup(signal);
     escalation ??= setTimeout(() => signalGroup("SIGKILL"), GRACE_MS);
   };
+  const forward = (signal) => {
+    interrupted = signal;
+    stop(signal);
+  };
+  // Listen before the spawn: once the step runs, a signal to land must reach
+  // it, and without a listener the signal kills land and leaves the step behind.
+  for (const signal of FORWARDED) process.on(signal, forward);
+
+  const spawnOptions = { detached: true, stdio: [stdin, "pipe", "pipe"], env };
+  let child;
+  try {
+    child = shell
+      ? spawn(command, { ...spawnOptions, shell: true })
+      : spawn(command, args, spawnOptions);
+  } catch (error) {
+    // An invalid command, such as an empty one, throws before a process exists;
+    // a listener left behind would keep land alive and swallow its signals.
+    for (const name of FORWARDED) process.off(name, forward);
+    return { status: null, signal: null, output: "", timedOut, interrupted, error };
+  }
+  pid = child.pid;
   const limit = setTimeout(
     () => {
       timedOut = true;
@@ -62,11 +73,13 @@ export async function runStep(command, args, options) {
     },
     Math.min(timeoutMs, MAX_DELAY_MS),
   );
-  const forward = (signal) => {
-    interrupted = signal;
-    stop(signal);
+  let output = "";
+  const collect = (target) => (chunk) => {
+    if (echo) target.write(chunk);
+    output = (output + chunk).slice(-KEPT_OUTPUT);
   };
-  for (const signal of FORWARDED) process.on(signal, forward);
+  child.stdout.setEncoding("utf8").on("data", collect(process.stdout));
+  child.stderr.setEncoding("utf8").on("data", collect(process.stderr));
 
   // `close` waits until every process that holds the output pipes has exited,
   // so the escalation also reaches those that ignore SIGTERM.

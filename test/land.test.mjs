@@ -838,6 +838,24 @@ describe("devkit land", () => {
     assert.equal(head(main), head(feature));
   });
 
+  it("reports an empty check and exits", async () => {
+    const { main, landAsync, head } = fixture();
+    const mainBefore = head(main);
+
+    // The empty command throws inside spawn; land must not wait for the time limit.
+    const landing = landAsync("--", "");
+    const hung = sleep(10_000, undefined, { ref: false }).then(() => {
+      landing.kill("SIGKILL");
+      return landing.done;
+    });
+    const result = await Promise.race([landing.done, hung]);
+
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /Check could not start: .*cannot be empty/);
+    assert.equal(head(main), mainBefore);
+    assert.equal(existsSync(join(main, ".git", "devkit-land.lock")), false);
+  });
+
   it("runs a single-argument check through the shell and reports a check that cannot start", () => {
     const { main, feature, land, head } = fixture();
     const mainBefore = head(main);
