@@ -39,15 +39,19 @@ const COMMANDS = {
 };
 const USAGE = [
   "Usage: devkit <command> [options]",
+  "       devkit <command> --help",
   "       devkit --version",
   "",
   "Commands:",
   ...Object.values(COMMANDS).map(([, usage]) => `  ${usage.replace("Usage: ", "")}`),
 ].join("\n");
+const HELP = ["--help", "-h"];
 
 const argv = process.argv.slice(2);
 try {
-  if (argv[0] === "--version") {
+  if (argv.length === 0 || HELP.includes(argv[0])) {
+    console.log(USAGE);
+  } else if (argv[0] === "--version") {
     const { version } = JSON.parse(
       readFileSync(new URL("../package.json", import.meta.url), "utf8"),
     );
@@ -57,7 +61,13 @@ try {
       .filter((path) => `${argv.join(" ")} `.startsWith(`${path} `))
       .sort((a, b) => b.length - a.length)[0];
     if (!path) throw new Error(USAGE);
-    await COMMANDS[path][0](argv.slice(path.split(" ").length));
+    const [run, usage] = COMMANDS[path];
+    const args = argv.slice(path.split(" ").length);
+    // Arguments after `--` belong to another program, such as the check command of `land`.
+    const separator = args.indexOf("--");
+    const options = separator === -1 ? args : args.slice(0, separator);
+    if (options.some((arg) => HELP.includes(arg))) console.log(usage);
+    else await run(args);
   }
 } catch (error) {
   console.error(`✗ ${error instanceof Error ? error.message : String(error)}`);

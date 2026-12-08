@@ -195,8 +195,9 @@ pnpm exec devkit worktree remove <N>
 | [`devkit release prepare`](docs/reference/release.md#devkit-release-prepare) | Prepare a release in the working tree: version, draft notes, manifests. |
 | [`devkit release plan`, `create`, `publish`](docs/reference/release.md) | The release steps that CI runs for a pushed Release Commit. |
 | `devkit --version` | Print the installed devkit version. |
+| `devkit --help`, `devkit <command> --help` | Print every command with its options, or the options of one command; `-h` is short for `--help`. |
 
-`devkit` without arguments prints every command with its options.
+`devkit` without arguments prints every command with its options, as `devkit --help` does.
 
 [CHANGELOG.md](CHANGELOG.md) lists the changes of each version, breaking
 changes first with their migration steps.
