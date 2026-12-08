@@ -114,6 +114,13 @@ mise exec -- hk check --all
 
 Run `mise run hooks` again after an update of the baseline that adds a hook.
 
+Set `HK_QUIET=1` in the environment of coding agents (hk 2.16.0 or newer), for
+example in the agent harness's settings: a passing hook then prints nothing,
+where it otherwise puts every step into the agent's context on each commit. A
+failing step still prints its diagnostics, the fix hint, and the path of
+`output.log`. A human's terminal keeps the progress output;
+`git config --local hk.quiet true` would quiet it too.
+
 **5. Run the checks in CI**, on every pull request and push to `main`:
 
 ```yaml

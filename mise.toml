@@ -21,9 +21,9 @@ node = ["26.14.0", "22.12.0"]
 "http:bun" = { version = "1.4.5-canary.20261126.1", url = 'https://registry.npmjs.org/@oven/bun-{{ os(macos="darwin") }}-{{ arch(arm64="aarch64") }}/-/bun-{{ os(macos="darwin") }}-{{ arch(arm64="aarch64") }}-{{ version }}.tgz' }
 terraform = "1.17.2"
 tflint = "0.66.0"
-# The release after 2.15.0 reads HK_QUIET and `git config hk.quiet` (jdx/hk#1985):
-# then quiet the Git hooks for agents, whose commits print every passing step.
-hk = "2.15.0"
+# 2.16.0 reads HK_QUIET, which quiets the Git hooks for agents (README); pinned
+# before `minimum_release_age` passed, so Renovate takes over from the next release.
+hk = "2.16.0"
 pkl = "0.33.1"
 # The Hook Baseline's pre-commit step scans the staged files (pkl/hk.pkl).
 gitleaks = "8.30.1"
