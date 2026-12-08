@@ -1,5 +1,13 @@
 # Changelog
 
+## [2.3.0](https://github.com/mrclrchtr/devkit/compare/pkl-v2.2.0...pkl-v2.3.0) (2026-12-08)
+
+The `pre-commit` hook's `main-behind` warning now points to `devkit worktree behind` for the files that `main`'s new commits share with the branch. No repository needs to change its `hk.pkl`; supi and octalog-next take the update as is.
+
+### pre-commit
+
+* The `main-behind` step ends its warning with `Run devkit worktree behind for the files they share with this branch.` It still prints the count and subjects in shell and needs no newer devkit; the listed files need devkit 1.6.0 or newer, where an older `devkit worktree behind` prints only the count and subjects. ([#56](https://github.com/mrclrchtr/devkit/issues/56))
+
 ## [2.2.0](https://github.com/mrclrchtr/devkit/compare/pkl-v2.1.0...pkl-v2.2.0) (2026-12-07)
 
 The Hook Baseline now works in a repository without `package.json`, such as a Gradle or Maven project that pins devkit in mise. No repository needs to change its `hk.pkl`; supi and octalog-next take the update as is.
