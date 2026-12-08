@@ -3,7 +3,7 @@ import { mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { describe, it } from "node:test";
 
-import { devkit, gitIn, isolatedEnv, temporaryDirectory } from "./helpers.mjs";
+import { assertStatus, devkit, gitIn, isolatedEnv, temporaryDirectory } from "./helpers.mjs";
 
 /**
  * A repository with the given files; all but `untracked` are added to the
@@ -67,7 +67,7 @@ describe("devkit docs links", () => {
 
     const result = links();
 
-    assert.equal(result.status, 1);
+    assertStatus(result, 1);
     assert.match(result.stderr, /README\.md:1: missing file: docs\/gone\.md/);
     assert.match(result.stderr, /README\.md:2: missing heading: docs\/guide\.md#nowhere/);
     assert.match(result.stderr, /README\.md:3: missing path: src\/gone\.mjs/);
@@ -93,7 +93,7 @@ describe("devkit docs links", () => {
 
     const result = links();
 
-    assert.equal(result.status, 1);
+    assertStatus(result, 1);
     assert.equal(
       result.stderr.trim(),
       [
@@ -112,7 +112,7 @@ describe("devkit docs links", () => {
     const none = fixture(files)();
     const other = fixture(files, {}, "https://mygithub.com/owner/repo.git")();
 
-    assert.equal(https.status, 1);
+    assertStatus(https, 1);
     assert.match(
       https.stderr,
       /README\.md:1: missing file: https:\/\/github\.com\/owner\/repo\/tree\/main\/gone/,
@@ -135,7 +135,7 @@ describe("devkit docs links", () => {
 
     const result = links();
 
-    assert.equal(result.status, 1);
+    assertStatus(result, 1);
     assert.equal(
       result.stderr.trim(),
       [
@@ -154,7 +154,7 @@ describe("devkit docs links", () => {
 
     const result = links();
 
-    assert.equal(result.status, 1);
+    assertStatus(result, 1);
     assert.equal(
       result.stderr.trim(),
       [
@@ -174,9 +174,9 @@ describe("devkit docs links", () => {
       "src/app.mjs": "",
     });
 
-    assert.equal(links("README.md", "vendor/notes.md").status, 0);
+    assertStatus(links("README.md", "vendor/notes.md"), 0);
     const all = links();
-    assert.equal(all.status, 1);
+    assertStatus(all, 1);
     assert.match(all.stderr, /^✗ 1 broken[^\n]*\ndocs\/broken\.md:1: missing file: gone\.md\n$/);
   });
 
@@ -191,7 +191,7 @@ describe("devkit docs links", () => {
     const all = links();
     const named = links(".pi/other.md", ".pi/prompts/a.md");
 
-    assert.equal(all.status, 1);
+    assertStatus(all, 1);
     assert.match(
       all.stderr,
       /^✗ 1 broken[^\n]*\n\.pi\/prompts\/a\.md:1: missing file: gone\.md\n$/,
@@ -214,7 +214,7 @@ describe("devkit docs links", () => {
 
     const result = links();
 
-    assert.equal(result.status, 1);
+    assertStatus(result, 1);
     assert.equal(
       result.stderr.trim(),
       [
@@ -242,7 +242,7 @@ describe("devkit docs links", () => {
 
     const result = links();
 
-    assert.equal(result.status, 1);
+    assertStatus(result, 1);
     assert.equal(
       result.stderr.trim(),
       [
@@ -265,7 +265,7 @@ describe("devkit docs links", () => {
 
     const result = links();
 
-    assert.equal(result.status, 1);
+    assertStatus(result, 1);
     assert.equal(
       result.stderr.trim(),
       [
@@ -287,7 +287,7 @@ describe("devkit docs links", () => {
     const named = links(".pi/skills/a/SKILL.md", "skills/a/SKILL.md");
 
     assert.equal(named.stderr, result.stderr);
-    assert.equal(result.status, 1);
+    assertStatus(result, 1);
     assert.match(
       result.stderr,
       /^✗ 1 broken[^\n]*\nskills\/a\/SKILL\.md:1: missing file: gone\.md\n$/,

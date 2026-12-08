@@ -3,7 +3,7 @@ import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, it } from "node:test";
 
-import { devkit, gitIn, isolatedEnv, temporaryDirectory } from "./helpers.mjs";
+import { assertStatus, devkit, gitIn, isolatedEnv, temporaryDirectory } from "./helpers.mjs";
 
 /** Run `devkit commit-msg` on the message `message` in a Git repository, as hk's commit-msg hook does. */
 function check(message) {
@@ -81,7 +81,7 @@ describe("devkit commit-msg", () => {
   it("needs exactly one message file", () => {
     const root = temporaryDirectory("devkit-commit-msg-test-");
     const result = devkit(root, isolatedEnv(), "commit-msg");
-    assert.equal(result.status, 1);
+    assertStatus(result, 1);
     assert.match(result.stderr, /Usage: devkit commit-msg <file>/);
   });
 });

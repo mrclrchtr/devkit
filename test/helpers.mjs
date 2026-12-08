@@ -97,9 +97,26 @@ export function pushedRepository(root, env) {
   return { repo, git, write, read, commit };
 }
 
+/**
+ * Options for a synchronous run of devkit. spawnSync blocks the event loop, so
+ * the test runner's own timeout cannot end a hung command; this one kills it,
+ * and the test fails instead of the whole run hanging.
+ */
+export const COMMAND_OPTIONS = { encoding: "utf8", timeout: 60_000, killSignal: "SIGKILL" };
+
 /** Run `devkit <args>` in `cwd`. */
 export function devkit(cwd, env, ...args) {
-  return spawnSync(process.execPath, [bin, ...args], { cwd, env, encoding: "utf8" });
+  return spawnSync(process.execPath, [bin, ...args], { cwd, env, ...COMMAND_OPTIONS });
+}
+
+/**
+ * Assert the exit status of a finished command. The failure names the signal
+ * that ended a killed command and shows its stderr, which a bare `null !== 1`
+ * hides.
+ */
+export function assertStatus(result, status) {
+  const ended = result.status === null ? `signal ${result.signal}` : `exit ${result.status}`;
+  assert.equal(result.status, status, `${ended}, expected exit ${status}\n${result.stderr}`);
 }
 
 /** The files of a repository that releases `pkl/` as the pkl unit. */

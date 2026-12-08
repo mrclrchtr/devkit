@@ -3,11 +3,8 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, it } from "node:test";
-import { fileURLToPath } from "node:url";
 
-import { isolatedEnv, standIn, temporaryDirectory } from "./helpers.mjs";
-
-const bin = fileURLToPath(new URL("../bin/devkit.mjs", import.meta.url));
+import { assertStatus, devkit, isolatedEnv, standIn, temporaryDirectory } from "./helpers.mjs";
 
 /**
  * A repository with hk.pkl and three commits: `feat: base`, `wip`, `feat: last`.
@@ -59,12 +56,7 @@ function fixture() {
   const base = commit("hk.pkl", "feat: base");
   const wip = commit("a.txt", "wip");
   const last = commit("b.txt", "feat: last");
-  const check = (...args) =>
-    spawnSync(process.execPath, [bin, "commits", "check", ...args], {
-      cwd: repo,
-      env,
-      encoding: "utf8",
-    });
+  const check = (...args) => devkit(repo, env, "commits", "check", ...args);
   return { repo, git, base, wip, last, commit, check };
 }
 
@@ -75,7 +67,7 @@ describe("devkit commits check", () => {
     const rejected = check("--from", base);
     const accepted = check("--from", wip, "--to", "HEAD");
 
-    assert.equal(rejected.status, 1);
+    assertStatus(rejected, 1);
     assert.match(rejected.stderr, /rejects 1 of 2 commit messages:\n\w+ wip\n {2}not feat/);
     assert.equal(accepted.status, 0, accepted.stderr);
     assert.match(accepted.stdout, /accepts 1 commit message\./);
@@ -89,7 +81,7 @@ describe("devkit commits check", () => {
 
     assert.equal(tip.status, 0, tip.stderr);
     assert.match(tip.stdout, /checking only HEAD\.\n.*accepts 1 commit message\./);
-    assert.equal(rejected.status, 1);
+    assertStatus(rejected, 1);
   });
 
   it("runs the pre-push hook over the range and reports both hooks' rejections", () => {
@@ -100,7 +92,7 @@ describe("devkit commits check", () => {
     const rejected = check("--from", base);
     const accepted = check("--from", leak);
 
-    assert.equal(rejected.status, 1);
+    assertStatus(rejected, 1);
     assert.match(rejected.stderr, /The commit-msg hook rejects 1 of 4 commit messages:/);
     assert.ok(
       rejected.stderr.includes(

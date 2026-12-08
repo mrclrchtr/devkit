@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { describe, it } from "node:test";
 
 import {
+  assertStatus,
   devkit,
   isolatedEnv,
   PKL_UNIT_FILES,
@@ -205,7 +206,7 @@ describe("devkit release prepare", () => {
 
     const result = prepare();
 
-    assert.equal(result.status, 1);
+    assertStatus(result, 1);
     assert.match(
       result.stderr,
       /bun install --lockfile-only failed\. Changed so far: package\.json, packages\/a\/package\.json, CHANGELOG\.md; update bun\.lock by hand, or undo with git restore \. and prepare again\.\n.*bun broke/,
@@ -256,7 +257,7 @@ describe("devkit release prepare", () => {
 
       const result = state.prepare(...args);
 
-      assert.equal(result.status, 1);
+      assertStatus(result, 1);
       assert.match(result.stderr, message);
       assert.match(result.stderr, /Nothing changed\./);
       assert.equal(state.git("status", "--porcelain"), before);
@@ -455,7 +456,7 @@ describe("devkit release prepare", () => {
 
         const result = state.prepare(...args);
 
-        assert.equal(result.status, 1);
+        assertStatus(result, 1);
         assert.match(result.stderr, message);
         assert.match(result.stderr, /Nothing changed\./);
         assert.equal(state.git("status", "--porcelain"), "");
@@ -514,7 +515,7 @@ describe("devkit release prepare", () => {
 
     const result = prepare("--bump", "major");
 
-    assert.equal(result.status, 1);
+    assertStatus(result, 1);
     assert.match(result.stderr, /Usage: devkit release prepare \[--version <X\.Y\.Z>\]/);
     assert.equal(git("status", "--porcelain"), "");
   });

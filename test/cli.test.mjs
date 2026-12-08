@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { describe, it } from "node:test";
 
-import { devkit, isolatedEnv } from "./helpers.mjs";
+import { assertStatus, devkit, isolatedEnv } from "./helpers.mjs";
 
 it("prints the version from devkit's package.json and exits 0", () => {
   const { version } = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
@@ -42,7 +42,7 @@ describe("help", () => {
   it("refuses an unknown command with every command on stderr", () => {
     const result = devkit(tmpdir(), isolatedEnv(), "nonsense", "--help");
 
-    assert.equal(result.status, 1);
+    assertStatus(result, 1);
     assert.equal(result.stdout, "");
     assert.match(result.stderr, /^✗ Usage: devkit <command> \[options\]/);
   });
@@ -51,7 +51,7 @@ describe("help", () => {
     // Outside a Git repository, land fails instead of printing its usage.
     const result = devkit(tmpdir(), isolatedEnv(), "land", "--", "true", "--help");
 
-    assert.equal(result.status, 1);
+    assertStatus(result, 1);
     assert.equal(result.stdout, "");
     assert.match(result.stderr, /^✗ /);
     assert.doesNotMatch(result.stderr, /Usage:/);

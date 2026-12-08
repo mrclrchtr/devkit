@@ -12,12 +12,10 @@ import {
 import { join } from "node:path";
 import { describe, it } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
-import { fileURLToPath } from "node:url";
 
 import { failureSummary } from "../src/land/land.mjs";
-import { isolatedEnv, standIn, temporaryDirectory } from "./helpers.mjs";
+import { assertStatus, bin, devkit, isolatedEnv, standIn, temporaryDirectory } from "./helpers.mjs";
 
-const bin = fileURLToPath(new URL("../bin/devkit.mjs", import.meta.url));
 // Enough distinct lines for the revert guard to judge a commit.
 const lines = Array.from({ length: 12 }, (_, index) => `line ${index}`).join("\n");
 
@@ -59,11 +57,7 @@ function fixture({ repository = "main", worktree = "feature", branch = "feature"
   // A leading object adds environment variables for this call.
   const land = (...args) => {
     const extra = typeof args[0] === "object" ? args.shift().env : {};
-    return spawnSync(process.execPath, [bin, "land", ...args], {
-      cwd: feature,
-      env: { ...env, ...extra },
-      encoding: "utf8",
-    });
+    return devkit(feature, { ...env, ...extra }, "land", ...args);
   };
   // A land that runs in the background: `output` resolves once stdout matches.
   const landAsync = (...args) => {
@@ -80,7 +74,7 @@ function fixture({ repository = "main", worktree = "feature", branch = "feature"
     });
     child.stderr.setEncoding("utf8").on("data", (chunk) => (stderr += chunk));
     const done = new Promise((resolve) =>
-      child.on("close", (status) => resolve({ status, stdout, stderr })),
+      child.on("close", (status, signal) => resolve({ status, signal, stdout, stderr })),
     );
     const output = (pattern) =>
       pattern.test(stdout)
@@ -118,7 +112,7 @@ describe("devkit land", () => {
 
     const result = land("--", "touch ran");
 
-    assert.equal(result.status, 1);
+    assertStatus(result, 1);
     assert.ok(
       result.stderr.includes(
         `is damaged, as by a git init that inherited a hook's GIT_DIR; repair it and run land again. main unchanged.\n  core.bare = true, though ${main} is a checkout: git config --file "${join(main, ".git", "config")}" core.bare false`,
@@ -140,7 +134,7 @@ describe("devkit land", () => {
 
     const result = land("--", "touch ran");
 
-    assert.equal(result.status, 1);
+    assertStatus(result, 1);
     assert.ok(
       result.stderr.includes(
         `core.worktree = ${gone}, not the checkout ${main}: git config --file "${join(main, ".git", "config")}" --unset core.worktree`,
@@ -168,7 +162,7 @@ describe("devkit land", () => {
 
     const result = land("--", "touch ran");
 
-    assert.equal(result.status, 1);
+    assertStatus(result, 1);
     assert.ok(result.stderr.includes(`Local changes in ${main} overlap`), result.stderr);
     assert.match(result.stderr, /main unchanged\..*\n {2}a\.txt\n {2}dir\n {2}new\/c\.txt\n$/);
     assert.doesNotMatch(result.stdout, /→ check/);
@@ -196,7 +190,7 @@ describe("devkit land", () => {
     // The checkout becomes dirty only while the check runs.
     const result = land("--", `echo local > ${join(main, "a.txt")}`);
 
-    assert.equal(result.status, 1);
+    assertStatus(result, 1);
     assert.match(
       result.stderr,
       /main did not fast-forward: local changes in .* block the merge; main unchanged\. .*\n {2}a\.txt\n$/,
@@ -226,7 +220,7 @@ describe("devkit land", () => {
 
     const moveAlways = `git -C ${main} commit -q --no-verify --allow-empty -m 'chore: moved'`;
     const once = land("--retries", "0", "--", moveAlways);
-    assert.equal(once.status, 1);
+    assertStatus(once, 1);
     assert.match(
       once.stderr,
       /main did not fast-forward: main moved during the check; these commits arrived:\n {2}\w+ chore: moved\nThe checked commit lacks them, so this branch is not landed\. Run land again\.\n$/,
@@ -234,7 +228,7 @@ describe("devkit land", () => {
     assert.doesNotMatch(once.stdout, /retry/);
 
     const twice = land("--", moveAlways);
-    assert.equal(twice.status, 1);
+    assertStatus(twice, 1);
     assert.match(twice.stdout, /retry 1 of 1/);
     assert.match(twice.stderr, /not landed after 1 retry\. Run land again/);
     assert.equal(
@@ -288,7 +282,7 @@ describe("devkit land", () => {
 
     const result = land("--timeout", "0.03", "--", `sleep 300 & echo $! > ${pidFile}; wait`);
 
-    assert.equal(result.status, 1);
+    assertStatus(result, 1);
     assert.match(
       result.stderr,
       /Check stopped: it did not finish within 0\.03 min; main unchanged\. Find what hangs, or raise --timeout or land\.timeout in devkit\.toml, then run land again\./,
@@ -308,7 +302,7 @@ describe("devkit land", () => {
 
     const result = land("--each", "sleep 300", "--", "true");
 
-    assert.equal(result.status, 1);
+    assertStatus(result, 1);
     assert.match(
       result.stderr,
       /Rebase onto main aborted; main and this branch unchanged\. Cause: `sleep 300` after \w+ feat: change a\.txt was stopped: it did not finish within 0\.03 min per commit\. Find what hangs/,
@@ -333,7 +327,7 @@ describe("devkit land", () => {
       "touch ran",
     );
 
-    assert.equal(result.status, 1);
+    assertStatus(result, 1);
     assert.match(
       result.stderr,
       /The pre-commit steps were stopped: it did not finish within 0\.03 min; main unchanged\. Find what hangs/,
@@ -353,7 +347,7 @@ describe("devkit land", () => {
     landing.kill("SIGTERM");
     const result = await landing.done;
 
-    assert.equal(result.status, 1);
+    assertStatus(result, 1);
     assert.match(
       result.stderr,
       /Check stopped: land received SIGTERM; main unchanged\. Run land again\./,
@@ -373,7 +367,7 @@ describe("devkit land", () => {
     for (const content of ["{", "null"]) {
       writeFileSync(lock, content);
       const result = land("--", "true");
-      assert.equal(result.status, 1);
+      assertStatus(result, 1);
       assert.ok(result.stderr.includes(`Cannot read the land lock ${lock}`), result.stderr);
       assert.match(result.stderr, /main unchanged\. Remove the file if no land runs/);
     }
@@ -421,7 +415,7 @@ describe("devkit land", () => {
     const featureBefore = head(feature);
 
     const result = land("--expect", "1", "--", "true");
-    assert.equal(result.status, 1);
+    assertStatus(result, 1);
     assert.match(
       result.stderr,
       /Expected 1 commit, found 3; main unchanged\.\n {2}2 of them are already on main under other hashes, as when main was rewritten after they landed:\n {4}[0-9a-f]+ feat: change a\.txt\n {4}[0-9a-f]+ feat: add b\n {2}Run `git rebase main` to drop them, which leaves 1 commit, then land again\./,
@@ -435,20 +429,20 @@ describe("devkit land", () => {
     const mainBefore = head(main);
 
     const expect = land("--expect", "2", "--", "true");
-    assert.equal(expect.status, 1);
+    assertStatus(expect, 1);
     assert.match(expect.stderr, /Expected 2 commits, found 1; main unchanged/);
 
     const timeout = land("--timeout", "0", "--", "true");
-    assert.equal(timeout.status, 1);
+    assertStatus(timeout, 1);
     assert.match(timeout.stderr, /--timeout needs a positive number of minutes/);
 
     const retries = land("--retries", "two", "--", "true");
-    assert.equal(retries.status, 1);
+    assertStatus(retries, 1);
     assert.match(retries.stderr, /--retries needs a number of 0 or more/);
 
     writeFileSync(join(feature, "stray.txt"), "stray\n");
     const untracked = land("--", "true");
-    assert.equal(untracked.status, 1);
+    assertStatus(untracked, 1);
     assert.match(
       untracked.stderr,
       /uncommitted or untracked files before landing; .*\n {2}\?\? stray\.txt {2}\(modified less than 1 min ago\)\n/,
@@ -460,13 +454,13 @@ describe("devkit land", () => {
     mkdirSync(join(feature, "docs"));
     writeFileSync(join(feature, "docs", "scan.pdf"), "pdf\n");
     const hidden = land("--", "true");
-    assert.equal(hidden.status, 1);
+    assertStatus(hidden, 1);
     assert.match(hidden.stderr, /\n {2}\?\? docs\/ {2}\(modified less than 1 min ago\)\n/);
     rmSync(join(feature, "docs"), { recursive: true });
 
     git(feature, "reset", "-q", "--hard", "main");
     const empty = land("--", "true");
-    assert.equal(empty.status, 1);
+    assertStatus(empty, 1);
     assert.match(empty.stderr, /feature has no commits ahead of main/);
     assert.equal(head(main), mainBefore);
   });
@@ -513,13 +507,13 @@ describe("devkit land", () => {
 
     // A failing --each aborts the rebase, which applies the autostash again.
     const rebase = land("--each", "false", "--", "true");
-    assert.equal(rebase.status, 1);
+    assertStatus(rebase, 1);
     assert.match(rebase.stderr, /Rebase onto main aborted; main and this branch unchanged/);
     assert.equal(readFileSync(join(feature, "settings.json"), "utf8"), "mine\n");
 
     const result = land("--", "false");
 
-    assert.equal(result.status, 1);
+    assertStatus(result, 1);
     assert.match(result.stderr, /Check failed \(exit 1\); main unchanged/);
     assert.equal(head(main), mainBefore);
     assert.equal(readFileSync(join(feature, "settings.json"), "utf8"), "mine\n");
@@ -533,7 +527,7 @@ describe("devkit land", () => {
     writeFileSync(join(feature, ".local", "notes.txt"), "notes\n");
     writeFileSync(join(feature, "a.txt"), "changed\n");
     const other = land("--", "touch ran");
-    assert.equal(other.status, 1);
+    assertStatus(other, 1);
     assert.match(
       other.stderr,
       /files before landing besides unstaged local-only files of land\.allow-dirty in devkit\.toml; commit, unstage, or remove them first .*main unchanged\.\n {2} M a\.txt\n {2}\?\? \.local\/ {2}\(modified less than 1 min ago\)\n/,
@@ -543,7 +537,7 @@ describe("devkit land", () => {
 
     git(feature, "add", "settings.json");
     const staged = land("--", "touch ran");
-    assert.equal(staged.status, 1);
+    assertStatus(staged, 1);
     assert.match(staged.stderr, /\n {2}M {2}settings\.json\n/);
     git(feature, "reset", "-q", "settings.json");
     assert.equal(head(main), mainBefore);
@@ -551,7 +545,7 @@ describe("devkit land", () => {
     commit(main, "settings.json", "new shared\n");
     const mainMoved = head(main);
     const touched = land("--", "touch ran");
-    assert.equal(touched.status, 1);
+    assertStatus(touched, 1);
     assert.match(
       touched.stderr,
       /The branch or main changes local-only files of land\.allow-dirty in devkit\.toml, so the rebase cannot keep them; main unchanged\..*\n {2}settings\.json\n$/s,
@@ -573,7 +567,7 @@ describe("devkit land", () => {
 
     const result = land("--", "true");
 
-    assert.equal(result.status, 1);
+    assertStatus(result, 1);
     assert.match(result.stderr, /commit-msg hook rejects these messages/);
     assert.match(result.stderr, /\w+ wip\n {2}not feat/);
     assert.doesNotMatch(result.stderr, /change a\.txt/);
@@ -587,7 +581,7 @@ describe("devkit land", () => {
 
     const result = land("--", "true");
 
-    assert.equal(result.status, 1);
+    assertStatus(result, 1);
     assert.match(result.stderr, /Rebase onto main aborted/);
     assert.match(result.stderr, /conflicts in:\n {2}a\.txt/);
     assert.equal(head(feature), before);
@@ -602,7 +596,7 @@ describe("devkit land", () => {
 
     const failed = land("--each", "test ! -f bad.txt", "--", "true");
 
-    assert.equal(failed.status, 1);
+    assertStatus(failed, 1);
     assert.match(failed.stderr, /`test ! -f bad\.txt` failed after \w+ feat: change bad\.txt/);
     assert.equal(head(main), mainBefore);
     assert.equal(git(feature, "status", "--porcelain"), "");
@@ -647,7 +641,7 @@ describe("devkit land", () => {
 
     const failed = land({ env }, "--", "true");
 
-    assert.equal(failed.status, 1);
+    assertStatus(failed, 1);
     assert.match(failed.stderr, /The pre-commit steps fail on the changed files/);
     assert.match(
       failed.stderr,
@@ -677,7 +671,7 @@ describe("devkit land", () => {
 
     const result = land({ env }, "--", "touch ran");
 
-    assert.equal(result.status, 1);
+    assertStatus(result, 1);
     assert.match(result.stderr, /The pre-push hook rejects the commits; .* main unchanged\./);
     assert.match(result.stderr, /mise exec -- hk run pre-push --from-ref main --to-ref HEAD/);
     assert.equal(head(main), mainBefore);
@@ -717,12 +711,12 @@ describe("devkit land", () => {
 
     const each = land("--", "true");
 
-    assert.equal(each.status, 1);
+    assertStatus(each, 1);
     assert.match(each.stderr, /`test ! -f bad\.txt` failed after/);
 
     const pattern = land("--each", "true", "--", "echo kept; echo dropped; exit 1");
 
-    assert.equal(pattern.status, 1);
+    assertStatus(pattern, 1);
     assert.match(pattern.stderr, /Check failed \(exit 1\); main unchanged\.\n {2}kept\n$/);
     assert.equal(head(main), mainBefore);
 
@@ -739,7 +733,7 @@ describe("devkit land", () => {
 
     const result = land("--", "true");
 
-    assert.equal(result.status, 1);
+    assertStatus(result, 1);
     assert.match(
       result.stderr,
       /devkit\.toml: unknown key land\.ech; known keys: allow-dirty, each, /,
@@ -759,7 +753,7 @@ describe("devkit land", () => {
 
     const refused = land("--", "true");
 
-    assert.equal(refused.status, 1);
+    assertStatus(refused, 1);
     assert.match(refused.stderr, /reverts most of these commits on main/);
     assert.match(refused.stderr, /feat: change big\.txt/);
     assert.equal(head(main), mainBefore);
@@ -783,7 +777,7 @@ describe("devkit land", () => {
 
     const refused = land("--", "true");
 
-    assert.equal(refused.status, 1);
+    assertStatus(refused, 1);
     assert.match(refused.stderr, /reverts most of these commits on main/);
     assert.match(refused.stderr, /refactor: remove old\.txt/);
     assert.equal(head(main), mainBefore);
@@ -803,7 +797,7 @@ describe("devkit land", () => {
 
     const refused = land("--", "true");
 
-    assert.equal(refused.status, 1);
+    assertStatus(refused, 1);
     assert.match(refused.stderr, /refactor: rename x\.txt to y\.txt/);
     assert.equal(head(main), mainBefore);
   });
@@ -850,7 +844,7 @@ describe("devkit land", () => {
     });
     const result = await Promise.race([landing.done, hung]);
 
-    assert.equal(result.status, 1);
+    assertStatus(result, 1);
     assert.match(result.stderr, /Check could not start: .*cannot be empty/);
     assert.equal(head(main), mainBefore);
     assert.equal(existsSync(join(main, ".git", "devkit-land.lock")), false);
@@ -861,12 +855,12 @@ describe("devkit land", () => {
     const mainBefore = head(main);
 
     const missing = land("--", "devkit-test-missing-command", "arg");
-    assert.equal(missing.status, 1);
+    assertStatus(missing, 1);
     assert.match(missing.stderr, /Check could not start: .*devkit-test-missing-command/);
     assert.equal(head(main), mainBefore);
 
     const failed = land("--", "echo first; echo 'verify: FAIL (lint)'; false");
-    assert.equal(failed.status, 1);
+    assertStatus(failed, 1);
     assert.match(failed.stdout, /verify: FAIL \(lint\)/);
     assert.match(
       failed.stderr,
@@ -881,11 +875,8 @@ describe("devkit land", () => {
 
   it("refuses to land main itself", () => {
     const { main } = fixture();
-    const result = spawnSync(process.execPath, [bin, "land", "--", "true"], {
-      cwd: main,
-      encoding: "utf8",
-    });
-    assert.equal(result.status, 1);
+    const result = devkit(main, isolatedEnv(), "land", "--", "true");
+    assertStatus(result, 1);
     assert.match(result.stderr, /Run land on a worktree branch other than main, not main/);
   });
 

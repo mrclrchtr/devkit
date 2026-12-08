@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { describe, it } from "node:test";
 
 import {
+  assertStatus,
   devkit,
   isolatedEnv,
   PKL_UNIT_FILES,
@@ -132,7 +133,7 @@ describe("devkit release publish", () => {
     rmSync(join(root, "fail-a"));
     const second = publish("--sha", sha);
 
-    assert.equal(failed.status, 1);
+    assertStatus(failed, 1);
     assert.match(
       failed.stderr,
       /npm publish of a@1\.1\.0 failed:\n.*E403\nAlready done: b@1\.1\.0 published with tag latest\.\nFix the cause and publish again; versions on npm are skipped/,
@@ -202,7 +203,7 @@ describe("devkit release publish", () => {
 
       const result = state.publish(...args);
 
-      assert.equal(result.status, 1);
+      assertStatus(result, 1);
       assert.match(result.stderr, message);
       assert.match(result.stderr, /Nothing was published\./);
       assert.deepEqual(state.published(), []);
@@ -442,7 +443,7 @@ describe("devkit release publish", () => {
 
       const result = publish("--sha", sha, "--check");
 
-      assert.equal(result.status, 1);
+      assertStatus(result, 1);
       assert.match(
         result.stderr,
         /pkl project package of pkl as 0\.1\.0 failed:\n.*already published with different contents\.\nNothing was published\./,
@@ -455,7 +456,7 @@ describe("devkit release publish", () => {
 
       const result = publish("--sha", sha, "--check");
 
-      assert.equal(result.status, 1);
+      assertStatus(result, 1);
       assert.match(
         result.stderr,
         /The Pkl package of pkl is broken:\n {2}packageZipUrl \S+\/v0\.1\.0\/devkit@0\.1\.0\.zip does not end with \/pkl-v0\.1\.0\/devkit@0\.1\.0\.zip\n[\s\S]*\nNothing was published\.\n$/,
@@ -469,7 +470,7 @@ describe("devkit release publish", () => {
 
       const result = publish("--sha", "HEAD", "--check");
 
-      assert.equal(result.status, 1);
+      assertStatus(result, 1);
       assert.match(
         result.stderr,
         /Release Commit \w+ for pkl 0\.1\.0: pkl\/PklProject is missing; add it, or set release\.pkl in devkit\.toml to the directory of the PklProject\. Prepare pkl 0\.1\.0 again[^\n]*\nNothing was published\.\n$/,
@@ -483,7 +484,7 @@ describe("devkit release publish", () => {
 
     const result = publish();
 
-    assert.equal(result.status, 1);
+    assertStatus(result, 1);
     assert.match(result.stderr, /Usage: devkit release publish --sha <commit>/);
     assert.deepEqual(published(), []);
   });

@@ -3,11 +3,8 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, it } from "node:test";
-import { fileURLToPath } from "node:url";
 
-import { isolatedEnv, temporaryDirectory } from "./helpers.mjs";
-
-const bin = fileURLToPath(new URL("../bin/devkit.mjs", import.meta.url));
+import { assertStatus, devkit as runDevkit, isolatedEnv, temporaryDirectory } from "./helpers.mjs";
 
 /** A repository `repo` on `main` whose devkit.toml records setup and teardown runs. */
 function fixture() {
@@ -38,8 +35,7 @@ function fixture() {
     ].join("\n"),
   );
   commit(main, ".gitignore", ".setup\n");
-  const devkit = (cwd, ...args) =>
-    spawnSync(process.execPath, [bin, "worktree", ...args], { cwd, env, encoding: "utf8" });
+  const devkit = (cwd, ...args) => runDevkit(cwd, env, "worktree", ...args);
   return { root, main, git, commit, devkit };
 }
 
@@ -51,13 +47,15 @@ describe("devkit worktree", () => {
     const worktreesBefore = git(main, "worktree", "list");
 
     // The ceiling keeps git from finding a repository above the temporary directory.
-    const result = spawnSync(process.execPath, [bin, "worktree", "remove", "1"], {
-      cwd: outside,
-      env: { ...isolatedEnv(), GIT_CEILING_DIRECTORIES: root },
-      encoding: "utf8",
-    });
+    const result = runDevkit(
+      outside,
+      { ...isolatedEnv(), GIT_CEILING_DIRECTORIES: root },
+      "worktree",
+      "remove",
+      "1",
+    );
 
-    assert.equal(result.status, 1);
+    assertStatus(result, 1);
     assert.equal(
       result.stderr,
       `✗ Run devkit inside a Git repository; ${outside} is not in one.\n`,

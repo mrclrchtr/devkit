@@ -3,7 +3,14 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, it } from "node:test";
 
-import { devkit, isolatedEnv, pushedRepository, standIn, temporaryDirectory } from "./helpers.mjs";
+import {
+  assertStatus,
+  devkit,
+  isolatedEnv,
+  pushedRepository,
+  standIn,
+  temporaryDirectory,
+} from "./helpers.mjs";
 
 const URL = "https://github.com/owner/repo/actions/runs/7";
 const run = (status, conclusion = null) =>
@@ -97,7 +104,7 @@ describe("run watch", () => {
 
     const result = watch("--workflow", "release.yml", "--timeout", "0");
 
-    assert.equal(result.status, 1);
+    assertStatus(result, 1);
     assert.match(
       result.stderr,
       new RegExp(`No release.yml run for ${sha.slice(0, 9)} after 0 min; is the commit pushed\\?`),
@@ -110,7 +117,7 @@ describe("run watch", () => {
 
     const result = watch("7", "--timeout", "0");
 
-    assert.equal(result.status, 1);
+    assertStatus(result, 1);
     assert.match(
       result.stderr,
       /GitHub did not answer for run 7 within 0 min; run the watch again later\.\n.*HTTP 502/,
@@ -123,7 +130,7 @@ describe("run watch", () => {
 
     const result = watch("8");
 
-    assert.equal(result.status, 1);
+    assertStatus(result, 1);
     assert.match(result.stderr, /HTTP 404/);
     assert.equal(calls().length, 1);
   });

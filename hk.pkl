@@ -55,6 +55,17 @@ steps = (devkit.steps) {
       fi
       """#
   }
+  // A bare status assertion fails with `null !== 1` alone: a flaky land test in CI
+  // named neither the signal that killed the command nor its stderr.
+  ["test-status-message"] {
+    glob = List("test/**/*.mjs")
+    check = #"""
+      if grep -HnE 'assert\.equal\(.*\.status, [^,()]+\);' {{files}}; then
+        echo "Assert an exit status with assertStatus() from test/helpers.mjs, or pass a message such as the command's stderr; the bare assertion shows neither." >&2
+        exit 1
+      fi
+      """#
+  }
   // CODING_STANDARDS.md, Tests: a test runs git with the user's Git configuration
   // disabled. Inherited, a hook's GIT_DIR makes `git init` in a temporary
   // directory reinitialize this repository. A coarse guard: it matches `("git"` on

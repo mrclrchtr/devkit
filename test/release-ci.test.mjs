@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { describe, it } from "node:test";
 
 import {
+  assertStatus,
   devkit,
   isolatedEnv,
   PKL_UNIT_FILES,
@@ -236,7 +237,7 @@ describe("devkit release plan", () => {
 
         const result = state.plan(event, options);
 
-        assert.equal(result.status, 1);
+        assertStatus(result, 1);
         assert.match(result.stderr, message);
         assert.match(result.stderr, /Nothing was tagged or published\./);
         assert.equal(state.output(), "");
@@ -440,7 +441,7 @@ describe("devkit release plan", () => {
 
           const result = state.plan(event, options);
 
-          assert.equal(result.status, 1);
+          assertStatus(result, 1);
           assert.match(result.stderr, message);
           assert.match(result.stderr, /Nothing was tagged or published\./);
           assert.equal(state.output(), "");
@@ -489,7 +490,7 @@ describe("devkit release plan", () => {
 
     const result = devkit(repo, isolatedEnv(join(root, "bin")), "release", "plan");
 
-    assert.equal(result.status, 1);
+    assertStatus(result, 1);
     assert.match(
       result.stderr,
       /Run release plan in GitHub Actions[\s\S]*Nothing was tagged or published\./,
@@ -532,7 +533,7 @@ describe("devkit release create", () => {
     rmSync(join(root, "fail-release"));
     const retried = create("--sha", candidate);
 
-    assert.equal(failed.status, 1);
+    assertStatus(failed, 1);
     assert.match(
       failed.stderr,
       /HTTP 422[\s\S]*v1\.1\.0 exists at \w+ without a release; run create again, or dispatch CI with release_sha=/,
@@ -607,7 +608,7 @@ describe("devkit release create", () => {
       rmSync(join(root, "fail-upload"));
       const retried = create("--sha", sha);
 
-      assert.equal(failed.status, 1);
+      assertStatus(failed, 1);
       assert.match(
         failed.stderr,
         /upload failed \(HTTP 422\)[\s\S]*pkl-v0\.1\.0 exists at \w+, but its release is not published with all package files; run create again, or dispatch CI with release_sha=[0-9a-f]{40}\./,
@@ -652,7 +653,7 @@ describe("devkit release create", () => {
 
       const result = create("--sha", sha);
 
-      assert.equal(result.status, 1);
+      assertStatus(result, 1);
       assert.match(
         result.stderr,
         /pkl project package of pkl as 0\.1\.0 failed:\n.*already published with different contents\.\nNothing was tagged or released\./,
@@ -668,7 +669,7 @@ describe("devkit release create", () => {
 
       const result = state.create(...args);
 
-      assert.equal(result.status, 1);
+      assertStatus(result, 1);
       assert.match(result.stderr, message);
       assert.deepEqual(state.posts(), []);
     };
