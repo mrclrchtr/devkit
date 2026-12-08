@@ -1,5 +1,13 @@
 # Changelog
 
+## [2.3.1](https://github.com/mrclrchtr/devkit/compare/pkl-v2.3.0...pkl-v2.3.1) (2026-12-08)
+
+The `commit-msg` hook's `commitlint` step now also works when Bun runs as `node`. No repository needs to change its `hk.pkl`; supi and octalog-next take the update as is.
+
+### commit-msg
+
+* In a repository that runs its package scripts with Bun as `node` (`[run] bun = true` in `bunfig.toml`, or `bun --bun run`), the `commitlint` step rejected every message when it ran inside a package script, such as `devkit land` started through `bun run`, with `No commit message file found at …/undefined`. It now checks the message as under Node.js, so starting `land` outside `bun run` as a workaround is no longer needed. ([#59](https://github.com/mrclrchtr/devkit/issues/59))
+
 ## [2.3.0](https://github.com/mrclrchtr/devkit/compare/pkl-v2.2.0...pkl-v2.3.0) (2026-12-08)
 
 The `pre-commit` hook's `main-behind` warning now points to `devkit worktree behind` for the files that `main`'s new commits share with the branch. No repository needs to change its `hk.pkl`; supi and octalog-next take the update as is.
