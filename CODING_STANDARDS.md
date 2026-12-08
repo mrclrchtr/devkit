@@ -5,7 +5,7 @@ Rules for review that no automated check enforces. Bun's linter, formatter, and 
 ## Commands
 
 - A command does one job of the standard stack that several repositories need. A value that differs between repositories is a key of `devkit.toml`, with a default that suits a repository without the file.
-- Every option, `devkit.toml` key, and environment variable a command reads or sets is described in `docs/reference/` in the same commit. `README.md` introduces devkit to its users and links there; it does not list every option. An option of `devkit` itself, such as `--version`, is a row of the README command table instead.
+- Every option, `devkit.toml` key, and environment variable a command reads or sets is described in `docs/reference/` in the same commit. A variable that an hk step of the Hook Baseline sets only for its own script, such as `DEVKIT_COMMIT_MSG`, is internal and needs no entry. `README.md` introduces devkit to its users and links there; it does not list every option. An option of `devkit` itself, such as `--version`, is a row of the README command table instead.
 - A behavior that was not part of the task is named in the commit message, not only found in the diff.
 - A command checks everything it can before its first change, and a destructive step comes last.
 
@@ -18,7 +18,7 @@ Rules for review that no automated check enforces. Bun's linter, formatter, and 
 ## Tests
 
 - A test of a command runs it through `bin/devkit.mjs` against a real Git repository in a temporary directory, with the user's Git configuration disabled. Logic that needs no repository, such as a parser, a matcher, or a formatter of tool output, is tested directly.
-- Other tools (`mise`, `hk`, `gh`) are stand-in scripts first in `PATH`; a test never needs the network or an installed tool.
+- In a test under `test/`, other tools (`mise`, `hk`, `gh`) are stand-in scripts first in `PATH`; such a test never needs the network or an installed tool. The `hk test` cases of the Hook Baseline (`pkl/hk.pkl`) test the steps against real tools and may run any tool that `mise.toml` pins, such as Bun.
 - Every refusal of a command has a test that also asserts what stayed unchanged.
 - A test added for a fix reproduces the reported failure: it fails against the code before the fix.
 - Shared fixture code lives in one helper module, `test/helpers.mjs` (for example `isolatedEnv`, `standIn`, `gitIn`, `devkit`), not in copies per test file.
