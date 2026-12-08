@@ -24,7 +24,7 @@ You are the editor: git-cliff writes a commit list, you turn it into notes the u
    tag=$(git describe --tags --abbrev=0 --match 'pkl-v[0-9]*' 2>/dev/null); git log --format='%h %s' ${tag:+"$tag"..}HEAD -- pkl
    ```
 
-   A unit is releasable when its list has a `feat`, `fix`, `perf`, or `revert` commit, or a breaking one (`!` or a `BREAKING CHANGE:` footer). A commit that changes both `pkl/` and other files counts for both. Release the unit the user named. When the user named none and both are releasable, release npm and offer pkl once npm is complete; one Release Commit releases one unit. When neither is releasable, report that and stop.
+   A unit is releasable when its list has a `feat`, `fix`, `perf`, or `revert` commit, or a breaking one (`!` or a `BREAKING CHANGE:` footer). A commit that changes both `pkl/` and other files counts for both. Release the unit the user named. When the user named none and both are releasable, release npm and offer pkl once npm is complete, starting again at step 1.1 for it; one Release Commit releases one unit. When neither is releasable, report that and stop.
 
    npm goes first because `verify` refuses a pkl Release Commit while npm lacks the `@mrclrchtr/devkit` version that `minimumDevkitVersion` or `minimumPathDevkitVersion` in `pkl/hk.pkl` names, whichever is higher.
 4. Run `node bin/devkit.mjs release prepare` for npm or `node bin/devkit.mjs release prepare --unit pkl` for pkl, with `--version X.Y.Z` only when the user named a version. The first pkl release, when no `pkl-v` tag exists, is `--unit pkl --version 1.0.0`. Keep the output: the draft and the commit range are your input.
@@ -39,6 +39,7 @@ Rewrite the body of the first section of the unit's changelog; keep its heading 
 - Open with one sentence naming the release's themes.
 - Each bullet states the user-visible effect, not the implementation. Merge commits that deliver one change.
 - Put `### ⚠ BREAKING CHANGES` first when present, each with its migration step.
+- A commit that breaks the unit's contract (Rules of `docs/release.md`) without a breaking marker is reported to the user in step 3, with the major version to pass as `--version`.
 - Keep issue links; drop commit hashes.
 
 **npm**, for a user of devkit's commands and presets:
@@ -53,8 +54,9 @@ Rewrite the body of the first section of the unit's changelog; keep its heading 
 - A change the repository must make in its `hk.pkl` is breaking; its migration step shows the Pkl lines to change, before and after.
 - Take each migration step from the consumers' `hk.pkl` and `package.json` (AGENTS.md, Consumers): show the lines a consumer really changes, and say when none of them needs a change.
 - When the minimum hk version rises, the first bullet names the new minimum and the `hk` pin to set in `mise.toml`; raising it is breaking.
+- A bullet whose step names a devkit command says which `@mrclrchtr/devkit` version delivers the behavior the step promises, when that is newer than the version the Hook Baseline requires.
 
-Done when every commit in the unit's list from step 1.3 is covered by a bullet or deliberately dropped as internal. The draft lists only `feat`, `fix`, `perf`, `revert`, and breaking commits; read every other commit in the range too, because a `chore`, `refactor`, or `docs` commit can change what a user sees.
+Done when every commit in the unit's list from step 1.3 is covered by a bullet or deliberately dropped as internal, and every statement about the consumers rests on their `hk.pkl` and `package.json` read in this run. The draft lists only `feat`, `fix`, `perf`, `revert`, and breaking commits; read every other commit in the range too, because a `chore`, `refactor`, or `docs` commit can change what a user sees.
 
 ## 3. Review with the user
 

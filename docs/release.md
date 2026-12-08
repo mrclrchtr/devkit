@@ -46,9 +46,13 @@ flowchart TD
   major version, also below 1.0.0, because Renovate types `0.x` → `0.y` as a
   minor update, which the shared preset automerges. `--version` overrides the
   bump.
-- A breaking change to a command's options, output, or `devkit.toml` keys is
-  breaking. Its release note names the migration step, including any change
-  a consuming repository's wrapper scripts or CI need.
+- For the npm unit, a command's contract is its options, its `--json`
+  output, its exit codes, and the `devkit.toml` keys it reads. A change that
+  a repository relying on the contract must follow, such as a removed option
+  or a renamed JSON field, is breaking. Its release note names the migration
+  step, including any change a consuming repository's wrapper scripts or CI
+  need. Text output is for people and agents, outside the contract: changing
+  it is not breaking.
 - For the pkl unit, a change that requires a consuming repository to change
   its `hk.pkl` or to pin a newer hk is breaking. Its release note names the
   change to `hk.pkl` or the new minimum hk version.
