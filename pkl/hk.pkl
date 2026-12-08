@@ -184,11 +184,14 @@ local minimumPathDevkitVersion = "1.4.0"
 // devkit version has. A repository without package.json pins devkit with mise's
 // npm backend, which puts it on PATH, so a devkit there needs `--version`. A
 // step passes the script in its environment, so hk shows a one-line command.
+// The script reads every value from its environment, not from process.argv:
+// Bun running as `node`, as `bun run` does with `[run] bun = true`, drops the
+// first argument after `-e` (https://github.com/oven-sh/bun/issues/40482).
 // Pkl resolves backslash escapes before Node.js reads the script: write `\\n`
 // for a JavaScript `\n` and `\\`` for a JavaScript `\``.
 local devkitCommitMsg: Mapping<String, String> = new {
   ["DEVKIT_COMMIT_MSG"] = """
-    const [need, pathNeed, file] = process.argv.slice(1);
+    const { DEVKIT_MIN_VERSION: need, DEVKIT_MIN_PATH_VERSION: pathNeed, DEVKIT_COMMIT_MSG_FILE: file } = process.env;
     const { readFileSync } = require("fs");
     const { spawnSync } = require("child_process");
     let devkit = "node_modules/.bin/devkit";
@@ -225,6 +228,8 @@ local devkitCommitMsg: Mapping<String, String> = new {
     if (run.error) console.error(`${devkit} could not start (${run.error.message}); ${install} and try again.`);
     process.exit(run.status ?? 1);
     """
+  ["DEVKIT_MIN_VERSION"] = minimumDevkitVersion
+  ["DEVKIT_MIN_PATH_VERSION"] = minimumPathDevkitVersion
 }
 
 // Versions below and above the minimum for the commitlint tests.
@@ -262,7 +267,7 @@ local pathDevkitEnv: Mapping<String, String> = new {
 local commitlint: Config.Step = new {
   env = devkitCommitMsg
   // hk inserts the path unquoted. `hk test` defines no commit_msg_file.
-  check = #"node -e "$DEVKIT_COMMIT_MSG" \#(minimumDevkitVersion) \#(minimumPathDevkitVersion) "{{ commit_msg_file | default(value="") }}""#
+  check = #"DEVKIT_COMMIT_MSG_FILE="{{ commit_msg_file | default(value="") }}" node -e "$DEVKIT_COMMIT_MSG""#
   // devkit's `hook-baseline-tests` step runs them with `hk test`.
   tests {
     // The devkit on PATH fails, as a mise shim without an installed devkit does,
@@ -332,6 +337,15 @@ local commitlint: Config.Step = new {
       env = pathDevkitEnv
       before = "chmod +x {{tmp}}/bin/devkit"
       expect { stdout = "devkit on PATH commit-msg" }
+    }
+    // `command -v bun` can be a mise shim, which runs Node.js when called as
+    // `node`; Bun's execPath is its binary. The test covers the versions only:
+    // `hk test` sets no commit_msg_file, so the file path is checked by hand.
+    ["runs devkit commit-msg with Bun as node"] {
+      write = nodeModulesDevkit(minimumDevkitVersion)
+      env = pathDevkitEnv
+      before = #"mkdir -p {{tmp}}/bin && ln -s "$(bun -e 'process.stdout.write(process.execPath)')" {{tmp}}/bin/node && chmod +x {{tmp}}/node_modules/.bin/devkit"#
+      expect { stdout = "devkit commit-msg" }
     }
     ["names an older devkit on PATH"] {
       write = pathDevkit(olderVersion)
