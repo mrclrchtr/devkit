@@ -41,6 +41,7 @@ Rewrite the body of the first section of the unit's changelog; keep its heading 
 - Put `### ⚠ BREAKING CHANGES` first when present, each with its migration step.
 - A commit that breaks the unit's contract (Rules of `docs/release.md`) without a breaking marker is reported to the user in step 3, with the major version to pass as `--version`.
 - Keep issue links; drop commit hashes.
+- Drop a fix whose bug no released version had, such as one in a feature of the same range; the feature's bullet describes the fixed behavior.
 
 **npm**, for a user of devkit's commands and presets:
 
@@ -66,10 +67,10 @@ Done when the user answered an explicit yes to the shown state.
 
 ## 4. Commit and push
 
-1. Commit with hooks enabled; add `--allow-empty` when a re-prepare left nothing to commit:
-   - npm: `git add -A && git commit -m "chore: release X.Y.Z"`
-   - pkl: `git add -A && git commit -m "chore(pkl): release X.Y.Z"`
-2. `git push origin main`. When it is rejected because `origin/main` has new commits, `git fetch origin` and read them with `git log --format='%h %s' HEAD..origin/main`:
+1. Commit with hooks enabled and push in the same shell call, so the push starts only after the commit exists; add `--allow-empty` when a re-prepare left nothing to commit:
+   - npm: `git add -A && git commit -m "chore: release X.Y.Z" && git push origin main`
+   - pkl: `git add -A && git commit -m "chore(pkl): release X.Y.Z" && git push origin main`
+2. When the push is rejected because `origin/main` has new commits, `git fetch origin` and read them with `git log --format='%h %s' HEAD..origin/main`:
    - None is releasable for the unit (step 1.3): `git rebase origin/main`, wait for the CI of the new base with `node bin/devkit.mjs github run watch --commit "$(git rev-parse origin/main)"`, and push again.
    - One is: keep the curated section from `git show HEAD:<changelog>`, drop the Release Commit with `git reset --keep origin/main`, and go back to step 1.4. Curate the saved notes plus the new commits, and show the result again in step 3.
 
@@ -109,4 +110,4 @@ Done when the run is green and the release is complete (npm: `gh release view vX
 
 ## Watching a run
 
-Wait for the CI run of `HEAD` with `node bin/devkit.mjs github run watch`; give the shell call a timeout of 35 minutes. Exit 0 is a green run. Exit 1 with a first line `<conclusion> <url>` is a failed run, and the output already holds its excerpts; exit 1 with a `✗` line is an error of the watch itself. Exit 2 means the run was still going after 30 minutes; run `node bin/devkit.mjs github run watch <id>` with the ID from the printed URL again.
+Wait for the CI run of the pushed `main` with `node bin/devkit.mjs github run watch --commit "$(git rev-parse origin/main)"`; the commit pins the run, so a watch that starts before a push lands cannot report the previous commit's run. Give the shell call a timeout of 35 minutes. Exit 0 is a green run. Exit 1 with a first line `<conclusion> <url>` is a failed run, and the output already holds its excerpts; exit 1 with a `✗` line is an error of the watch itself. Exit 2 means the run was still going after 30 minutes; run `node bin/devkit.mjs github run watch <id>` with the ID from the printed URL again.
