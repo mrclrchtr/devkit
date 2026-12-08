@@ -226,6 +226,33 @@ describe("devkit docs links", () => {
     );
   });
 
+  it("drops a leading ./ of a code-span path and skips one that starts with ../", () => {
+    const links = fixture({
+      "devkit.toml": "[docs]\nabsent-paths = ['docs/old.md', './docs/older.md']\n",
+      "skills/a/SKILL.md": [
+        "Edit `./README.md`, `./.claude.local.md`, `../other/b.md`, and `./.`.",
+        "Read `./references/b.md` and `./docs/gone.md`.",
+        "Not `./docs/old.md`, `docs/older.md`, or `./docs/older.md`.",
+      ].join("\n"),
+      "skills/a/references/b.md": "",
+      "README.md": "",
+      "NOTES.md": "`./README.md`, `./.claude.local.md`, and `./docs/gone.md`\n",
+      "docs/guide.md": "",
+    });
+
+    const result = links();
+
+    assert.equal(result.status, 1);
+    assert.equal(
+      result.stderr.trim(),
+      [
+        "✗ 2 broken link(s) or path(s) in Markdown files:",
+        "NOTES.md:1: missing path: ./docs/gone.md",
+        "skills/a/SKILL.md:2: missing path: ./docs/gone.md",
+      ].join("\n"),
+    );
+  });
+
   it("resolves paths in an unstaged skill from it, with the hint to stage them", () => {
     const links = fixture(
       { "scripts/other": "" },

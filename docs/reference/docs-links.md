@@ -29,7 +29,11 @@ devkit docs links [<file.md>...]
 - **Paths.** An inline code span that starts with a tracked top-level directory
   (`src/land/land.mjs`, also with a `:line` suffix) must name a tracked file or
   directory, because CI checks out tracked files only. Globs and placeholders
-  are not paths; `absent-paths` in `devkit.toml` lists the exceptions.
+  are not paths; `absent-paths` in `devkit.toml` lists the exceptions. A
+  leading `./` is dropped before the check, so `./README.md` is checked as
+  `README.md` and `./.claude.local.md` is skipped when no `.claude.local.md`
+  is tracked; a span that starts with `../` is skipped. A leading `./` of
+  an `absent-paths` entry is dropped the same way.
 - **Skill paths.** A skill is a directory with a `SKILL.md`. In every
   Markdown file of a skill, at any depth, a code-span path is resolved from
   the skill directory first and then from the repository root, because skills

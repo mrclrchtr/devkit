@@ -34,6 +34,7 @@ const AGENT_DIRECTORIES = [".agents/", ".pi/", ".claude/"];
 const FENCED_BLOCK = /^(```|~~~)[\s\S]*?^\1[^\n]*$/gm;
 const blank = (text) => text.replace(/[^\n]/g, "");
 const lineOf = (text, index) => text.slice(0, index).split("\n").length;
+const withoutDotSlash = (path) => path.replace(/^(?:\.\/)+/, "");
 
 /** GitHub heading anchors: lower case, punctuation removed, spaces to hyphens. */
 export function headingAnchors(markdown) {
@@ -115,18 +116,23 @@ function githubRepository(root) {
 
 /**
  * Paths named in inline code outside fenced blocks that `checked` accepts,
- * with their line numbers. Globs and placeholders are no paths; a `:line` or
- * `#anchor` suffix is dropped.
+ * with the span as `written` and their line numbers. Globs and placeholders
+ * are no paths; a `:line` or `#anchor` suffix is dropped. A leading `./` is
+ * dropped before the check, so `./docs/a.md` is checked as `docs/a.md`. A
+ * span whose first segment is then still `.`, `..`, or empty is skipped: it
+ * names no path from the repository root or the skill root, and `<skill>/.`
+ * and `<skill>/..` always exist.
  */
 export function codePaths(markdown, checked) {
   const text = markdown.replace(FENCED_BLOCK, blank);
   const paths = [];
   for (const match of text.matchAll(/`([^`\n]+)`/g)) {
-    const path = match[1].replace(/(?::\d+(?:-\d+)?|#.*)$/, "");
-    const slash = path.indexOf("/");
-    if (slash < 1 || !checked(path)) continue;
+    const written = match[1].replace(/(?::\d+(?:-\d+)?|#.*)$/, "");
+    const path = withoutDotSlash(written);
+    const top = path.split("/")[0];
+    if (written.indexOf("/") < 1 || ["", ".", ".."].includes(top) || !checked(path)) continue;
     if (/[\s*<>{}…$]/.test(path) || path.includes("...")) continue;
-    paths.push({ path, line: lineOf(text, match.index) });
+    paths.push({ path, written, line: lineOf(text, match.index) });
   }
   return paths;
 }
@@ -193,7 +199,7 @@ function brokenLinks(root, files, absent, installed) {
         (top !== null && existsSync(join(root, top)))
       );
     };
-    for (const { path, line } of codePaths(markdown, checked)) {
+    for (const { path, written, line } of codePaths(markdown, checked)) {
       if (absent.has(path)) continue;
       const own = inSkill(path);
       if (own && tracked.has(own.replace(/\/+$/, ""))) continue;
@@ -208,7 +214,7 @@ function brokenLinks(root, files, absent, installed) {
             broken.push({ file, line, target: prefix, reason });
           }
         } else if (!existsSync(join(root, path))) {
-          broken.push({ file, line, target: path, reason: "missing installed path" });
+          broken.push({ file, line, target: written, reason: "missing installed path" });
         }
         continue;
       }
@@ -218,7 +224,7 @@ function brokenLinks(root, files, absent, installed) {
       const reason = locations.some((location) => existsSync(join(root, location)))
         ? "untracked path (stage it with git add)"
         : "missing path";
-      broken.push({ file, line, target: path, reason });
+      broken.push({ file, line, target: written, reason });
     }
     const links = [
       ...relativeLinks(markdown).map((link) => ({ ...link, local: link.target })),
@@ -278,7 +284,8 @@ export function docsLinks(argv, log = console.log) {
     .filter((file) => !skipped(file))
     .filter((file) => existsSync(join(root, file)));
   const installed = (config["installed-roots"] ?? []).map((prefix) => prefix.replace(/\/+$/, ""));
-  const broken = brokenLinks(root, files, new Set(config["absent-paths"] ?? []), installed);
+  const absent = new Set((config["absent-paths"] ?? []).map(withoutDotSlash));
+  const broken = brokenLinks(root, files, absent, installed);
   if (broken.length > 0) {
     throw new Error(
       [
