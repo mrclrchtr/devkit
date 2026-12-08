@@ -1,5 +1,31 @@
 # Changelog
 
+## [1.6.0](https://github.com/mrclrchtr/devkit/compare/v1.5.0...v1.6.0) (2026-12-08)
+
+`devkit worktree behind` names the files that `main`'s new commits share with the branch, `devkit docs links` can check a repository's own skills and installed dependencies, and `devkit --help` prints help.
+
+### devkit worktree behind
+
+* `behind` now names the overlap: the commits on local `main` that change files the branch also changes, in its commits since the merge base or in the working tree (staged, unstaged, untracked; a rename counts with both paths). It lists those commits first, each with the shared files, and asks to rebase now; without overlap it says `no overlap` and asks to rebase before you verify further or land. An agent that has not committed yet learns about the overlap too. ([#56](https://github.com/mrclrchtr/devkit/issues/56))
+* The text output changes in every case: overlapping commits come before the newest subjects, and all of them are shown, also beyond ten.
+* New `--json` prints `{ "behind": <n>, "overlap": [{ "commit", "subject", "files" }] }` with full hashes, newest first, and `{ "behind": 0, "overlap": [] }` without a local `main`, so a harness can run it before each prompt and report only a change.
+
+### devkit docs links
+
+* New `[docs] include` in `devkit.toml` names prefixes under `.agents/`, `.pi/`, and `.claude/` to check, such as a skill the repository maintains itself (`.agents/skills/release/`); `ignore` still wins. Without it, the agent directories stay skipped. ([#55](https://github.com/mrclrchtr/devkit/issues/55))
+* In a skill, a directory with a `SKILL.md`, a code-span path is resolved from the skill directory first and then from the repository root, as the Agent Skills specification defines bundled file references. A span such as `references/guide.md` is checked even when the repository root has no `references/`. This applies to every skill, also outside the agent directories. ([#55](https://github.com/mrclrchtr/devkit/issues/55))
+* A file in a symbolically linked directory, such as a linked skill, is checked once, at its target; named files are resolved through symbolic links too. ([#55](https://github.com/mrclrchtr/devkit/issues/55))
+* New `[docs] installed-roots` in `devkit.toml` names installed directories, such as `node_modules/@earendil-works/pi-coding-agent`. A code-span path under one of them must exist in the file system; a missing root is reported once, with the hint to install the dependencies first. ([#54](https://github.com/mrclrchtr/devkit/issues/54))
+
+### devkit
+
+* `devkit`, `devkit --help`, and `devkit -h` print the command list, and `devkit <command> --help` or `-h` prints that command's usage, on stdout with exit 0. An unknown command still fails with the usage on stderr; arguments after `--`, such as the check command of `land`, never ask for help. ([#53](https://github.com/mrclrchtr/devkit/issues/53))
+
+### Documentation
+
+* The README recommends `HK_QUIET=1` in the environment of coding agents (hk 2.16.0 or newer): a passing hook then prints nothing instead of putting every step into the agent's context. ([#40](https://github.com/mrclrchtr/devkit/issues/40))
+* The Hook Baseline's documentation in `docs/reference/` describes the `main-behind` step's new pointer to `devkit worktree behind`; it ships in the next pkl release.
+
 ## [1.5.0](https://github.com/mrclrchtr/devkit/compare/v1.4.0...v1.5.0) (2026-12-07)
 
 devkit now also sets up repositories without `package.json`, such as Gradle or Maven projects, by pinning devkit in mise, and the setup skill starts a new repository from scratch.
