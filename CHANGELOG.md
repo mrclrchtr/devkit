@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.6.1](https://github.com/mrclrchtr/devkit/compare/v1.6.0...v1.6.1) (2026-12-08)
+
+`devkit docs links` checks code-span paths that start with `./` correctly, and `devkit land` reliably stops its step when it is interrupted.
+
+### devkit docs links
+
+* A code-span path that starts with `./` is checked like the same path without it. A tracked `./README.md` is no longer reported as untracked, a project path such as `./CLAUDE.md` in a skill no longer as missing, and a skill's own `./references/x.md` no longer as untracked. A span that still starts with `.`, `..`, or an empty segment, such as `./../x`, is skipped, also in a skill. Reports keep the span as written. An `absent-paths` entry such as `./CLAUDE.md`, added as a workaround, keeps working. ([#58](https://github.com/mrclrchtr/devkit/issues/58))
+
+### devkit land
+
+* A Ctrl-C, SIGTERM, or SIGHUP that reached `land` right after it started a step (the rebase, the pre-commit steps, or the check) could kill `land` and leave the step running. `land` now forwards it to the step in every case, exits with 1, and releases the land lock.
+
 ## [1.6.0](https://github.com/mrclrchtr/devkit/compare/v1.5.0...v1.6.0) (2026-12-08)
 
 `devkit worktree behind` names the files that `main`'s new commits share with the branch, `devkit docs links` can check a repository's own skills and installed dependencies, and `devkit --help` prints help.
