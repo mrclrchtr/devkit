@@ -1,5 +1,38 @@
 # Changelog
 
+## [2.0.0](https://github.com/mrclrchtr/devkit/compare/v1.7.0...v2.0.0) (2026-12-13)
+
+Devkit now protects checks run before landing, previews landings and releases, and reports worktree and CI results as JSON.
+
+**Hook Baseline:** `pkl-v2.3.2` at release time. [Check for newer releases](https://github.com/mrclrchtr/devkit/blob/main/pkl/CHANGELOG.md).
+
+### ⚠ BREAKING CHANGES
+
+* `devkit land` now stops if the branch lacks local `main` or if `main` moves during landing. Run `git rebase main`, repeat verification and try again. To keep automatic rebases and retries, add `--allow-rebase` to wrappers or CI and run every check a rebase could invalidate inside `land`. This flag is required for `merge.verifySignatures` and for `--each` on branches with merge commits. [#82](https://github.com/mrclrchtr/devkit/issues/82)
+* `devkit worktree behind` now exits nonzero when a Git comparison fails. Check the exit status before parsing JSON or assuming the branch is current. Before `worktree remove`, ensure the numbered sibling has its matching branch checked out and `lsof` works, even with `--force`.
+
+### devkit land
+
+* Preview commits, file overlaps and the check command with `--dry-run`. Unlike `--plan`, it never runs hooks or rebases.
+* Set `land.check` in `devkit.toml` to share a default check. A command after `--` overrides it.
+* The [landing guide](https://github.com/mrclrchtr/devkit/blob/v2.0.0/docs/reference/land.md#reusing-service-checks-after-a-rebase) explains when a retry can safely reuse service checks. [#83](https://github.com/mrclrchtr/devkit/issues/83)
+
+### Worktrees
+
+* Use `devkit status` to see local changes, overlapping files and the recorded land lock holder, or `devkit worktree list` to compare all checkouts with local `main`. Both commands and `worktree add` support `--json`.
+* Retry a failed installation in place with `devkit worktree setup`.
+
+### Setup
+
+* `devkit doctor` checks configuration, tools and hook registrations without running hooks.
+* The `setup-devkit` skill checks for updates to devkit, the Hook Baseline, hk and gitleaks, then proposes migrations from the intervening release notes.
+
+### CI and releases
+
+* Use `devkit commits check --strict` to reject a missing base instead of checking only the tip. An all-zero base for a new branch still checks the tip.
+* Read commit diagnostics and CI results with `devkit commits check --json` and `devkit github run watch --json`.
+* Preview the version, draft notes and planned file changes with `devkit release prepare --dry-run` without fetching tags or writing files.
+
 ## [1.7.0](https://github.com/mrclrchtr/devkit/compare/v1.6.1...v1.7.0) (2026-12-13)
 
 You can now reproduce land hook failures without moving `main` and stop verification early when a branch falls behind.
