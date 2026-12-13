@@ -13,9 +13,13 @@ devkit's reference has the details, one file per topic. The `docs/reference/` pa
 
 ## 1. Survey
 
+**Before the survey:** if the repository has a local `main` branch, run `git merge --ff-only main`. If the branches have diverged, ask the maintainer whether to rebase onto `main`; stop if they decline. On any other failure, stop and report the error.
+
+Start the survey only when `HEAD` contains the tip of `main` or there is no local `main` branch.
+
 Read each area's files below and record its state: *matches*, *missing*, or the list of deviations. Record also the repository's start: no Git repository (then there are no tracked files to scan for area 4), a trunk named `main`, or another trunk name; whether `origin` is on GitHub; and whether `package.json` exists.
 
-Done when every area has a state, the start is recorded, every step, hook, rule, and script the standard would remove or replace is named with what it does, and every index-only step and gitleaks finding (area 4) is named.
+Done when every area has a state, the start is recorded, every step, hook, rule, and script the standard would remove or replace is named with what it does, and every index-only step and gitleaks finding (area 4) is named. For area 5, record each test or script that reads the local Renovate configuration and the settings it needs.
 
 ## 2. Show and ask
 
@@ -146,9 +150,11 @@ Check, all through `mise exec --`:
 
 ### 5. Renovate
 
-Target: `.github/renovate.json` extends `github>mrclrchtr/devkit` and keeps only rules for this repository. Renovate reads the preset from devkit's `main`, so compare with <https://raw.githubusercontent.com/mrclrchtr/devkit/main/default.json>: remove every setting, rule, and custom manager that the preset already contains with the same effect, and keep the rest. A Renovate configuration elsewhere (`renovate.json`, `.renovaterc`) moves to `.github/renovate.json`.
+Target: `renovate.json` or `renovate.jsonc` in `.github/` extends `github>mrclrchtr/devkit`. Keep either file in place. Move a configuration from another location (such as a root `.renovaterc`) into `.github/` as `renovate.json`, or `renovate.jsonc` for comments.
 
-Check: `npx --yes --package renovate -- renovate-config-validator --strict .github/renovate.json` passes.
+During the survey, find tests and scripts that read the local configuration (for example, `rg --hidden -l -g '!.git' 'renovate\.json'` or `git grep --untracked -l 'renovate\.json'`; also search for the current filename if different). Keep each setting they read locally, even if the preset supplies it. For the rest, compare with <https://raw.githubusercontent.com/mrclrchtr/devkit/main/default.json>: remove only settings, rules, and custom managers the preset already contains with the same effect.
+
+Check: from the repository root, `npx --yes --package renovate -- renovate-config-validator --strict` passes. Without a filename the validator checks repository rather than global configuration.
 
 ### 6. Agent workflow
 
