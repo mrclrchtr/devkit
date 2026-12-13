@@ -94,10 +94,13 @@ function fixture({ repository = "main", worktree = "feature", branch = "feature"
 
 describe("devkit land", () => {
   it("lands checked commits by fast-forwarding main in its worktree", () => {
-    const { main, feature, commit, land, head } = fixture();
+    const { main, feature, commit, land, head, git } = fixture();
+    writeFileSync(join(feature, "devkit.toml"), '[land]\ncheck = "test -f b.txt"\n');
+    git(feature, "add", "devkit.toml");
+    git(feature, "commit", "--amend", "--no-edit");
     commit(main, "b.txt", "b\n");
 
-    const result = land("--allow-rebase", "--expect", "1", "--", "test -f b.txt");
+    const result = land();
 
     assert.equal(result.status, 0, result.stderr);
     assert.match(result.stdout, /land 1 commit:\n {2}\w+ feat: change a\.txt/);
@@ -161,7 +164,7 @@ describe("devkit land", () => {
     writeFileSync(join(main, "dir"), "untracked\n");
     const mainBefore = head(main);
 
-    const result = land("--", "touch ran");
+    const result = land("--expect", "4", "--", "touch ran");
 
     assertStatus(result, 1);
     assert.ok(result.stderr.includes(`Local changes in ${main} overlap`), result.stderr);
@@ -225,7 +228,7 @@ describe("devkit land", () => {
 
     // Only the first check moves main.
     const moveOnce = `test -e ${marker} || { touch ${marker} && echo b > ${join(main, "b.txt")} && git -C ${main} add b.txt && git -C ${main} commit -q --no-verify -m 'feat: b'; }`;
-    const result = land("--allow-rebase", "--", moveOnce);
+    const result = land("--", moveOnce);
 
     assert.equal(result.status, 0, result.stderr);
     assert.match(
@@ -240,7 +243,7 @@ describe("devkit land", () => {
     const { main, feature, git, land, head } = fixture();
 
     const moveAlways = `git -C ${main} commit -q --no-verify --allow-empty -m 'chore: moved'`;
-    const once = land("--allow-rebase", "--retries", "0", "--", moveAlways);
+    const once = land("--retries", "0", "--", moveAlways);
     assertStatus(once, 1);
     assert.match(
       once.stderr,
@@ -248,7 +251,7 @@ describe("devkit land", () => {
     );
     assert.doesNotMatch(once.stdout, /retry/);
 
-    const twice = land("--allow-rebase", "--", moveAlways);
+    const twice = land("--", moveAlways);
     assertStatus(twice, 1);
     assert.match(twice.stdout, /retry 1 of 1/);
     assert.match(twice.stderr, /not landed after 1 retry\. Run land again/);
@@ -264,7 +267,7 @@ describe("devkit land", () => {
     commit(main, "b.txt", "b\n");
     const base = head(main);
     const tip = head(feature);
-    const result = land("--", "touch ran");
+    const result = land("--no-rebase", "--", "touch ran");
 
     assertStatus(result, 1);
     assert.match(result.stderr, /git rebase main.*rerun verification/);
@@ -288,7 +291,7 @@ describe("devkit land", () => {
       "while ! test -f ../go; do sleep 0.1; done",
     );
     await first.output(/→ check:/);
-    const second = landAsync("--expect", "1", "--", "touch ran");
+    const second = landAsync("--no-rebase", "--expect", "1", "--", "touch ran");
     try {
       await second.output(/→ wait for the land of other/);
     } finally {
@@ -328,8 +331,14 @@ describe("devkit land", () => {
       ]);
       const result =
         when === "during the check"
-          ? land("--", "git", "-C", main, "reset", "--hard", original)
-          : land({ env }, ...(when === "during preview" ? ["--dry-run"] : []), "--", "true");
+          ? land("--no-rebase", "--", "git", "-C", main, "reset", "--hard", original)
+          : land(
+              { env },
+              "--no-rebase",
+              ...(when === "during preview" ? ["--dry-run"] : []),
+              "--",
+              "true",
+            );
 
       assertStatus(result, 1);
       assert.match(result.stderr, /main moved/);
@@ -345,13 +354,19 @@ describe("devkit land", () => {
     const side = git(feature, "commit-tree", "main^{tree}", "-p", base, "-m", "feat: side");
     git(feature, "merge", "--no-ff", "-m", "feat: merge side", side);
     const tip = head(feature);
-    const each = land("--each", "true", "--", "true");
+    const each = land("--no-rebase", "--expect", "3", "--each", "true", "--", "true");
     assertStatus(each, 1);
-    assert.match(each.stderr, /would rewrite merge commits/);
+    assert.match(each.stderr, /cannot run --each/);
     assert.equal(head(feature), tip);
     assert.equal(head(main), base);
 
-    const result = land("--", `git -C "${main}" commit --allow-empty -m 'feat: moved' && exit 7`);
+    const result = land(
+      "--no-rebase",
+      "--expect",
+      "3",
+      "--",
+      `git -C "${main}" commit --allow-empty -m 'feat: moved' && exit 7`,
+    );
     assertStatus(result, 1);
     assert.notEqual(head(main), base);
     assert.ok(result.stderr.includes(base));
@@ -366,7 +381,7 @@ describe("devkit land", () => {
     git(main, "branch", "-m", "other");
     const base = head(main);
     const tip = head(feature);
-    const result = land("--", "true");
+    const result = land("--no-rebase", "--", "true");
     assertStatus(result, 1);
     assert.match(result.stderr, /Restore and check out main/);
     assert.equal(head(main), base);
@@ -377,7 +392,7 @@ describe("devkit land", () => {
     const { main, git, land, head } = fixture();
     const base = head(main);
     git(main, "config", "merge.verifySignatures", "true");
-    const result = land("--", "true");
+    const result = land("--no-rebase", "--", "true");
     assertStatus(result, 1);
     assert.match(result.stderr, /merge.verifySignatures/);
     assert.equal(head(main), base);
@@ -392,7 +407,17 @@ describe("devkit land", () => {
     const side = head(main);
     git(main, "switch", "main");
     const tip = head(feature);
-    const result = land("--", "git", "-C", main, "merge", "--no-ff", "--no-commit", "side");
+    const result = land(
+      "--no-rebase",
+      "--",
+      "git",
+      "-C",
+      main,
+      "merge",
+      "--no-ff",
+      "--no-commit",
+      "side",
+    );
     assertStatus(result, 1);
     assert.match(result.stderr, /MERGE_HEAD/);
     assert.equal(head(main), base);
@@ -410,7 +435,7 @@ describe("devkit land", () => {
     const tools = join(main, "..", "tools");
     standIn(tools, "mise", [`case "$*" in *pre-commit*) git reset --hard ${other} ;; esac`]);
     const env = { PATH: `${tools}:${process.env.PATH}` };
-    const result = land({ env }, "--", "true");
+    const result = land({ env }, "--no-rebase", "--expect", "2", "--", "true");
     assertStatus(result, 1);
     assert.match(result.stderr, /Checked commit does not contain main/);
     assert.equal(head(main), base);
@@ -437,7 +462,7 @@ describe("devkit land", () => {
         `  ${command}`,
         "fi",
       ]);
-      const result = land({ env }, "--", "true");
+      const result = land({ env }, "--no-rebase", "--", "true");
       assertStatus(result, 1);
       assert.match(result.stderr, message);
       assert.equal(git(main, "rev-parse", "main"), base);
@@ -512,7 +537,7 @@ describe("devkit land", () => {
     const mainBefore = head(main);
     const featureBefore = head(feature);
 
-    const result = land("--allow-rebase", "--each", "sleep 300", "--", "true");
+    const result = land("--expect", "2", "--each", "sleep 300", "--", "true");
 
     assertStatus(result, 1);
     assert.match(
@@ -533,6 +558,8 @@ describe("devkit land", () => {
 
     const result = land(
       { env: { PATH: `${bin}:${process.env.PATH}` } },
+      "--expect",
+      "2",
       "--timeout",
       "0.03",
       "--",
@@ -606,7 +633,7 @@ describe("devkit land", () => {
     commit(feature, "devkit.toml", "[land]\nremove-labels = ['claimed']\n", "fix: x\n\nCloses #8");
     commit(feature, "b.txt", "b\n", "feat: b\n\nFixes: other/lib#9, refs #10");
 
-    const result = land("--", "true");
+    const result = land("--expect", "3", "--", "true");
 
     assert.equal(result.status, 0, result.stderr);
     assert.equal(head(main), head(feature));
@@ -698,7 +725,7 @@ describe("devkit land", () => {
   it("lands with the local-only files of land.allow-dirty and keeps them in place", () => {
     const { main, feature, git, land, head } = localOnlyFixture();
 
-    const result = land("--allow-rebase", "--", "test -f b.txt && grep -q mine settings.json");
+    const result = land("--", "test -f b.txt && grep -q mine settings.json");
 
     assert.equal(result.status, 0, result.stderr);
     assert.match(
@@ -718,12 +745,12 @@ describe("devkit land", () => {
     const mainBefore = head(main);
 
     // A failing --each aborts the rebase, which applies the autostash again.
-    const rebase = land("--allow-rebase", "--each", "false", "--", "true");
+    const rebase = land("--each", "false", "--", "true");
     assertStatus(rebase, 1);
     assert.match(rebase.stderr, /Rebase onto main aborted; main and this branch unchanged/);
     assert.equal(readFileSync(join(feature, "settings.json"), "utf8"), "mine\n");
 
-    const result = land("--allow-rebase", "--", "false");
+    const result = land("--", "false");
 
     assertStatus(result, 1);
     assert.match(result.stderr, /Check failed \(exit 1\); main unchanged/);
@@ -756,7 +783,7 @@ describe("devkit land", () => {
 
     commit(main, "settings.json", "new shared\n");
     const mainMoved = head(main);
-    const touched = land("--allow-rebase", "--", "touch ran");
+    const touched = land("--", "touch ran");
     assertStatus(touched, 1);
     assert.match(
       touched.stderr,
@@ -777,12 +804,12 @@ describe("devkit land", () => {
     commit(feature, "c.txt", "c\n", "wip");
     const mainBefore = head(main);
 
-    const plan = land("--plan", "--", "true");
+    const plan = land("--expect", "2", "--plan", "--", "true");
     assertStatus(plan, 1);
     assert.match(plan.stderr, /commit-msg hook rejects these messages/);
     assert.equal(head(main), mainBefore);
 
-    const result = land("--", "true");
+    const result = land("--expect", "2", "--", "true");
 
     assertStatus(result, 1);
     assert.match(result.stderr, /commit-msg hook rejects these messages/);
@@ -796,7 +823,7 @@ describe("devkit land", () => {
     commit(main, "a.txt", "main\n");
     const before = head(feature);
 
-    const result = land("--allow-rebase", "--", "true");
+    const result = land("--", "true");
 
     assertStatus(result, 1);
     assert.match(result.stderr, /Rebase onto main aborted/);
@@ -811,7 +838,7 @@ describe("devkit land", () => {
     commit(feature, "c.txt", "c\n");
     const mainBefore = head(main);
 
-    const failed = land("--each", "test ! -f bad.txt", "--", "true");
+    const failed = land("--expect", "3", "--each", "test ! -f bad.txt", "--", "true");
 
     assertStatus(failed, 1);
     assert.match(failed.stderr, /`test ! -f bad\.txt` failed after \w+ feat: change bad\.txt/);
@@ -856,7 +883,7 @@ describe("devkit land", () => {
     commit(feature, "bad.txt", "bad\n");
     const mainBefore = head(main);
 
-    const failed = land({ env }, "--", "true");
+    const failed = land({ env }, "--expect", "3", "--", "true");
 
     assertStatus(failed, 1);
     assert.match(failed.stderr, /The pre-commit steps fail on the changed files/);
@@ -868,7 +895,7 @@ describe("devkit land", () => {
 
     git(feature, "rm", "-q", "bad.txt");
     git(feature, "commit", "-q", "--no-verify", "-m", "fix: drop bad.txt");
-    const landed = land({ env }, "--", "true");
+    const landed = land({ env }, "--expect", "4", "--", "true");
 
     assert.equal(landed.status, 0, landed.stderr);
     assert.equal(head(main), head(feature));
@@ -886,7 +913,7 @@ describe("devkit land", () => {
     const mainBefore = head(main);
     const featureBefore = head(feature);
 
-    const result = land({ env }, "--allow-rebase", "--", "touch ran");
+    const result = land({ env }, "--expect", "3", "--", "touch ran");
 
     assertStatus(result, 1);
     assert.match(result.stderr, /The pre-push hook rejects the commits; .* main unchanged\./);
@@ -906,7 +933,7 @@ describe("devkit land", () => {
     const env = { PATH: `${bin}:${process.env.PATH}` };
     commit(feature, "devkit.toml", '[release]\npkl = "pkl"\n', "feat!: change both units");
 
-    const result = land({ env }, "--", "true");
+    const result = land({ env }, "--expect", "2", "--", "true");
 
     assert.equal(result.status, 0, result.stderr);
     assert.match(
@@ -926,18 +953,25 @@ describe("devkit land", () => {
     commit(feature, "bad.txt", "bad\n");
     const mainBefore = head(main);
 
-    const each = land("--", "true");
+    const each = land("--expect", "3", "--", "true");
 
     assertStatus(each, 1);
     assert.match(each.stderr, /`test ! -f bad\.txt` failed after/);
 
-    const pattern = land("--each", "true", "--", "echo kept; echo dropped; exit 1");
+    const pattern = land(
+      "--expect",
+      "3",
+      "--each",
+      "true",
+      "--",
+      "echo kept; echo dropped; exit 1",
+    );
 
     assertStatus(pattern, 1);
     assert.match(pattern.stderr, /Check failed \(exit 1\); main unchanged\.\n {2}kept\n$/);
     assert.equal(head(main), mainBefore);
 
-    const landed = land("--each", "true", "--", "true");
+    const landed = land("--expect", "3", "--each", "true", "--", "true");
 
     assert.equal(landed.status, 0, landed.stderr);
     assert.equal(head(main), head(feature));
@@ -992,7 +1026,7 @@ describe("devkit land", () => {
     git(feature, "commit", "-q", "--no-verify", "--amend", "-m", "feat: change a.txt");
     const mainBefore = head(main);
 
-    const refused = land("--allow-rebase", "--", "true");
+    const refused = land("--", "true");
 
     assertStatus(refused, 1);
     assert.match(refused.stderr, /reverts most of these commits on main/);
@@ -1025,7 +1059,7 @@ describe("devkit land", () => {
     git(feature, "rebase", "-q", "main");
     commit(feature, "chart.txt", "", "feat: crop the chart");
 
-    const result = land("--", "true");
+    const result = land("--expect", "2", "--", "true");
 
     assert.equal(result.status, 0, result.stderr);
     assert.match(
@@ -1043,7 +1077,7 @@ describe("devkit land", () => {
     commit(feature, "rules.txt", "extends shared.txt\n");
     commit(feature, "shared.txt", `${lines}\n`, "refactor: move the rules to shared.txt");
 
-    const result = land("--", "true");
+    const result = land("--expect", "3", "--", "true");
 
     assert.equal(result.status, 0, result.stderr);
     assert.equal(head(main), head(feature));
@@ -1075,12 +1109,19 @@ describe("devkit land", () => {
     commit(feature, "devkit.toml", '[land]\ncheck = "echo configured && exit 7"\n');
     const base = head(main);
 
+    const tip = head(feature);
+    const refused = land();
+    assertStatus(refused, 1);
+    assert.match(refused.stderr, /Expected 1 commit, found 2; main unchanged.*\n.*--expect 2/);
+    assert.equal(head(feature), tip);
+    assert.equal(head(main), base);
+
     const failed = land("--expect", "2");
     assertStatus(failed, 1);
     assert.match(failed.stderr, /Check failed \(exit 7\); main unchanged\.\n {2}configured/);
     assert.equal(head(main), base);
 
-    const landed = land("--", "test", "-f", "a.txt");
+    const landed = land("--expect", "2", "--", "test", "-f", "a.txt");
     assertStatus(landed, 0);
     assert.equal(head(main), head(feature));
   });
@@ -1101,7 +1142,7 @@ describe("devkit land", () => {
     const lock = join(main, ".git", "devkit-land.lock");
     writeFileSync(lock, "invalid");
 
-    const preview = land({ env }, "--allow-rebase", "--dry-run", "--expect", "3");
+    const preview = land({ env }, "--dry-run");
     assertStatus(preview, 0);
     assert.match(preview.stdout, /dry-run 3 commits:/);
     assert.match(preview.stdout, /check \(will not run\): touch checked/);
@@ -1111,7 +1152,7 @@ describe("devkit land", () => {
     assertStatus(mixed, 1);
     assert.match(mixed.stderr, /either --plan or --dry-run/);
     writeFileSync(join(main, "a.txt"), "local");
-    const blocked = land({ env }, "--allow-rebase", "--dry-run");
+    const blocked = land({ env }, "--dry-run");
     assertStatus(blocked, 1);
     assert.match(blocked.stderr, /overlap files the branch changes/);
     assert.equal(readFileSync(join(main, "a.txt"), "utf8"), "local");
@@ -1170,7 +1211,8 @@ describe("devkit land", () => {
 
       const result = land(
         { env },
-        "--allow-rebase",
+        "--expect",
+        "2",
         "--plan",
         "--each",
         'echo each >> "$TRACE"',
@@ -1200,7 +1242,7 @@ describe("devkit land", () => {
       git(feature, "branch", "--set-upstream-to", "stale");
       commit(main, "b.txt", "b\n");
 
-      const result = land("--allow-rebase", "--", "true");
+      const result = land("--", "true");
 
       assert.equal(result.status, 0, result.stderr);
       assert.match(result.stdout, /switched to the Worktree Branch repo-wt1 at main/);

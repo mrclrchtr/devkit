@@ -63,20 +63,21 @@ const COMMANDS = {
   land: [
     land,
     LAND_USAGE,
-    `Verify and fast-forward local main. The branch must already contain main by default.
+    `Rebase onto local main, check the final tip and fast-forward main.
 
   --dry-run          Preview without rebasing or running checks.
-  --plan             Really rebase when requested and run hooks, but skip the final check and fast-forward.
-  --expect <n>       Require exactly n commits before rebasing.
+  --plan             Really rebase unless --no-rebase is set. Run hooks but skip the final check and fast-forward.
+  --expect <n>       Require n commits before rebasing (default 1, unrestricted in --dry-run).
   --each <command>   Run a command after each rebased commit.
-  --allow-rebase     Rebase onto newer main; retry if new commits prevent fast-forward.
+  --no-rebase        Require current main and stop if it moves. Incompatible with --each.
   --allow-undo       Permit intentional reversals of recent main commits.
   --failure-pattern  Select output lines for the failure summary.
-  --retries <n>      Retry with --allow-rebase if main moves during the check (default 1).
+  --retries <n>      Retry if main prevents fast-forward (default 1, none with --no-rebase).
   --timeout <min>    Limit each step in minutes.
   -- <command...>    Override land.check; quote a shell command as one argument.
 
 Examples:
+  devkit land
   devkit land --expect 2
   devkit land --expect 2 -- pnpm verify`,
   ],

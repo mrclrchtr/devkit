@@ -30,7 +30,7 @@ pull request and push to `main`, so they pass or fail as on a laptop
   installed devkit.
 - **`hk check --all`** runs the checks that need only the files: the top-level
   `steps` and the repository's `check` hook. It is also the landing's check
-  (`devkit land -- "mise exec -- hk check --all --quiet"`); a further check
+  (`land.check = "mise exec -- hk check --all --quiet"`); a further check
   goes into the `check` hook, so CI runs it only through `hk check --all`, not
   in a job of its own.
 - **Without package.json.** A repository that pins devkit in mise

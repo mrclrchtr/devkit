@@ -1,4 +1,5 @@
 [land]
+check = "mise exec -- hk check --all --quiet"
 # Labels that the printed `gh issue close` commands remove.
 remove-labels = ["claimed"]
 

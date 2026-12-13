@@ -2,8 +2,7 @@
  * Land the current worktree branch on `main`: verify the base, run the
  * given check on the final commits, then fast-forward `main` in the worktree
  * that has it checked out. Every step must pass, so `main` only receives
- * checked commits. Only --allow-rebase or --each needs a rebase. With --plan
- * any such rebase is real, but
+ * checked commits. With --plan the default rebase is real, but
  * land stops after the pre-commit steps, before the check and fast-forward.
  * --dry-run only inspects the local worktrees and lists the proposed landing.
  *
@@ -47,9 +46,9 @@
  *
  * From the rebase to the fast-forward it holds the Land Lock of the
  * repository, so a second land waits instead of moving `main` under the
- * checks. By default the branch must already contain the starting main and
- * main must not move. Only with --allow-rebase does it rebase onto new commits and
- * check again, `--retries <n>` times (default 1), and reports the commits that
+ * checks. With --no-rebase the branch must contain the starting main and
+ * main must not move. Otherwise land rebases onto new commits and checks
+ * again, `--retries <n>` times (default 1), and reports the commits that
  * arrived on `main`. Each step under the lock (the rebase with `--each`, the
  * pre-commit steps, the check) stops after `--timeout <min>` minutes (default
  * 15), so a hung step cannot hold the lock forever.
@@ -86,7 +85,7 @@ const MAIN = "main";
 const DEFAULT_TIMEOUT_MINUTES = 15;
 
 export const USAGE =
-  'Usage: devkit land [--plan | --dry-run] [--expect <n>] [--allow-rebase] [--each "<command>"] [--allow-undo] [--failure-pattern <regex>] [--retries <n>] [--timeout <min>] [-- <check command...>]';
+  'Usage: devkit land [--plan | --dry-run] [--expect <n>] [--no-rebase] [--each "<command>"] [--allow-undo] [--failure-pattern <regex>] [--retries <n>] [--timeout <min>] [-- <check command...>]';
 
 function parse(argv) {
   const separator = argv.indexOf("--");
@@ -98,7 +97,7 @@ function parse(argv) {
       options: {
         plan: { type: "boolean", default: false },
         "dry-run": { type: "boolean", default: false },
-        "allow-rebase": { type: "boolean", default: false },
+        "no-rebase": { type: "boolean", default: false },
         expect: { type: "string" },
         each: { type: "string" },
         "allow-undo": { type: "boolean", default: false },
@@ -132,7 +131,7 @@ function parse(argv) {
   }
   return {
     check,
-    allowRebase: values["allow-rebase"],
+    noRebase: values["no-rebase"],
     plan: values.plan,
     dryRun: values["dry-run"],
     expect: values.expect === undefined ? undefined : Number(values.expect),
@@ -339,7 +338,7 @@ function repositoryVariables() {
  * `--each` runs once per commit, so the rebase may take the time limit once per
  * commit.
  */
-async function rebase(each, timeout, commits, base) {
+async function rebase(each, timeout, commits) {
   // In a linked worktree `git rebase --exec` exports GIT_DIR, which sends the git
   // calls of the command, such as a test's `git init` of a fixture, to this
   // repository. The command runs in the worktree root, so git finds this
@@ -349,7 +348,7 @@ async function rebase(each, timeout, commits, base) {
   // The worktree is clean but for local-only files. --autostash sets their
   // changes aside in a commit of its own, not on the stash stack that all
   // worktrees share, and applies them again after the rebase and its abort.
-  const result = await runStep("git", ["rebase", "--autostash", base, ...exec], {
+  const result = await runStep("git", ["rebase", "--autostash", MAIN, ...exec], {
     timeoutMs: limit * 60_000,
   });
   if (result.error) {
@@ -460,19 +459,13 @@ async function rebaseCheckAndFastForward(options, log) {
   }
   for (let attempt = 0; ; attempt++) {
     if (base) assertMain(base);
-    if (!base || each) {
+    if (!base) {
       const incoming = git(["rev-list", "--count", `HEAD..${MAIN}`]);
       assertKeptUntouched(allow);
       log(
         `→ rebase ${branch} onto ${MAIN} (${plural(Number(incoming), "new commit")} on ${MAIN})${each ? `, running \`${each}\` after each commit` : ""}`,
       );
-      await rebase(
-        each,
-        timeout,
-        Number(git(["rev-list", "--count", `${MAIN}..HEAD`])),
-        base ?? MAIN,
-      ).catch(checkFailure);
-      if (base) assertMain(base);
+      await rebase(each, timeout, Number(git(["rev-list", "--count", `${MAIN}..HEAD`])));
     }
 
     if (!allowUndo) {
@@ -566,7 +559,9 @@ function expectMismatch(expect, count) {
     .split("\n")
     .filter((line) => line.startsWith("= "))
     .map((line) => line.slice(2));
-  if (copies.length === 0) return message;
+  if (copies.length === 0) {
+    return `${message}\nReview the listed commits. If all are intended, rerun with --expect ${count}.`;
+  }
   const [verb, subject, object] =
     copies.length === 1 ? ["is", "it", "it"] : ["are", "they", "them"];
   return [
@@ -700,7 +695,7 @@ export async function land(argv, log = console.log) {
       `A non-empty check is required; ${MAIN} unchanged. Set land.check in ${CONFIG_FILE} or pass a command after --.\n${USAGE}`,
     );
   }
-  const { expect, dryRun } = options;
+  const { dryRun, expect = dryRun ? undefined : 1 } = options;
   const each = options.each ?? defaults.each;
   const failurePattern =
     options.failurePattern ??
@@ -721,7 +716,7 @@ export async function land(argv, log = console.log) {
       ].join("\n  "),
     );
   }
-  const base = options.allowRebase ? undefined : currentMain();
+  const base = options.noRebase ? currentMain() : undefined;
   const target = worktreeOf(MAIN);
   if (!target) throw new Error(`No worktree has ${MAIN} checked out.`);
   const allow = defaults["allow-dirty"] ?? [];
@@ -735,7 +730,7 @@ export async function land(argv, log = console.log) {
   const commits = git(["log", "--oneline", "--reverse", `${base ?? MAIN}..HEAD`]);
   const count = commits ? commits.split("\n").length : 0;
   if (count === 0) throw new Error(`${branch} has no commits ahead of ${MAIN}.`);
-  if (options.plan && (!base || each)) {
+  if (options.plan && !base) {
     log(`→ plan: rebase ${branch} for real, but do not fast-forward ${MAIN}.`);
   }
   if (dryRun || options.plan) log(`→ check (will not run): ${check.join(" ")}`);
@@ -752,9 +747,9 @@ export async function land(argv, log = console.log) {
   }
   if (base) {
     assertMergeReady(target);
-    if (each && git(["rev-list", "--merges", "-1", `${base}..HEAD`])) {
+    if (each) {
       throw new Error(
-        "--each would rewrite merge commits; main and this branch unchanged. Verify a linear branch or run without --each.",
+        "--no-rebase cannot run --each or land.each; main and this branch unchanged. Run all checks inside land without --no-rebase.",
       );
     }
   }
@@ -771,10 +766,10 @@ export async function land(argv, log = console.log) {
   }
 
   if (dryRun) {
-    if (!base || each) assertKeptUntouched(allow);
+    if (!base) assertKeptUntouched(allow);
     if (base) assertMain(base);
     log(
-      `→ would ${base && !each ? `verify ${branch}` : `rebase ${branch} onto ${MAIN}`}${each ? ` with --each "${each}"` : ""} and fast-forward ${MAIN} in ${target}.`,
+      `→ would ${base ? `verify ${branch}` : `rebase ${branch} onto ${MAIN}`}${each ? ` with --each "${each}"` : ""} and fast-forward ${MAIN} in ${target}.`,
     );
     log("✓ Dry run complete. No hooks or checks ran; both worktrees unchanged.");
     return;

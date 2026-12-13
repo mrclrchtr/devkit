@@ -11,7 +11,7 @@ preset.
 | Problem | With devkit |
 | --- | --- |
 | Several tasks or coding agents work in one checkout and overwrite each other's files. | Each task gets its own **Numbered Worktree** `../<repository>-wtN`, created with its dependencies installed by one command. |
-| A branch passed its checks, but `main` moved since, and the merged result is broken. | **`devkit land`** refuses stale branches and stops if local `main` moves while it waits or checks. |
+| A branch passed its checks, but `main` moved since, and the merged result is broken. | **`devkit land`** rebases onto local `main` and repeats checks if new commits prevent a fast-forward. |
 | Two landings at the same time check against a `main` that the other one changes. | A second landing waits until the first one ends. |
 | CI fails on what passed locally, because it runs other checks. | CI runs the checks of a landing: `devkit commits check` and `hk check --all`. |
 | Every repository maintains its own hooks, commitlint configuration, and secret scan. | The **Hook Baseline** is one shared hk configuration: commit-message rules, a secret scan (gitleaks), and file checks. The repository adds its own steps. |
@@ -20,7 +20,7 @@ preset.
 ```mermaid
 flowchart TD
   A["devkit worktree add: Numbered Worktree with dependencies"] --> B["Commit: hooks check the message and the staged files"]
-  B --> C["devkit land: require current main and check the final commits"]
+  B --> C["devkit land: rebase onto main and check the final commits"]
   C -->|"a check fails"| B
   C -->|"all checks pass"| D["Local main is fast-forwarded"]
   D --> E["git push: CI runs the same checks"]
@@ -159,21 +159,20 @@ pnpm exec devkit worktree add
 
 # 2. Work and commit there. The hooks check each commit message and the staged files.
 
-# 3. If main moved, rebase and repeat verification first. Then land.
-pnpm exec devkit land --expect 2 -- "mise exec -- hk check --all --quiet"
+# 3. Land one commit with land.check configured in devkit.toml.
+pnpm exec devkit land
 
 # 4. Push main, then remove the worktree from the main checkout.
 git push
 pnpm exec devkit worktree remove <N>
 ```
 
-- **Current base.** The branch must contain local `main`. If `main` moves,
-  run `git rebase main`, repeat verification and try again. Use `--allow-rebase`
-  only when land itself runs all the checks that need repeating.
-- **`--expect <n>`** stops unless exactly `n` commits are ahead of `main`, so
-  unrelated work never lands by accident.
-- **The check** after `--` runs on the final tip. `hk check --all` is also
-  what CI runs, so a landing passes or fails as CI does.
+- **Rebase.** Run every check a rebase can invalidate inside land. If an
+  earlier review or check requires the current base, pass `--no-rebase`.
+- **Multiple commits.** Preview with `devkit land --dry-run` and pass
+  `--expect <n>` for the number you intend to land. The default is one.
+- **The check** comes from [configuration](#configuration) or a command
+  after `--`. Use `mise exec -- hk check --all --quiet` to match CI.
 - **A second landing** in the same repository waits until the first one ends.
 - **Closed issues.** After the landing, `devkit land` prints a
   `gh issue close` command for each issue the landed commits close
@@ -217,7 +216,7 @@ file, and an unknown table or key is an error.
 
 ```toml
 [land]
-# With this default, run devkit land --expect 2 without a trailing command.
+# With this default, run devkit land without a trailing command.
 check = "mise exec -- hk check --all --quiet"
 
 # Local-only files that do not block landing.

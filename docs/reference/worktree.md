@@ -42,8 +42,8 @@ devkit worktree behind [--fail] [--json]
   the exact sibling path, its matching Worktree Branch (not detached HEAD)
   and a successful `lsof` check for processes working there.
 - **`behind`** warns when local `main` has commits that the current branch
-  lacks: other worktrees land on `main` while you work, and otherwise
-  `devkit land` would refuse the stale branch by default. It names the overlap: the
+  lacks. Check for conflicts before `devkit land` rebases the branch.
+  The command names the overlap: the
   files that `main`'s new commits change and that the branch also changes,
   in its commits since it forked from `main` or in the working tree (staged,
   unstaged, and untracked). A rename counts with its old and new path. It

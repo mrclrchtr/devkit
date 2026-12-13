@@ -44,7 +44,7 @@ export function assertMergeReady(target) {
     ]) !== "false"
   ) {
     throw new Error(
-      "Guarded landing cannot enforce merge.verifySignatures; main unchanged. Run all checks inside land with --allow-rebase for Git signature verification.",
+      "Guarded landing cannot enforce merge.verifySignatures; main unchanged. Run all checks inside land without --no-rebase for Git signature verification.",
     );
   }
 }

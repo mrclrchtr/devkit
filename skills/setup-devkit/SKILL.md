@@ -171,8 +171,8 @@ Target, in `AGENTS.md` or `CLAUDE.md`, whichever the repository has (`AGENTS.md`
 - Work in a Numbered Worktree: `<pm> exec devkit worktree add`; in an existing one, first `git merge --ff-only main`.
 - Before landing, run the code-review skill on the branch against `main`.
 - When available, use `<pm> exec devkit worktree list` to find checkouts, `<pm> exec devkit status` to inspect the current one and `<pm> exec devkit worktree setup` there to retry a failed install after fixing its cause. If the install failed before linking devkit, stay in the new worktree and run `worktree setup` with the absolute path to the original checkout's `node_modules/.bin/devkit`.
-- Land with `<pm> exec devkit land --expect <n>` when `land.check` is set; otherwise append `-- "mise exec -- hk check --all --quiet"`. Put further checks in the `check` hook of `hk.pkl` so CI runs them too (area 7).
-- For a read-only preview, insert `--dry-run` before `--expect` when supported. `--plan` performs a real rebase.
+- Land with `<pm> exec devkit land`. When its help lists `--no-rebase`, land rebases automatically: put all checks a rebase invalidates inside land or pass `--no-rebase` to preserve prior verification. Add `--expect <n>` for multiple intended commits (on older versions, always). Without `land.check`, append `-- "mise exec -- hk check --all --quiet"`. Put further checks in the `check` hook of `hk.pkl` so CI runs them too (area 7).
+- For a read-only preview, add `--dry-run` when supported. `--plan` can perform a real rebase.
 
 A worktree or landing script of the repository's own is replaced only after step 2 listed what it does beyond `devkit worktree add`, `devkit worktree remove`, and `devkit land`, and the maintainer agreed; commands it runs in a new or removed worktree map to `setup` and `teardown` in `devkit.toml` (`docs/reference/worktree.md`).
 
