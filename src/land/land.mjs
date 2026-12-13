@@ -2,7 +2,8 @@
  * Land the current worktree branch on `main`: rebase onto local `main`, run the
  * given check on the rebased commits, then fast-forward `main` in the worktree
  * that has it checked out. Every step must pass, so `main` only receives
- * checked commits.
+ * checked commits. With --plan the rebase (including --each) is real, but
+ * land stops after the pre-commit steps, before the check and fast-forward.
  *
  * A worktree with uncommitted or untracked files is refused, except for the
  * local-only files that `allow-dirty` in the `[land]` table of `devkit.toml`
@@ -81,7 +82,7 @@ const MAIN = "main";
 const DEFAULT_TIMEOUT_MINUTES = 15;
 
 export const USAGE =
-  'Usage: devkit land [--expect <n>] [--each "<command>"] [--allow-undo] [--failure-pattern <regex>] [--retries <n>] [--timeout <min>] -- <check command...>';
+  'Usage: devkit land [--plan] [--expect <n>] [--each "<command>"] [--allow-undo] [--failure-pattern <regex>] [--retries <n>] [--timeout <min>] -- <check command...>';
 
 function parse(argv) {
   const separator = argv.indexOf("--");
@@ -92,6 +93,7 @@ function parse(argv) {
     ({ values } = parseArgs({
       args: argv.slice(0, separator),
       options: {
+        plan: { type: "boolean", default: false },
         expect: { type: "string" },
         each: { type: "string" },
         "allow-undo": { type: "boolean", default: false },
@@ -122,6 +124,7 @@ function parse(argv) {
   }
   return {
     check,
+    plan: values.plan,
     expect: values.expect === undefined ? undefined : Number(values.expect),
     each: values.each,
     allowUndo: values["allow-undo"],
@@ -423,7 +426,7 @@ function fastForwardError(target, checked, merge) {
 /**
  * Rebase onto `main`, check the result, and fast-forward `main` to it; repeat
  * while `main` moved during the check and retries are left. Returns the issues
- * the landed messages close.
+ * the landed messages close, or null for a plan.
  */
 async function rebaseCheckAndFastForward(options, log) {
   const { check, each, allowUndo, failurePattern, retries, timeout, branch, target, allow } =
@@ -463,6 +466,7 @@ async function rebaseCheckAndFastForward(options, log) {
 
     await runPreCommit(timeout, log);
     assertClean("after the pre-commit steps", allow);
+    if (options.plan) return null;
 
     const checked = git(["rev-parse", "HEAD"]);
     log(`→ check: ${check.join(" ")}`);
@@ -654,7 +658,11 @@ export async function land(argv, log = console.log) {
   const commits = git(["log", "--oneline", "--reverse", `${MAIN}..HEAD`]);
   const count = commits ? commits.split("\n").length : 0;
   if (count === 0) throw new Error(`${branch} has no commits ahead of ${MAIN}.`);
-  log(`→ land ${plural(count, "commit")}:\n${indent(commits)}`);
+  if (options.plan) {
+    log(`→ plan: rebase ${branch} for real, but do not fast-forward ${MAIN}.`);
+    log(`→ check (will not run): ${options.check.join(" ")}`);
+  }
+  log(`→ ${options.plan ? "plan" : "land"} ${plural(count, "commit")}:\n${indent(commits)}`);
   if (expect !== undefined && count !== expect) {
     throw new Error(expectMismatch(expect, count));
   }
@@ -702,6 +710,10 @@ export async function land(argv, log = console.log) {
     );
   } finally {
     release();
+  }
+  if (issues === null) {
+    log(`✓ Plan complete. Check skipped; ${MAIN} not fast-forwarded.`);
+    return;
   }
   log(`✓ ${MAIN} is at ${git(["rev-parse", "--short", MAIN])}`);
   returnToWorktreeBranch(branch, log);

@@ -565,6 +565,11 @@ describe("devkit land", () => {
     commit(feature, "c.txt", "c\n", "wip");
     const mainBefore = head(main);
 
+    const plan = land("--plan", "--", "true");
+    assertStatus(plan, 1);
+    assert.match(plan.stderr, /commit-msg hook rejects these messages/);
+    assert.equal(head(main), mainBefore);
+
     const result = land("--", "true");
 
     assertStatus(result, 1);
@@ -884,6 +889,31 @@ describe("devkit land", () => {
     const numbered = (branch) => fixture({ repository: "repo", worktree: "repo-wt1", branch });
     const current = ({ git, feature }) => git(feature, "branch", "--show-current");
     const exists = ({ git, main }, name) => git(main, "branch", "--list", name) !== "";
+
+    it("--plan rebases with --each and runs hooks without checking or landing", () => {
+      const repo = numbered("feature-x");
+      const { main, feature, git, commit, land, head } = repo;
+      commit(main, "b.txt", "b\n");
+      commit(feature, "hk.pkl", "// hooks\n", "feat: add hooks\n\nCloses #42");
+      const base = head(main);
+      const bin = join(main, "..", "bin");
+      const trace = join(main, "..", "trace");
+      standIn(bin, "mise", ['echo "$*" >> "$TRACE"']);
+      const env = { PATH: `${bin}:${process.env.PATH}`, TRACE: trace };
+
+      const result = land({ env }, "--plan", "--each", 'echo each >> "$TRACE"', "--", "touch ran");
+
+      assert.equal(result.status, 0, result.stderr);
+      assert.match(result.stdout, /feat: add hooks/);
+      assert.match(result.stdout, /check \(will not run\): touch ran/);
+      assert.doesNotMatch(result.stdout, /gh issue close|main is at/);
+      assert.match(readFileSync(trace, "utf8"), /pre-push.*\neach\neach\n.*pre-commit --check/);
+      assert.equal(existsSync(join(feature, "ran")), false);
+      assert.equal(head(main), base);
+      assert.equal(git(feature, "rev-parse", "HEAD~2"), base);
+      assert.equal(current(repo), "feature-x");
+      assert.equal(existsSync(join(main, ".git", "devkit-land.lock")), false);
+    });
 
     it("switches to the Worktree Branch at main and deletes the landed branch", () => {
       const repo = numbered("feature-x");

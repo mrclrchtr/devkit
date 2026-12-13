@@ -4,7 +4,7 @@ Land the current worktree branch on local `main`, so that `main` only receives
 commits that passed the checks in their final form.
 
 ```sh
-devkit land [--expect <n>] [--each "<command>"] [--allow-undo] [--failure-pattern <regex>] [--retries <n>] [--timeout <min>] -- <check command...>
+devkit land [--plan] [--expect <n>] [--each "<command>"] [--allow-undo] [--failure-pattern <regex>] [--retries <n>] [--timeout <min>] -- <check command...>
 ```
 
 ```mermaid
@@ -16,7 +16,8 @@ flowchart TD
   L --> D["Rebase onto main (--each runs after every commit)"]
   D --> E["Refuse reverts of recent main commits, name small ones (unless --allow-undo)"]
   E --> P["Run the hk pre-commit steps on the changed files"]
-  P --> F["Run the check on the rebased tip"]
+  P -->|"--plan"| S["Stop without running the check or moving main"]
+  P -->|"otherwise"| F["Run the check on the rebased tip"]
   F --> G["HEAD and worktree unchanged?"]
   G --> H["Fast-forward main to the checked commit in its worktree"]
   H -->|"main moved during the check, retries left"| D
@@ -26,6 +27,14 @@ flowchart TD
 
 Every step must pass; any failure leaves `main` unchanged.
 
+- **`--plan`** reproduces the hooks without landing. It lists the commits and
+  prints the required check command without running it. **The rebase is real:**
+  it can rewrite the current branch and runs `--each`, including a command
+  from `devkit.toml`. All the usual safeguards and hooks through the pre-commit
+  steps apply. Then land releases the Land Lock and stops without moving
+  `main`, switching branches, deleting a branch, or printing issue commands.
+  To reproduce a failure in a repository wrapper, use the same runtime and
+  environment as the wrapper.
 - **Shared Git config.** A `git init` that inherits a hook's `GIT_DIR` writes
   into the config every worktree shares
   ([jdx/hk#1888](https://github.com/jdx/hk/issues/1888)): `core.bare = true`
@@ -167,6 +176,7 @@ Every step must pass; any failure leaves `main` unchanged.
 Examples:
 
 ```sh
+devkit land --plan --expect 2 -- pnpm verify
 devkit land --expect 2 --each "pnpm typecheck" -- pnpm verify
 devkit land -- "bun run lint && bun run test"
 ```
