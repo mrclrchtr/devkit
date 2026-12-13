@@ -138,7 +138,7 @@ function hooks(installCommand: String?): Mapping<String, Config.Hook> = new {
 
 /// Warns on a commit when local `main` has commits that the branch lacks: other
 /// worktrees land on `main` while an agent works, and the agent otherwise learns
-/// it only when `devkit land` rebases. It mirrors the count and subjects of
+/// it only at landing time. It mirrors the count and subjects of
 /// `devkit worktree behind` in shell, so the Hook Baseline needs no newer devkit
 /// for it, and points to that command for the files main shares with the branch.
 local mainBehind: Config.Step = new {
