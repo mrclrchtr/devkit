@@ -50,7 +50,13 @@ bun run terraform:check   # fmt, validate, test; no credentials
 bun run terraform:lock    # after a provider version change
 ```
 
-## Plan and apply
+## Operator credentials
+
+Start a fresh Bash shell at the repository root. Load only the credentials
+needed for the operation. For a live plan and apply, run both sections in
+order in the same shell. Exit the shell when finished.
+
+### R2 backend and state encryption
 
 OpenTofu uses S3 locking for `devkit/prod.tfstate` in the Cloudflare R2
 bucket `mrclrchtr-tofu-state`. The S3 credentials are shared with SuPi and
@@ -59,23 +65,46 @@ own passphrase for mandatory AES-GCM encryption of state and saved plans.
 Losing the passphrase makes the state unreadable. Never print plan JSON
 or enable shell tracing.
 
-From the repository root, start a temporary Bash shell with 1Password CLI
-and GitHub CLI signed in. The GitHub token needs repository administration,
-label, Actions variable, secret and vulnerability alert access. Keep live
-backend data separate from credential-free checks.
+Live initialization needs 1Password CLI but no GitHub credentials. Use a
+separate data directory so credential-free checks never use the live backend.
 
 ```bash
 set -euo pipefail
-export AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY TF_VAR_state_passphrase GITHUB_TOKEN TF_VAR_release_app_client_id TF_VAR_release_app_private_key
+export AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY TF_VAR_state_passphrase
 AWS_ACCESS_KEY_ID="$(op read 'op://Private/SuPi OpenTofu S3/username')"
 AWS_SECRET_ACCESS_KEY="$(op read 'op://Private/SuPi OpenTofu S3/password')"
 TF_VAR_state_passphrase="$(op read 'op://Private/Devkit OpenTofu passphrase/password')"
-GITHUB_TOKEN="$(gh auth token)"
+export TF_DATA_DIR="$PWD/infra/env/prod/.terraform/live"
+mise exec -- tofu -chdir=infra/env/prod init -lockfile=readonly
+```
+
+### GitHub provider and release app
+
+To check the release app's identity independently, run only this block
+in a fresh shell with 1Password CLI signed in:
+
+```bash
+set -euo pipefail
+export TF_VAR_release_app_client_id TF_VAR_release_app_private_key
 TF_VAR_release_app_client_id="$(op read 'op://Private/mrclrchtr-Bot/Client ID')"
 TF_VAR_release_app_private_key="$(op read 'op://Private/mrclrchtr-Bot/secret key')"
-export TF_DATA_DIR="$PWD/infra/env/prod/.terraform/live"
+```
+
+The GitHub provider also needs a GitHub CLI token with repository
+administration, label, Actions variable, secret and vulnerability alert access:
+
+```bash
+set -euo pipefail
+export GITHUB_TOKEN
+GITHUB_TOKEN="$(gh auth token)"
+```
+
+## Plan and apply
+
+After loading both credential sets and initializing the backend:
+
+```bash
 mkdir -p infra/env/prod/.plans
-mise exec -- tofu -chdir=infra/env/prod init -lockfile=readonly
 mise exec -- tofu -chdir=infra/env/prod plan -out=.plans/change.tfplan
 ```
 
