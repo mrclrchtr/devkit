@@ -1,5 +1,24 @@
 # Changelog
 
+## [1.7.0](https://github.com/mrclrchtr/devkit/compare/v1.6.1...v1.7.0) (2026-12-13)
+
+You can now reproduce land hook failures without moving `main` and stop verification early when a branch falls behind.
+
+**Hook Baseline:** `pkl-v2.3.1` at release time. [Check for newer releases](https://github.com/mrclrchtr/devkit/blob/main/pkl/CHANGELOG.md).
+
+### devkit land
+
+- `--plan` runs the hooks and lists the commits, then prints the final check command without running it or moving `main`. **The rebase is real:** it can rewrite your branch and runs any configured `--each` command. [#60](https://github.com/mrclrchtr/devkit/issues/60)
+
+### devkit worktree behind
+
+- `--fail` exits 1 if your branch is missing any commit from local `main`, even when the changed files don’t overlap. Without the flag, warnings still exit 0. [#73](https://github.com/mrclrchtr/devkit/issues/73)
+
+### setup-devkit
+
+- The setup skill checks that your branch includes local `main` before surveying the repository and keeps Renovate settings that local tests or scripts read. [#64](https://github.com/mrclrchtr/devkit/issues/64)
+- Setup guidance now limits gitleaks exceptions to the affected rules and files and shows how to keep unsupported files out of formatter runs. [#62](https://github.com/mrclrchtr/devkit/issues/62)
+
 ## [1.6.1](https://github.com/mrclrchtr/devkit/compare/v1.6.0...v1.6.1) (2026-12-08)
 
 `devkit docs links` checks code-span paths that start with `./` correctly, and `devkit land` reliably stops its step when it is interrupted.
