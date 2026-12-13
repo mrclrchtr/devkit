@@ -23,8 +23,8 @@
   },
   "scripts": {
     "test": "node --test",
-    "terraform:check": "terraform fmt -check -recursive infra && terraform -chdir=infra/env/prod init -backend=false -lockfile=readonly -input=false >/dev/null && terraform -chdir=infra/env/prod validate -no-color && terraform -chdir=infra/env/prod test -no-color",
-    "terraform:lock": "terraform -chdir=infra/env/prod providers lock -platform=linux_amd64 -platform=darwin_arm64"
+    "terraform:check": "mise run terraform-check",
+    "terraform:lock": "mise exec -- tofu -chdir=infra/env/prod init -backend=false -upgrade -input=false && mise exec -- tofu -chdir=infra/env/prod providers lock -platform=linux_amd64 -platform=darwin_arm64"
   },
   "dependencies": {
     "@commitlint/cli": "21.3.0",

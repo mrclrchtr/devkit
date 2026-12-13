@@ -56,7 +56,7 @@ resource "github_actions_variable" "release_app_client_id" {
 }
 
 # Provider 6.13 has no write-only secret attribute: the key is stored in the
-# Terraform state.
+# encrypted OpenTofu state.
 resource "github_actions_secret" "release_app_private_key" {
   repository  = github_repository.this.name
   secret_name = "MRCLRCHTR_BOT_PRIVATE_KEY"

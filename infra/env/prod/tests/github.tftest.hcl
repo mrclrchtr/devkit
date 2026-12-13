@@ -12,7 +12,7 @@ variables {
 }
 
 run "main_only_moves_forward" {
-  command = apply
+  command = plan
   module {
     source = "../../modules/github"
   }
@@ -45,7 +45,7 @@ run "main_only_moves_forward" {
 }
 
 run "repository_allows_only_rebase_merges" {
-  command = apply
+  command = plan
   module {
     source = "../../modules/github"
   }
@@ -62,7 +62,7 @@ run "repository_allows_only_rebase_merges" {
 }
 
 run "only_the_release_app_creates_release_tags" {
-  command = apply
+  command = plan
   module {
     source = "../../modules/github"
   }
@@ -105,7 +105,7 @@ run "only_the_release_app_creates_release_tags" {
 }
 
 run "claimed_label_exists" {
-  command = apply
+  command = plan
   module {
     source = "../../modules/github"
   }

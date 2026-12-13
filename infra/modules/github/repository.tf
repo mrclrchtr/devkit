@@ -1,4 +1,4 @@
-# Terraform creates the repository. Destroying this resource archives it;
+# OpenTofu manages the repository. Destroying this resource archives it;
 # prevent_destroy blocks even that.
 resource "github_repository" "this" {
   name         = var.repository

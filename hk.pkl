@@ -84,7 +84,11 @@ steps = (devkit.steps) {
       exit $status
       """#
   }
-  ["terraform-fmt"] = Builtins.terraform
+  ["tofu-fmt"] {
+    glob = List("infra/**/*.{tf,tofu,tftest.hcl}")
+    check = "tofu fmt -check {{files}}"
+    fix = "tofu fmt {{files}}"
+  }
   ["tflint"] {
     glob = List("infra/**/*.tf", "infra/.tflint.hcl")
     check = "tflint --chdir=infra --recursive --config=\"$PWD/infra/.tflint.hcl\""

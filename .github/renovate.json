@@ -3,6 +3,18 @@
   "extends": ["github>mrclrchtr/devkit"],
   "packageRules": [
     {
+      "groupName": "terraform",
+      "separateMajorMinor": false,
+      "matchDepNames": ["opentofu", "opentofu/opentofu"]
+    },
+    {
+      "groupName": "terraform",
+      "separateMajorMinor": false,
+      "matchManagers": ["terraform"],
+      "matchDepTypes": ["required_provider"],
+      "matchFileNames": ["infra/env/prod/terraform.tf"]
+    },
+    {
       "description": "Keep @types/node at Node.js 22, the oldest major version in package.json engines, so the type check rejects newer Node.js APIs.",
       "matchDepNames": ["@types/node"],
       "allowedVersions": "22.x"

@@ -121,6 +121,6 @@ Never move or delete a tag; the rulesets refuse it anyway.
 
 - npm: the trusted publisher of `@mrclrchtr/devkit` is `mrclrchtr/devkit`,
   workflow `ci.yml`, with direct `npm publish` allowed.
-- GitHub: the `mrclrchtr-bot` app is installed on the repository; Terraform
+- GitHub: the `mrclrchtr-bot` app is installed on the repository; OpenTofu
   manages its client ID and key as Actions variable and secret, and the
   rulesets of the `v*` and `pkl-v*` tags (`infra/README.md`).

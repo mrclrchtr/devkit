@@ -91,7 +91,7 @@ jobs:
           MISE_EXEC_AUTO_INSTALL: "false"
         run: mise exec -- node bin/devkit.mjs commits check --from "$FROM_SHA" --to "$TO_SHA"
       # The hk `check` hook: the pre-commit checks on every file, workflow lint,
-      # tests, and Terraform checks.
+      # tests, and OpenTofu checks.
       - name: Run hk checks
         env:
           MISE_EXEC_AUTO_INSTALL: "false"
