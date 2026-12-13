@@ -1,5 +1,14 @@
 # Changelog
 
+## [2.3.2](https://github.com/mrclrchtr/devkit/compare/pkl-v2.3.1...pkl-v2.3.2) (2026-12-13)
+
+Editing or renaming an existing large file no longer triggers the file size check.
+
+### steps
+
+- `check-added-large-files` checks only newly staged files during `pre-commit` and only files added in the specified Git range during range checks. Existing exclusions still apply. [#63](https://github.com/mrclrchtr/devkit/issues/63)
+- Outside `pre-commit`, the step skips the size check when no range is specified, including during `hk check --all` and `hk fix`.
+
 ## [2.3.1](https://github.com/mrclrchtr/devkit/compare/pkl-v2.3.0...pkl-v2.3.1) (2026-12-08)
 
 The `commit-msg` hook's `commitlint` step now also works when Bun runs as `node`. No repository needs to change its `hk.pkl`; supi and octalog-next take the update as is.
