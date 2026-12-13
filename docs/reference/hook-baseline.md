@@ -18,6 +18,9 @@ the Pkl module `pkl/hk.pkl`, released as the Pkl package `devkit` with the
 - **Steps.** `check-merge-conflict`, `check-added-large-files`,
   `trailing-whitespace`, and gitleaks on the staged files. hk runs the
   top-level `steps` in the `pre-commit`, `fix`, and `check` hooks.
+  hk's `check-merge-conflict` builtin passes `--assume-in-merge`, so it
+  checks for conflict markers even outside a merge. After a rebase,
+  `devkit land` runs `pre-commit` on the files that differ from `main`.
   The `check` hook (`hk check --all`) usually runs only as the check of
   `devkit land`, after its rebase, and in CI; agents verify their work with
   the repository's own commands. A step meant to reach an agent while it
@@ -78,9 +81,12 @@ exclude = List("node_modules")
 
 // Added to the baseline steps of pre-commit, fix, and check.
 steps = (devkit.steps) {
-  // Overrides a parameter of a baseline step.
+  // Skip only the marker check for a fixture that contains a conflict on purpose.
+  ["check-merge-conflict"] {
+    exclude = List("fixtures/conflict.txt")
+  }
   ["check-added-large-files"] {
-    exclude = List("fixtures/**")
+    exclude = List("fixtures/large/**")
   }
   ["biome"] = Builtins.biome
 }

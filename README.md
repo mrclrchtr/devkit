@@ -228,7 +228,8 @@ shares, released as a Pkl package and imported by the repository's `hk.pkl`
 
 - **pre-commit** only checks and never rewrites a file: merge conflict
   markers, large files, trailing whitespace, and secrets (gitleaks) in the
-  staged files. `hk fix` applies fixes.
+  staged files. The marker check runs even outside a merge, including when
+  `devkit land` runs it after a rebase. `hk fix` applies fixes.
 - **commit-msg** checks the message against the
   [commit-message rules](docs/reference/commits.md#commit-messages):
   Conventional Commits with a few additions. The repository needs no
