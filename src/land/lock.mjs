@@ -3,8 +3,8 @@
  * `main` under another land's checks. The lock is a file in the Git common
  * directory, shared by all worktrees, that names its holder.
  *
- * The lock only spares wasted checks: `git merge --ff-only` still refuses a
- * `main` that moved, so a lost race never lands an unchecked commit.
+ * The lock spares wasted checks. A conditional ref update still guards main
+ * against external writers, or a fast-forward merge with --allow-rebase.
  */
 import { spawnSync } from "node:child_process";
 import { linkSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";

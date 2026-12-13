@@ -61,7 +61,8 @@ function fixture({ repository = "main", worktree = "feature", branch = "feature"
   };
   // A land that runs in the background: `output` resolves once stdout matches.
   const landAsync = (...args) => {
-    const child = spawn(process.execPath, [bin, "land", ...args], { cwd: feature, env });
+    const cwd = typeof args[0] === "object" ? args.shift().cwd : feature;
+    const child = spawn(process.execPath, [bin, "land", ...args], { cwd, env });
     let stdout = "";
     let stderr = "";
     const waiters = [];
@@ -96,7 +97,7 @@ describe("devkit land", () => {
     const { main, feature, commit, land, head } = fixture();
     commit(main, "b.txt", "b\n");
 
-    const result = land("--expect", "1", "--", "test -f b.txt");
+    const result = land("--allow-rebase", "--expect", "1", "--", "test -f b.txt");
 
     assert.equal(result.status, 0, result.stderr);
     assert.match(result.stdout, /land 1 commit:\n {2}\w+ feat: change a\.txt/);
@@ -173,6 +174,10 @@ describe("devkit land", () => {
   it("lands while main's checkout has changes the branch does not touch", () => {
     const { main, feature, git, commit, land, head } = fixture();
     commit(main, "z.txt", "z\n");
+    git(feature, "rebase", "-q", "main");
+    const base = head(main);
+    writeFileSync(join(main, "a.txt"), "base\n"); // Same contents, stale index timestamps.
+    standIn(join(main, ".git", "hooks"), "post-merge", ['echo "$1" > ../merged']);
     writeFileSync(join(main, "z.txt"), "local\n");
     writeFileSync(join(main, "stray.txt"), "stray\n");
 
@@ -180,6 +185,8 @@ describe("devkit land", () => {
 
     assert.equal(result.status, 0, result.stderr);
     assert.equal(head(main), head(feature));
+    assert.equal(git(main, "rev-parse", "ORIG_HEAD"), base);
+    assert.equal(readFileSync(join(main, "..", "merged"), "utf8"), "0\n");
     assert.equal(git(main, "status", "--porcelain"), "M z.txt\n?? stray.txt");
   });
 
@@ -218,7 +225,7 @@ describe("devkit land", () => {
 
     // Only the first check moves main.
     const moveOnce = `test -e ${marker} || { touch ${marker} && echo b > ${join(main, "b.txt")} && git -C ${main} add b.txt && git -C ${main} commit -q --no-verify -m 'feat: b'; }`;
-    const result = land("--", moveOnce);
+    const result = land("--allow-rebase", "--", moveOnce);
 
     assert.equal(result.status, 0, result.stderr);
     assert.match(
@@ -233,7 +240,7 @@ describe("devkit land", () => {
     const { main, feature, git, land, head } = fixture();
 
     const moveAlways = `git -C ${main} commit -q --no-verify --allow-empty -m 'chore: moved'`;
-    const once = land("--retries", "0", "--", moveAlways);
+    const once = land("--allow-rebase", "--retries", "0", "--", moveAlways);
     assertStatus(once, 1);
     assert.match(
       once.stderr,
@@ -241,7 +248,7 @@ describe("devkit land", () => {
     );
     assert.doesNotMatch(once.stdout, /retry/);
 
-    const twice = land("--", moveAlways);
+    const twice = land("--allow-rebase", "--", moveAlways);
     assertStatus(twice, 1);
     assert.match(twice.stdout, /retry 1 of 1/);
     assert.match(twice.stderr, /not landed after 1 retry\. Run land again/);
@@ -251,6 +258,197 @@ describe("devkit land", () => {
     );
     assert.notEqual(head(main), head(feature));
   });
+
+  it("refuses a stale branch before running checks or rewriting it", () => {
+    const { main, feature, commit, land, head } = fixture();
+    commit(main, "b.txt", "b\n");
+    const base = head(main);
+    const tip = head(feature);
+    const result = land("--", "touch ran");
+
+    assertStatus(result, 1);
+    assert.match(result.stderr, /git rebase main.*rerun verification/);
+    assert.equal(existsSync(join(feature, "ran")), false);
+    assert.equal(head(feature), tip);
+    assert.equal(head(main), base);
+  });
+
+  it("refuses the second of two queued landings even with the same commit count", async () => {
+    const { main, feature, git, commit, landAsync, head } = fixture();
+    const other = join(main, "..", "other");
+    git(main, "worktree", "add", "-q", "-b", "other", other);
+    commit(other, "b.txt", "b\n");
+    const base = head(main);
+    const tip = head(feature);
+    const first = landAsync(
+      { cwd: other },
+      "--timeout",
+      "0.5",
+      "--",
+      "while ! test -f ../go; do sleep 0.1; done",
+    );
+    await first.output(/→ check:/);
+    const second = landAsync("--expect", "1", "--", "touch ran");
+    try {
+      await second.output(/→ wait for the land of other/);
+    } finally {
+      writeFileSync(join(other, "..", "go"), "");
+    }
+    const landed = await first.done;
+    assert.equal(landed.status, 0, landed.stderr);
+    const result = await second.done;
+    assertStatus(result, 1);
+    assert.ok(result.stderr.includes(base));
+    assert.ok(result.stderr.includes(head(other)));
+    assert.equal(head(main), head(other));
+    assert.equal(head(feature), tip);
+    assert.equal(existsSync(join(feature, "ran")), false);
+  });
+
+  // Insert a competing command at a Git boundary, without relying on timing.
+  function interceptGit(main, lines) {
+    const tools = join(main, "..", "tools");
+    standIn(tools, "git", ['export PATH="${PATH#*:}"', ...lines, 'exec git "$@"']);
+    return { PATH: `${tools}:${process.env.PATH}`, TARGET: realpathSync(main) };
+  }
+
+  for (const when of ["during preview", "during the check", "at the final Git transaction"]) {
+    it(`refuses a move to another ancestor ${when}`, () => {
+      const { main, feature, git, commit, land, head } = fixture();
+      const original = head(main);
+      commit(main, "b.txt", "b\n");
+      git(feature, "rebase", "-q", "main");
+      const tip = head(feature);
+      const env = interceptGit(main, [
+        when === "during preview"
+          ? 'if test "$1" = merge-base; then'
+          : 'if test "$1" = update-ref && test "$PWD" = "$TARGET"; then',
+        `  git -C "$TARGET" reset -q --hard ${original} || exit 1`,
+        "fi",
+      ]);
+      const result =
+        when === "during the check"
+          ? land("--", "git", "-C", main, "reset", "--hard", original)
+          : land({ env }, ...(when === "during preview" ? ["--dry-run"] : []), "--", "true");
+
+      assertStatus(result, 1);
+      assert.match(result.stderr, /main moved/);
+      assert.equal(head(main), original);
+      assert.equal(head(feature), tip);
+      assert.equal(git(main, "status", "--porcelain"), "");
+    });
+  }
+
+  it("keeps merge commits and reports a moving base even on a failed check", () => {
+    const { main, feature, git, land, head } = fixture();
+    const base = head(main);
+    const side = git(feature, "commit-tree", "main^{tree}", "-p", base, "-m", "feat: side");
+    git(feature, "merge", "--no-ff", "-m", "feat: merge side", side);
+    const tip = head(feature);
+    const each = land("--each", "true", "--", "true");
+    assertStatus(each, 1);
+    assert.match(each.stderr, /would rewrite merge commits/);
+    assert.equal(head(feature), tip);
+    assert.equal(head(main), base);
+
+    const result = land("--", `git -C "${main}" commit --allow-empty -m 'feat: moved' && exit 7`);
+    assertStatus(result, 1);
+    assert.notEqual(head(main), base);
+    assert.ok(result.stderr.includes(base));
+    assert.ok(result.stderr.includes(head(main)));
+    assert.match(result.stderr, /Check failed .*7/);
+    assert.doesNotMatch(result.stderr, /main unchanged/);
+    assert.equal(head(feature), tip);
+  });
+
+  it("reports a missing local main without changing either checkout", () => {
+    const { main, feature, git, land, head } = fixture();
+    git(main, "branch", "-m", "other");
+    const base = head(main);
+    const tip = head(feature);
+    const result = land("--", "true");
+    assertStatus(result, 1);
+    assert.match(result.stderr, /Restore and check out main/);
+    assert.equal(head(main), base);
+    assert.equal(head(feature), tip);
+  });
+
+  it("does not bypass Git's merge signature policy", () => {
+    const { main, git, land, head } = fixture();
+    const base = head(main);
+    git(main, "config", "merge.verifySignatures", "true");
+    const result = land("--", "true");
+    assertStatus(result, 1);
+    assert.match(result.stderr, /merge.verifySignatures/);
+    assert.equal(head(main), base);
+    assert.equal(git(main, "status", "--porcelain"), "");
+  });
+
+  it("preserves an unfinished merge started during verification", () => {
+    const { main, feature, git, commit, land, head } = fixture();
+    const base = head(main);
+    git(main, "switch", "-c", "side");
+    commit(main, "side.txt", "side\n");
+    const side = head(main);
+    git(main, "switch", "main");
+    const tip = head(feature);
+    const result = land("--", "git", "-C", main, "merge", "--no-ff", "--no-commit", "side");
+    assertStatus(result, 1);
+    assert.match(result.stderr, /MERGE_HEAD/);
+    assert.equal(head(main), base);
+    assert.equal(head(feature), tip);
+    assert.equal(git(main, "rev-parse", "MERGE_HEAD"), side);
+    assert.equal(git(main, "status", "--porcelain"), "A  side.txt");
+    assert.equal(readFileSync(join(main, "side.txt"), "utf8"), "side\n");
+  });
+
+  it("refuses a non-descendant left by the pre-commit step", () => {
+    const { main, feature, git, commit, land, head } = fixture();
+    const base = head(main);
+    const other = git(main, "commit-tree", "HEAD^{tree}", "-m", "feat: unrelated");
+    commit(feature, "hk.pkl", "// hooks\n");
+    const tools = join(main, "..", "tools");
+    standIn(tools, "mise", [`case "$*" in *pre-commit*) git reset --hard ${other} ;; esac`]);
+    const env = { PATH: `${tools}:${process.env.PATH}` };
+    const result = land({ env }, "--", "true");
+    assertStatus(result, 1);
+    assert.match(result.stderr, /Checked commit does not contain main/);
+    assert.equal(head(main), base);
+    assert.equal(git(main, "status", "--porcelain"), "");
+    assert.equal(head(feature), other);
+  });
+
+  for (const [failure, command, message] of [
+    ["lock failure", "exit 1", /Could not lock main/],
+    ["checkout switch", "git switch -q -c other", /Restore the main checkout/],
+    [
+      "lost confirmation",
+      "read -r start; read -r ref; read -r orig; read -r prepare; printf 'prepare: ok\\n'; read -r commit; exit 1",
+      /Could not confirm/,
+    ],
+  ]) {
+    it(`reports a transaction ${failure} without running post-merge`, () => {
+      const { main, feature, git, land, head } = fixture();
+      const base = head(main);
+      const tip = head(feature);
+      standIn(join(main, ".git", "hooks"), "post-merge", ["touch ../merged"]);
+      const env = interceptGit(main, [
+        'if test "$1" = update-ref && test "$PWD" = "$TARGET"; then',
+        `  ${command}`,
+        "fi",
+      ]);
+      const result = land({ env }, "--", "true");
+      assertStatus(result, 1);
+      assert.match(result.stderr, message);
+      assert.equal(git(main, "rev-parse", "main"), base);
+      assert.equal(head(feature), tip);
+      assert.equal(
+        git(main, "status", "--porcelain"),
+        failure === "lost confirmation" ? "M  a.txt" : "",
+      );
+      assert.equal(existsSync(join(main, "..", "merged")), false);
+    });
+  }
 
   it("waits for the land lock of a running land and releases its own", async () => {
     const { main, feature, landAsync, head } = fixture();
@@ -314,7 +512,7 @@ describe("devkit land", () => {
     const mainBefore = head(main);
     const featureBefore = head(feature);
 
-    const result = land("--each", "sleep 300", "--", "true");
+    const result = land("--allow-rebase", "--each", "sleep 300", "--", "true");
 
     assertStatus(result, 1);
     assert.match(
@@ -500,7 +698,7 @@ describe("devkit land", () => {
   it("lands with the local-only files of land.allow-dirty and keeps them in place", () => {
     const { main, feature, git, land, head } = localOnlyFixture();
 
-    const result = land("--", "test -f b.txt && grep -q mine settings.json");
+    const result = land("--allow-rebase", "--", "test -f b.txt && grep -q mine settings.json");
 
     assert.equal(result.status, 0, result.stderr);
     assert.match(
@@ -520,12 +718,12 @@ describe("devkit land", () => {
     const mainBefore = head(main);
 
     // A failing --each aborts the rebase, which applies the autostash again.
-    const rebase = land("--each", "false", "--", "true");
+    const rebase = land("--allow-rebase", "--each", "false", "--", "true");
     assertStatus(rebase, 1);
     assert.match(rebase.stderr, /Rebase onto main aborted; main and this branch unchanged/);
     assert.equal(readFileSync(join(feature, "settings.json"), "utf8"), "mine\n");
 
-    const result = land("--", "false");
+    const result = land("--allow-rebase", "--", "false");
 
     assertStatus(result, 1);
     assert.match(result.stderr, /Check failed \(exit 1\); main unchanged/);
@@ -558,7 +756,7 @@ describe("devkit land", () => {
 
     commit(main, "settings.json", "new shared\n");
     const mainMoved = head(main);
-    const touched = land("--", "touch ran");
+    const touched = land("--allow-rebase", "--", "touch ran");
     assertStatus(touched, 1);
     assert.match(
       touched.stderr,
@@ -598,7 +796,7 @@ describe("devkit land", () => {
     commit(main, "a.txt", "main\n");
     const before = head(feature);
 
-    const result = land("--", "true");
+    const result = land("--allow-rebase", "--", "true");
 
     assertStatus(result, 1);
     assert.match(result.stderr, /Rebase onto main aborted/);
@@ -688,7 +886,7 @@ describe("devkit land", () => {
     const mainBefore = head(main);
     const featureBefore = head(feature);
 
-    const result = land({ env }, "--", "touch ran");
+    const result = land({ env }, "--allow-rebase", "--", "touch ran");
 
     assertStatus(result, 1);
     assert.match(result.stderr, /The pre-push hook rejects the commits; .* main unchanged\./);
@@ -794,7 +992,7 @@ describe("devkit land", () => {
     git(feature, "commit", "-q", "--no-verify", "--amend", "-m", "feat: change a.txt");
     const mainBefore = head(main);
 
-    const refused = land("--", "true");
+    const refused = land("--allow-rebase", "--", "true");
 
     assertStatus(refused, 1);
     assert.match(refused.stderr, /reverts most of these commits on main/);
@@ -903,7 +1101,7 @@ describe("devkit land", () => {
     const lock = join(main, ".git", "devkit-land.lock");
     writeFileSync(lock, "invalid");
 
-    const preview = land({ env }, "--dry-run", "--expect", "3");
+    const preview = land({ env }, "--allow-rebase", "--dry-run", "--expect", "3");
     assertStatus(preview, 0);
     assert.match(preview.stdout, /dry-run 3 commits:/);
     assert.match(preview.stdout, /check \(will not run\): touch checked/);
@@ -913,7 +1111,7 @@ describe("devkit land", () => {
     assertStatus(mixed, 1);
     assert.match(mixed.stderr, /either --plan or --dry-run/);
     writeFileSync(join(main, "a.txt"), "local");
-    const blocked = land({ env }, "--dry-run");
+    const blocked = land({ env }, "--allow-rebase", "--dry-run");
     assertStatus(blocked, 1);
     assert.match(blocked.stderr, /overlap files the branch changes/);
     assert.equal(readFileSync(join(main, "a.txt"), "utf8"), "local");
@@ -970,7 +1168,15 @@ describe("devkit land", () => {
       standIn(bin, "mise", ['echo "$*" >> "$TRACE"']);
       const env = { PATH: `${bin}:${process.env.PATH}`, TRACE: trace };
 
-      const result = land({ env }, "--plan", "--each", 'echo each >> "$TRACE"', "--", "touch ran");
+      const result = land(
+        { env },
+        "--allow-rebase",
+        "--plan",
+        "--each",
+        'echo each >> "$TRACE"',
+        "--",
+        "touch ran",
+      );
 
       assert.equal(result.status, 0, result.stderr);
       assert.match(result.stdout, /feat: add hooks/);
@@ -994,7 +1200,7 @@ describe("devkit land", () => {
       git(feature, "branch", "--set-upstream-to", "stale");
       commit(main, "b.txt", "b\n");
 
-      const result = land("--", "true");
+      const result = land("--allow-rebase", "--", "true");
 
       assert.equal(result.status, 0, result.stderr);
       assert.match(result.stdout, /switched to the Worktree Branch repo-wt1 at main/);

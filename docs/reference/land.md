@@ -4,30 +4,40 @@ Land the current worktree branch on local `main`, so that `main` only receives
 commits that passed the checks in their final form.
 
 ```sh
-devkit land [--plan | --dry-run] [--expect <n>] [--each "<command>"] [--allow-undo] [--failure-pattern <regex>] [--retries <n>] [--timeout <min>] [-- <check command...>]
+devkit land [--plan | --dry-run] [--expect <n>] [--allow-rebase] [--each "<command>"] [--allow-undo] [--failure-pattern <regex>] [--retries <n>] [--timeout <min>] [-- <check command...>]
 ```
 
 ```mermaid
 flowchart TD
-  A["Undamaged shared Git config; clean worktree on a branch other than main"] --> B["List commits; --expect must match"]
+  A["Undamaged shared Git config; clean worktree on a branch other than main"] --> B["List commits; require current main unless --allow-rebase; check --expect"]
   B -->|"--dry-run"| R["Check local file overlaps and stop without running hooks or changing either worktree"]
   B -->|"otherwise"| C["Run the repository's commit-msg hook on every message and its pre-push hook over the commits"]
   C --> T["Refuse local changes in main's checkout that overlap the branch"]
   T --> L["Take the Land Lock (wait while another land holds it)"]
-  L --> D["Rebase onto main (--each runs after every commit)"]
+  L --> D["Verify the base again; rebase for --allow-rebase or --each"]
   D --> E["Refuse reverts of recent main commits, name small ones (unless --allow-undo)"]
   E --> P["Run the hk pre-commit steps on the changed files"]
   P -->|"--plan"| S["Stop without running the check or moving main"]
-  P -->|"otherwise"| F["Run the check on the rebased tip"]
+  P -->|"otherwise"| F["Run the check on the final tip"]
   F --> G["HEAD and worktree unchanged?"]
   G --> H["Fast-forward main to the checked commit in its worktree"]
-  H -->|"main moved during the check, retries left"| D
+  H -->|"--allow-rebase, main moved during the check, retries left"| D
   H --> W["In a Numbered Worktree, switch to its Worktree Branch at main and delete the landed branch"]
   W --> I["Print the commands that close the issues the landed commits close and list the issues they block"]
 ```
 
-Every step must pass; any failure leaves `main` unchanged.
+All checks must pass before land updates `main`.
 
+- **Current base.** By default the branch must already contain local `main`.
+  land records its commit at startup and checks it again under the Land Lock,
+  before rebasing. If another landing won the race, land stops without
+  rewriting your branch. If `main` moves during checks, land stops rather
+  than retrying. Run `git rebase main`, repeat verification and try again.
+  This protects checks run before land from a new base, not from edits to
+  your own branch. land cannot know which commit you tested before it started.
+- **`--allow-rebase`** restores automatic rebasing onto a newer `main` and
+  retries. Use it only when land runs every check that a rebase invalidates.
+  The same base policy applies to `--plan` and `--dry-run`.
 - **`--dry-run`** previews the commits, rebase, check command and target
   checkout. It checks the local preconditions, including `--expect` and file
   overlaps, without taking the Land Lock, changing either worktree, running
@@ -35,7 +45,7 @@ Every step must pass; any failure leaves `main` unchanged.
   conflicts or the post-rebase revert guard. Choose either `--dry-run` or
   `--plan`, not both.
 - **`--plan`** reproduces the hooks without landing. It lists the commits and
-  prints the required check command without running it. **The rebase is real:**
+  prints the required check command without running it. **Any requested rebase is real:**
   it can rewrite the current branch and runs `--each`, including a command
   from `devkit.toml`. All the usual safeguards and hooks through the pre-commit
   steps apply. Then land releases the Land Lock and stops without moving
@@ -81,7 +91,7 @@ Every step must pass; any failure leaves `main` unchanged.
   breaking commit that counts for several Release Units.
 - **Main's checkout.** Uncommitted and untracked files in the worktree that
   has `main` checked out stop the landing before the rebase when the branch
-  changes the same paths, because `git merge --ff-only` would refuse them after
+  changes the same paths, because the fast-forward could overwrite them after
   the checks; the error names the paths. Changes to other paths stay and do
   not block.
 - **Land Lock.** One land per repository runs from the rebase to the
@@ -91,9 +101,7 @@ Every step must pass; any failure leaves `main` unchanged.
   (`git rev-parse --git-common-dir`), shared by all worktrees. Every land
   releases it when it ends, also when it fails. A land takes over the lock of a
   process that no longer runs, or whose process ID now belongs to a process
-  that started after the lock was taken (`ps -o lstart`). The lock only saves checks: the
-  fast-forward still refuses a `main` that moved, so a lost race never lands an
-  unchecked commit.
+  that started after the lock was taken (`ps -o lstart`). The lock coordinates landings, not direct Git commands.
 - **`--timeout <min>`** (default 15) limits each step that runs while land
   holds the Land Lock: the rebase (with `--each`, the limit applies once per
   commit), the pre-commit steps, and the check. A step that runs longer gets
@@ -103,7 +111,9 @@ Every step must pass; any failure leaves `main` unchanged.
   process it started, and the step has no terminal to prompt on. Land forwards
   SIGINT, SIGTERM, and SIGHUP to the group, so Ctrl-C still stops it. Decimals
   are allowed (`--timeout 0.5`).
-- **Rebase.** A conflict or a failing `--each` command aborts the rebase and
+- **Rebase.** Without `--allow-rebase` or `--each`, land checks the existing
+  tip without rebasing. With `--each` alone, land refuses merge commits on
+  the branch because a rebase could flatten them. A conflict or a failing `--each` command aborts the rebase and
   leaves the branch as it was; the error names the conflicting files or the
   failing commit.
 - **`--each "<command>"`** runs a fast check after every rebased commit
@@ -153,8 +163,15 @@ Every step must pass; any failure leaves `main` unchanged.
   worktree that has `main` checked out. Immediately before merging, land stops
   if that checkout switched branches or detached HEAD. If local changes in
   its checkout appear during the check and block the merge, the error
-  names the paths.
-- **`--retries <n>`** (default 1): when `main` moved during the check, for
+  names the paths. By default land uses `git update-ref --stdin` to lock
+  `main` at its recorded commit before `git read-tree -u -m` updates the index
+  and checkout. If Git cannot confirm the update, inspect the checkout and
+  ref before retrying: files may already have changed. A failed `post-merge`
+  only warns; the commit landed, so repeat the hook, not the landing.
+  With `--allow-rebase`, land uses `git merge --ff-only` instead. Repositories
+  requiring `merge.verifySignatures` must use that mode with all checks inside
+  land, since the guarded update cannot enforce Git's signature policy.
+- **`--retries <n>`** (default 1, only with `--allow-rebase`): when a move of `main` prevents a fast-forward, for
   example by a `git pull` in its checkout, land prints the commits that arrived
   and starts again at the rebase, so the checks pass on the new `main` before it
   moves; it stops as usual on a conflict, a revert, or a failed check. After `n`

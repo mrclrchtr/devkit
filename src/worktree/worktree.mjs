@@ -11,7 +11,7 @@
  * commands, and deletes the worktree and its branch. `behind` warns when local
  * `main` has commits that the current branch lacks and names the files they
  * share with the branch: other worktrees land on `main` while an agent works,
- * and the agent otherwise learns it only when `devkit land` rebases.
+ * and the agent otherwise learns it only at landing time.
  *
  * Setup and teardown commands run through the shell in the worktree, with
  * `DEVKIT_MAIN_WORKTREE` (path of the main worktree) and

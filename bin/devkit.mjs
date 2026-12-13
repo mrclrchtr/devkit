@@ -63,15 +63,16 @@ const COMMANDS = {
   land: [
     land,
     LAND_USAGE,
-    `Rebase, verify and fast-forward local main.
+    `Verify and fast-forward local main. The branch must already contain main by default.
 
   --dry-run          Preview without rebasing or running checks.
-  --plan             Really rebase and run hooks, but skip the final check and fast-forward.
+  --plan             Really rebase when requested and run hooks, but skip the final check and fast-forward.
   --expect <n>       Require exactly n commits before rebasing.
   --each <command>   Run a command after each rebased commit.
+  --allow-rebase     Rebase onto newer main; retry if new commits prevent fast-forward.
   --allow-undo       Permit intentional reversals of recent main commits.
   --failure-pattern  Select output lines for the failure summary.
-  --retries <n>      Retry if main moves during the check (default 1).
+  --retries <n>      Retry with --allow-rebase if main moves during the check (default 1).
   --timeout <min>    Limit each step in minutes.
   -- <command...>    Override land.check; quote a shell command as one argument.
 
