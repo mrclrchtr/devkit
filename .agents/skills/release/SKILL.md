@@ -45,6 +45,17 @@ Rewrite the body of the first section of the unit's changelog; keep its heading 
 
 **npm**, for a user of devkit's commands and presets:
 
+- After the opening sentence, insert or refresh this line, replacing `pkl-vX.Y.Z` with the tag below. Stop if the lookup fails or returns no tag. State a minimum separately only if this npm release requires one.
+
+  ```md
+  **Hook Baseline:** `pkl-vX.Y.Z` at release time. [Check for newer releases](https://github.com/mrclrchtr/devkit/blob/main/pkl/CHANGELOG.md).
+  ```
+
+  ```sh
+  set -o pipefail
+  gh api --paginate repos/mrclrchtr/devkit/releases --jq '.[] | select(.draft == false and .prerelease == false) | .tag_name | select(test("^pkl-v[0-9]+[.][0-9]+[.][0-9]+$"))' | sort -V | tail -1
+  ```
+
 - Group bullets under `###` headings by command (`devkit land`, `devkit release`, …) or area (Renovate preset, infra), largest first.
 - A migration step names the wrapper or CI changes a consuming repository needs.
 

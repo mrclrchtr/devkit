@@ -58,6 +58,11 @@ flowchart TD
   change to `hk.pkl` or the new minimum hk version.
 - Each changelog keeps one section per version, newest first. The first
   section of the Release Commit becomes the GitHub release body unchanged.
+- After its opening sentence, each npm section names the latest stable Hook
+  Baseline published at release time and links to the current
+  [Hook Baseline changelog](https://github.com/mrclrchtr/devkit/blob/main/pkl/CHANGELOG.md)
+  for later updates. If the npm release requires a minimum Hook Baseline,
+  state that version separately.
 - A correction to a released version, such as a migration step its note
   missed, goes into that version's section through a normal commit, and the
   maintainer copies the section into the release body
