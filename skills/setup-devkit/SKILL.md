@@ -9,7 +9,7 @@ compatibility: Requires Git and mise. A repository with package.json uses pnpm, 
 
 Bring the repository onto the devkit standard: a new one gets each area's target state; an existing one keeps its own tools and checks and loses only what the standard replaces. Out of scope: glossary and ADR conventions, and shared skills.
 
-devkit's reference has the details, one file per topic. The `docs/reference/` paths below are devkit's, not this repository's: read them under <https://github.com/mrclrchtr/devkit/tree/main>, or under `node_modules/@mrclrchtr/devkit/` once area 3 has installed devkit there. `<pm> exec devkit` below runs the repository's devkit: `pnpm`, `bun`, or `npm` is its package manager; in a repository without `package.json` it stands for `mise exec -- devkit`.
+devkit's reference has the details, one file per topic. The `docs/reference/` paths below are devkit's, not this repository's: read them under <https://github.com/mrclrchtr/devkit/tree/main>, or under `node_modules/@mrclrchtr/devkit/` once area 3 has installed devkit there. `<pm> exec devkit` below runs the repository's devkit: use `pnpm exec devkit`, `bun x --no-install devkit`, or `npm exec -- devkit` to pass options to devkit; in a repository without `package.json` it stands for `mise exec -- devkit`.
 
 ## 1. Survey
 
@@ -84,7 +84,7 @@ A repository that stays without `package.json` (step 2): `[tools]` in the mise c
 
 `devkit.toml` holds only values that differ from the defaults; `docs/reference/configuration.md` lists the keys. Without such values there is no file.
 
-Check: `<pm> exec devkit` prints the usage with the command list; without `package.json`, `mise exec -- devkit --version` prints the pinned version.
+Check: `<pm> exec devkit --version` prints the pinned version. Use that installation's `--help` and command help for areas 4, 6 and 7: the reference on `main` can be newer. Use only commands and options it lists.
 
 ### 4. `hk.pkl` on the Hook Baseline
 
@@ -143,10 +143,11 @@ Check, all through `mise exec --`:
 3. With a change staged, `hk run pre-commit` passes.
 4. A message file with `ci!: test` makes `hk run commit-msg <file>` fail; `feat: test` passes.
 5. `hk run pre-push --from-ref HEAD~1 --to-ref HEAD` runs the baseline's `gitleaks` step and passes.
-6. `mise run hooks` installs the Git hooks (hk records them as `hook.hk-*` entries of the Git config, not in `.git/hooks`), including `hook.hk-pre-push`; `git commit --allow-empty -m 'ci!: test'` then fails in the commit-msg hook.
+6. `mise run hooks` installs the Git hooks including pre-push (look for active registrations with `git hook list <event>`, or executable hook files on older Git); `git commit --allow-empty -m 'ci!: test'` then fails in the commit-msg hook.
 7. No step in `steps` reads only the index, except the baseline's `gitleaks`: a passing run does not show a step that checked nothing.
 8. `hk check --all` passes.
 9. With area 4 committed, `hk run pre-commit --check --from-ref HEAD~1 --to-ref HEAD` passes.
+10. When available, `<pm> exec devkit doctor` exits 0. Report warnings separately; resolve an `lsof` warning before removing a worktree in area 6.
 
 ### 5. Renovate
 
@@ -158,11 +159,15 @@ Check: from the repository root, `npx --yes --package renovate -- renovate-confi
 
 ### 6. Agent workflow
 
+When `<pm> exec devkit land --help` names `land.check`, set `check = "mise exec -- hk check --all --quiet"` under `[land]` in `devkit.toml`. Treat a different existing check as a replacement in step 2: preserve its checks in `hk.pkl` or keep the maintainer's chosen command. Older versions require the explicit check below.
+
 Target, in `AGENTS.md` or `CLAUDE.md`, whichever the repository has (`AGENTS.md` when it has neither):
 
 - Work in a Numbered Worktree: `<pm> exec devkit worktree add`; in an existing one, first `git merge --ff-only main`.
 - Before landing, run the code-review skill on the branch against `main`.
-- Land with `<pm> exec devkit land --expect <n> -- "mise exec -- hk check --all --quiet"`: the same check as CI (area 7). A further check of the landing goes into the `check` hook of `hk.pkl`, not onto this command line.
+- When available, use `<pm> exec devkit worktree list` to find checkouts, `<pm> exec devkit status` to inspect the current one and `<pm> exec devkit worktree setup` there to retry a failed install after fixing its cause. If the install failed before linking devkit, stay in the new worktree and run `worktree setup` with the absolute path to the original checkout's `node_modules/.bin/devkit`.
+- Land with `<pm> exec devkit land --expect <n>` when `land.check` is set; otherwise append `-- "mise exec -- hk check --all --quiet"`. Put further checks in the `check` hook of `hk.pkl` so CI runs them too (area 7).
+- For a read-only preview, insert `--dry-run` before `--expect` when supported. `--plan` performs a real rebase.
 
 A worktree or landing script of the repository's own is replaced only after step 2 listed what it does beyond `devkit worktree add`, `devkit worktree remove`, and `devkit land`, and the maintainer agreed; commands it runs in a new or removed worktree map to `setup` and `teardown` in `devkit.toml` (`docs/reference/worktree.md`).
 
@@ -174,6 +179,8 @@ Target: one GitHub Actions job on every pull request and push to `main` runs the
 
 - `mise exec -- <pm> exec devkit commits check --from "$FROM_SHA" --to "$TO_SHA"` (without `package.json`: `mise exec -- devkit commits check ...`), which runs the `commit-msg` hook on every message and the `pre-push` hook (the secret scan) over the range;
 - `mise exec -- hk check --all`.
+
+When `<pm> exec devkit commits check --help` lists `--strict`, add it to the range check for pull requests and pushes with full history. See `docs/reference/commits.md` for missing history and new branches.
 
 Map each existing CI job:
 

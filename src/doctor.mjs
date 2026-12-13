@@ -1,15 +1,23 @@
 import { spawnSync } from "node:child_process";
 import { accessSync, constants, existsSync } from "node:fs";
-import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { loadConfig } from "./config.mjs";
-import { git, worktreeOf } from "./git.mjs";
+import { git, runGit, worktreeOf } from "./git.mjs";
 import { installCommand } from "./worktree/worktree.mjs";
 
 export const USAGE = "Usage: devkit doctor";
 
-function executable(file) {
+export function hasActiveHook(listing) {
+  return listing.split("\n").some((line) => line && !/^(?:event-)?disabled\t/.test(line));
+}
+
+function hookInstalled(hook) {
+  const result = runGit(["hook", "list", hook]);
+  if (result.status === 0) return hasActiveHook(result.stdout);
+  // Git versions without hook list support only executable hook files.
+  if (result.status !== 129 && result.status !== 1) return false;
+  const file = git(["rev-parse", "--path-format=absolute", "--git-path", `hooks/${hook}`]);
   try {
     accessSync(file, constants.X_OK);
     return true;
@@ -40,9 +48,8 @@ export function doctor(argv, log = console.log) {
     check("devkit.toml", false, error.message);
   }
 
-  const hooks = git(["rev-parse", "--path-format=absolute", "--git-path", "hooks"]);
   for (const hook of ["pre-commit", "commit-msg", "pre-push"]) {
-    check(hook, executable(join(hooks, hook)), `run mise run hooks to install hooks in ${hooks}`);
+    check(hook, hookInstalled(hook), "check the Git hook configuration and run mise run hooks");
   }
   let commitlint = false;
   try {

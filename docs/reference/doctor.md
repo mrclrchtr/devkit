@@ -4,8 +4,10 @@ Run `devkit doctor` in a Git worktree to diagnose a local installation. It
 does not install tools, run hooks, or change the repository.
 
 - Checks for a checkout of `main`, validates the optional `devkit.toml`, and
-  looks for executable pre-commit, commit-msg and pre-push hooks in Git's
-  effective hooks directory. It does not check the contents of the hooks.
+  uses `git hook list` to check for active pre-commit, commit-msg and pre-push
+  hooks, including hk's Git configuration entries. Older Git versions check
+  executable files in the effective hooks directory instead. Registration
+  does not prove that the hooks run successfully.
 - Checks for devkit's commitlint dependency, mise, hk and gitleaks in mise,
   and the package manager on the search path when a lockfile selects one.
 - Warns about missing lsof (needed to remove worktrees) and checks GitHub
