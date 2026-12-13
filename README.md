@@ -227,9 +227,10 @@ shares, released as a Pkl package and imported by the repository's `hk.pkl`
 ([Quick start](#by-hand), step 3):
 
 - **pre-commit** only checks and never rewrites a file: merge conflict
-  markers, large files, trailing whitespace, and secrets (gitleaks) in the
-  staged files. The marker check runs even outside a merge, including when
-  `devkit land` runs it after a rebase. `hk fix` applies fixes.
+  markers, large files (only additions from Hook Baseline 2.3.2 on), trailing
+  whitespace, and secrets (gitleaks) in the staged files. The marker check
+  runs even outside a merge, including when `devkit land` runs it after a
+  rebase. `hk fix` applies fixes.
 - **commit-msg** checks the message against the
   [commit-message rules](docs/reference/commits.md#commit-messages):
   Conventional Commits with a few additions. The repository needs no

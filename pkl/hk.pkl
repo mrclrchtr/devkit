@@ -30,13 +30,47 @@ import "hk:/Builtins.pkl"
 /// For the top-level `steps`, which hk merges into the `check`, `fix`, and `pre-commit` hooks.
 steps: Mapping<String, Config.Step | Config.Group> = new Mapping<String, Config.Step> {
   ["check-merge-conflict"] = Builtins.check_merge_conflict
-  ["check-added-large-files"] = Builtins.check_added_large_files
+  ["check-added-large-files"] {
+    glob = "**/*"
+    allow_binary = true
+    env { ["DEVKIT_HOOK"] = "{{hook}}" }
+    check = new Config.CommandSpec {
+      command = new Config.Command {
+        // Bun as node drops the first argument after -e (oven-sh/bun#40482).
+        // "." can never be an added file, so Node can safely keep it.
+        argv = List("node", "-e", checkAddedLargeFiles, "--", ".", "{{files}}")
+      }
+      effect = "read"
+    }
+  }
   ["trailing-whitespace"] = Builtins.trailing_whitespace
   // Scans only the content being committed, not the whole working tree.
   ["gitleaks"] = (Builtins.gitleaks) {
     scan = "staged"
   }
 }
+
+// hk's builtin checks every path it receives, including modifications. Intersect
+// Git's additions with hk's selection so exclusions and file batches still apply.
+// Detect renames before filtering paths, or a rename can look like an addition.
+local checkAddedLargeFiles = #"""
+  const { execFileSync, spawnSync } = require("node:child_process");
+  const { HK_FROM_REF: from, HK_TO_REF: to } = process.env;
+  if (!from && process.env.DEVKIT_HOOK !== "pre-commit") process.exit(0);
+  const range = from ? ["--end-of-options", from + "..." + (to || "HEAD")] : ["--cached"];
+  const paths = execFileSync("git", [
+    "diff", "--name-only", "-z", "--find-renames", "--diff-filter=A", ...range, "--"
+  ], { encoding: "utf8", maxBuffer: Infinity });
+  const added = new Set(paths.split("\0"));
+  const files = process.argv.slice(1).filter(file => added.has(file));
+  if (files.length) {
+    const { error, status } = spawnSync(
+      "hk", ["util", "check-added-large-files", "--", ...files], { stdio: "inherit" }
+    );
+    if (error) throw error;
+    process.exit(status ?? 1);
+  }
+  """#
 
 /// The baseline hooks. `installCommand` installs the dependencies with a frozen
 /// lockfile, for example `bun install --frozen-lockfile --no-progress`; `null`

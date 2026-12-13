@@ -150,6 +150,43 @@ steps = (devkit.steps) {
       # hk test runs the gitleaks tests in Git repositories of their own.
       unset $(git rev-parse --local-env-vars)
       hk --cd "$dir" test
+
+      # Exercise hk's file selection, which step tests bypass with explicit files.
+      export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
+      cd "$dir"
+      git init -q -b main
+      commit() { git -c user.name=test -c user.email=test@example.invalid commit -qm "$1"; }
+      dd if=/dev/zero of=old.bin bs=1024 count=501 2>/dev/null
+      git add old.bin
+      commit baseline
+      step=check-added-large-files
+      hk check -S "$step" --all
+      git mv old.bin renamed.bin
+      hk run pre-commit -S "$step"
+      git mv renamed.bin old.bin
+      printf x >> old.bin
+      git add old.bin
+      hk run pre-commit -S "$step"
+      commit modified
+      hk check -S "$step" --from-ref main~1 --to-ref HEAD
+
+      rejects_new() {
+        if hk "$@" -S "$step" >output 2>&1; then echo "Expected hk $* to reject new file.bin" >&2; exit 1; fi
+        grep -F 'new file.bin' output
+        if grep -F old.bin output; then exit 1; fi
+      }
+      cp old.bin 'new file.bin'
+      printf y >> old.bin
+      git add old.bin 'new file.bin'
+      hk check -S "$step" --all
+      rejects_new run pre-commit
+      mkdir bin
+      ln -s "$(bun -e 'process.stdout.write(process.execPath)')" bin/node
+      PATH="$PWD/bin:$PATH" rejects_new run pre-commit
+      hk run pre-commit -S "$step" --exclude 'new file.bin'
+      commit added
+      rejects_new run pre-commit --check --from-ref HEAD~2 --to-ref HEAD
+      rejects_new check --from-ref HEAD~2
       """#
     stomp = true
   }

@@ -18,6 +18,11 @@ the Pkl module `pkl/hk.pkl`, released as the Pkl package `devkit` with the
 - **Steps.** `check-merge-conflict`, `check-added-large-files`,
   `trailing-whitespace`, and gitleaks on the staged files. hk runs the
   top-level `steps` in the `pre-commit`, `fix`, and `check` hooks.
+  From Hook Baseline 2.3.2 on, `check-added-large-files` checks only files
+  added to the index on commit or added in the ref range for `devkit land`
+  and `hk check --from-ref`. It skips `hk check --all`, even with staged
+  changes. Already committed large files need no exclusions, even when
+  edited. Keep exclusions only for paths where new large files are allowed.
   hk's `check-merge-conflict` builtin passes `--assume-in-merge`, so it
   checks for conflict markers even outside a merge. After a rebase,
   `devkit land` runs `pre-commit` on the files that differ from `main`.
