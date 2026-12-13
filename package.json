@@ -33,7 +33,7 @@
   },
   "devDependencies": {
     "@types/node": "22.20.7",
-    "renovate": "45.16.0",
+    "renovate": "45.16.1",
     "typescript": "7.0.2"
   }
 }
