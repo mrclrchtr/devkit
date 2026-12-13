@@ -8,7 +8,7 @@ Branch. After a landing from another branch,
 ```sh
 devkit worktree add [--base <ref>]
 devkit worktree remove <N> [--force]
-devkit worktree behind [--json]
+devkit worktree behind [--fail] [--json]
 ```
 
 - **`add`** takes the next free number and branches from `main` or `--base`. It
@@ -34,9 +34,12 @@ devkit worktree behind [--json]
   hint, not a conflict prediction: the same file can rebase cleanly.
   `--json` prints `{ "behind": <n>, "overlap": [{ "commit", "subject",
   "files" }] }`, with full commit hashes, newest first, so a tool can run it
-  before each prompt and report only a change. It exits 0 and prints nothing,
-  or `{ "behind": 0, "overlap": [] }` with `--json`, without a local `main`
-  (as in CI), so a repository's verify script can run it first. It is
+  before each prompt and report only a change.
+  By default, a warning exits 0. With `--fail`, any missing commit causes
+  exit 1, even without overlap. Text and JSON output stay the same. Put
+  `devkit worktree behind --fail && …` first in a long verification script.
+  Without a local `main` (as in CI) or a commit on HEAD, both modes exit 0
+  and print nothing, or `{ "behind": 0, "overlap": [] }` with `--json`. It is
   read-only and uses only local refs. The Hook Baseline's
   [`pre-commit`](hook-baseline.md) hook prints the count and subjects,
   without the overlap; from the Hook Baseline 2.3.0 on, it points here for

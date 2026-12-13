@@ -116,12 +116,18 @@ describe("devkit worktree", () => {
   it("warns with the first subjects when main has commits the branch lacks", () => {
     const { main, git, commit, devkit } = fixture();
     git(main, "switch", "-q", "-c", "feature");
-    const current = devkit(main, "behind");
+    const current = devkit(main, "behind", "--fail");
     git(main, "switch", "-q", "main");
     for (let i = 1; i <= 12; i += 1) commit(main, `file${i}.txt`, `${i}\n`);
     git(main, "switch", "-q", "feature");
 
     const behind = devkit(main, "behind");
+    const head = git(main, "rev-parse", "HEAD");
+    const strict = devkit(main, "behind", "--fail");
+
+    assert.equal(strict.status, 1, strict.stderr);
+    assert.equal(strict.stdout, behind.stdout);
+    assert.equal(git(main, "rev-parse", "HEAD"), head);
 
     assert.equal(current.status, 0, current.stderr);
     assert.equal(current.stdout, "");
@@ -159,6 +165,10 @@ describe("devkit worktree", () => {
     // From a subdirectory, so paths must stay relative to the repository root.
     const text = devkit(join(worktree, "sub"), "behind");
     const json = devkit(worktree, "behind", "--json");
+    const strict = devkit(worktree, "behind", "--fail", "--json");
+
+    assert.equal(strict.status, 1, strict.stderr);
+    assert.equal(strict.stdout, json.stdout);
 
     assert.equal(text.status, 0, text.stderr);
     const lines = text.stdout.trimEnd().split("\n");
@@ -192,11 +202,21 @@ describe("devkit worktree", () => {
     assert.equal(overlap[0].commit, git(main, "rev-parse", "main"));
   });
 
+  it("stays silent with --fail before the branch's first commit", () => {
+    const { main, git, devkit } = fixture();
+    git(main, "switch", "--orphan", "empty");
+
+    const result = devkit(main, "behind", "--fail");
+
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(result.stdout, "");
+  });
+
   it("stays silent without a local main, and reports nothing behind with --json", () => {
     const { main, git, devkit } = fixture();
     git(main, "branch", "-m", "main", "trunk");
 
-    const result = devkit(main, "behind");
+    const result = devkit(main, "behind", "--fail");
     const json = devkit(main, "behind", "--json");
 
     assert.equal(result.status, 0, result.stderr);

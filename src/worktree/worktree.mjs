@@ -37,7 +37,7 @@ const INSTALLS = [
 
 export const ADD_USAGE = "Usage: devkit worktree add [--base <ref>]";
 export const REMOVE_USAGE = "Usage: devkit worktree remove <N> [--force]";
-export const BEHIND_USAGE = "Usage: devkit worktree behind [--json]";
+export const BEHIND_USAGE = "Usage: devkit worktree behind [--fail] [--json]";
 
 // Enough subjects to show what moved, few enough to keep the warning short.
 const BEHIND_SUBJECTS = 10;
@@ -204,18 +204,25 @@ function collectBehind() {
 /**
  * Warn when local `main` has commits that HEAD lacks: first the commits that
  * change files the branch also changes, which call for a rebase now, then the
- * other subjects. It only warns, so a verify script can run it first; without
- * a local `main`, as in CI, or without a commit on HEAD it prints nothing, or
+ * other subjects. Even unrelated commits can invalidate a verification run,
+ * so --fail counts any missing commit. Without a local `main`, as in CI,
+ * or without a commit on HEAD it prints nothing, or
  * `behind: 0` with --json. The Hook Baseline's `main-behind` step (pkl/hk.pkl)
  * prints the count and subjects in shell, without the overlap.
  */
 export function behindMain(argv, log = console.log) {
   const { values } = options(
     argv,
-    { options: { json: { type: "boolean", default: false } } },
+    {
+      options: {
+        fail: { type: "boolean", default: false },
+        json: { type: "boolean", default: false },
+      },
+    },
     BEHIND_USAGE,
   );
   const { behind, commits, overlap } = collectBehind();
+  if (values.fail && behind > 0) process.exitCode = 1;
   if (values.json) {
     const entries = overlap.map(({ commit, subject, files }) => ({ commit, subject, files }));
     log(JSON.stringify({ behind, overlap: entries }, null, 2));
