@@ -156,7 +156,7 @@ All checks must pass before land updates `main`.
   the same files, name a check that reuses its own results: hk steps with
   [`cache = true`](https://hk.jdx.dev/configuration.html) (and `cache_inputs`
   for what they read beyond their files), or a script that reruns only what
-  did not pass on an unchanged tree.
+  did not pass on an unchanged tree. See [Reusing service checks after a rebase](#reusing-service-checks-after-a-rebase).
 - **Defaults.** `--each`, `--failure-pattern`, and `--timeout` default to the `[land]` table
   of `devkit.toml`.
 - **Fast-forward.** `main` moves to the exact commit that was checked, in the
@@ -208,3 +208,42 @@ devkit land --plan --expect 2 -- pnpm verify
 devkit land --expect 2 --each "pnpm typecheck" -- pnpm verify
 devkit land -- "bun run lint && bun run test"
 ```
+
+## Reusing service checks after a rebase
+
+Pass the repository's full retry command to `devkit land` without
+`--allow-rebase`. Let that command decide what to rerun on the final commit
+under the Land Lock. Do not select a smaller command before taking the lock
+or rely on a manual assertion that services passed. Devkit still runs the
+hooks and refuses to land if `main` moves while waiting or checking.
+
+For example, a repository can limit reuse to an upstream change to `hk.pkl`:
+
+1. Record a full pass against a clean committed branch, including its base,
+   tip, step results and inputs outside Git (such as environment settings,
+   tool versions and service state).
+2. In the retry command, check that `main` advanced from the recorded base
+   and only changed `hk.pkl`. Verify that the branch replayed unchanged.
+   For a linear branch that did not touch `hk.pkl`, compare the ordered
+   per-commit changes before and after the rebase, including paths, file
+   modes and full blob IDs (`git diff-tree -r --raw --no-abbrev --no-renames -z`
+   with each parent and commit). `--expect` checks only the commit count.
+3. Rerun the affected checks, including the checks defined by `hk.pkl`.
+   Reuse a service result only if all its inputs and prerequisites are
+   demonstrably unchanged. Report the changed paths and why each step ran
+   or was reused. Run the full suite on an upstream migration, an edited
+   replay, missing or stale evidence, a newer failure or any unknown input.
+
+### Test with two numbered worktrees
+
+Start A and B on the same `main`. Record a full pass in A. Land only an
+`hk.pkl` change from B, then run `git rebase main` in A and land with the
+retry command. Check that the output names `hk.pkl`, the affected checks
+run and only proven service results are reused. Repeat with a migration in
+B or an edit during replay in A: expect the full suite even at the same
+commit count.
+
+To test the lock, start A's landing while B holds the lock and let B land
+first. A must stop without landing. In a separate run, advance `main` from
+its checkout during A's check: A must again stop. Rebase and let the retry
+command evaluate the new tip rather than carrying over its decision.
