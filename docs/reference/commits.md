@@ -46,13 +46,16 @@ the Hook Baseline, and a repository adds its own rules as further steps of the
 hooks.
 
 ```sh
-devkit commits check --from <commit> [--to <commit>]
+devkit commits check --from <commit> [--to <commit>] [--strict] [--json]
 ```
 
 - **Range.** Every non-merge commit in `<from>..<to>`; `--to` defaults to
   `HEAD`. When `--from` is not a commit in the checkout, as the all-zero
   previous tip of a new branch's push, only the `--to` commit is checked
   (`<to>^..<to>` for the `pre-push` hook, none for a root commit).
+- **Strict range.** With `--strict`, an unavailable `--from` stops the check
+  before either hook runs. Only a new branch's all-zero previous tip (40 or
+  64 zeros) still checks just the tip.
 - **commit-msg.** In a repository with `hk.pkl` each message runs through
   `hk run commit-msg` with mise, which needs no installed Git hooks; otherwise
   through `git hook run --ignore-missing commit-msg`.
@@ -68,5 +71,11 @@ devkit commits check --from <commit> [--to <commit>]
   `devkit.toml` is invalid, it warns and checks none.
 - **Errors.** It reports the rejections of both hooks, each with the end of
   the hook's output.
+- **JSON.** `--json` prints one object with `ok`, the requested `from` and
+  `to`, `tipOnly` (whether the fallback applied), the message `count`, an
+  array of `rejected` message diagnostics, `prePush` (`{}` on success, else
+  a `failure` or `skipped` reason), and `unitWarning` (text or `null`).
+  Hook rejections still exit 1. Errors before a result, such as a missing
+  commit with `--strict`, go to stderr without a JSON object.
 - **CI.** The local hooks only cover commits made and pushed with the hooks
   installed; see [CI](ci.md) for the workflow step.

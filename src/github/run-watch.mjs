@@ -15,7 +15,7 @@ import { currentRepository, ghJson, sleep, TRANSIENT } from "./gh.mjs";
 import { printRunFailures } from "./run-failures.mjs";
 
 export const USAGE =
-  "Usage: devkit github run watch [<run-id> | --commit <sha>] [--workflow <file>] [--interval <seconds>] [--timeout <minutes>]";
+  "Usage: devkit github run watch [<run-id> | --commit <sha>] [--workflow <file>] [--interval <seconds>] [--timeout <minutes>] [--json]";
 
 function parse(argv) {
   let parsed;
@@ -24,6 +24,7 @@ function parse(argv) {
       args: argv,
       options: {
         commit: { type: "string" },
+        json: { type: "boolean" },
         workflow: { type: "string" },
         interval: { type: "string", default: "30" },
         timeout: { type: "string", default: "30" },
@@ -48,6 +49,7 @@ function parse(argv) {
     workflow: values.workflow ?? "ci.yml",
     interval: Number(values.interval),
     timeout: Number(values.timeout),
+    json: values.json,
   };
 }
 
@@ -98,14 +100,21 @@ export function runWatch(argv, log = console.log) {
           `No ${options.workflow} run for ${shortSha} after ${options.timeout} min; is the commit pushed?`,
         );
       }
-      log(`running ${run.html_url}`);
-      process.exitCode = 2;
-      return;
+      break;
     }
     sleep(options.interval);
   }
-  log(`${run.conclusion} ${run.html_url}`);
-  if (run.conclusion === "success") return;
-  process.exitCode = 1;
-  printRunFailures(repo, run, run.run_attempt, log);
+  const completed = run.status === "completed";
+  if (options.json) {
+    const { id, status, conclusion, html_url: url, run_attempt: attempt } = run;
+    log(JSON.stringify({ id, status, conclusion, url, attempt }));
+  } else {
+    log(`${completed ? run.conclusion : "running"} ${run.html_url}`);
+  }
+  if (!completed) {
+    process.exitCode = 2;
+  } else if (run.conclusion !== "success") {
+    process.exitCode = 1;
+    if (!options.json) printRunFailures(repo, run, run.run_attempt, log);
+  }
 }

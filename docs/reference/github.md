@@ -23,7 +23,7 @@ Wait for a GitHub Actions workflow run to finish and print its result in one
 line.
 
 ```sh
-devkit github run watch [<run-id> | --commit <sha>] [--workflow <file>] [--interval <seconds>] [--timeout <minutes>]
+devkit github run watch [<run-id> | --commit <sha>] [--workflow <file>] [--interval <seconds>] [--timeout <minutes>] [--json]
 ```
 
 - **Run.** Without `<run-id>` it waits for the newest run of the workflow
@@ -41,5 +41,9 @@ devkit github run watch [<run-id> | --commit <sha>] [--workflow <file>] [--inter
   result is unknown, so watch it again with `devkit github run watch <run-id>`.
   Without a run by then it fails and asks whether the commit is pushed, or
   names the last GitHub error when GitHub did not answer.
+- **JSON.** `--json` prints one object with the run's `id`, GitHub `status`,
+  `conclusion` (`null` while pending), `url`, and `attempt`. Exit codes stay
+  the same. It does not fetch or print Run Failures. Errors before a result
+  go to stderr without a JSON object.
 - **Access.** The repository is `GITHUB_REPOSITORY`, else the checkout's
   GitHub repository. It needs an authenticated `gh`.

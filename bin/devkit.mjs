@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { commitsCheck, USAGE as COMMITS_CHECK_USAGE } from "../src/commits/check.mjs";
 import { commitMsg, USAGE as COMMIT_MSG_USAGE } from "../src/commits/commit-msg.mjs";
 import { docsLinks, USAGE as DOCS_LINKS_USAGE } from "../src/docs/links.mjs";
+import { doctor, USAGE as DOCTOR_USAGE } from "../src/doctor.mjs";
 import { runFailures, USAGE as RUN_FAILURES_USAGE } from "../src/github/run-failures.mjs";
 import { runWatch, USAGE as RUN_WATCH_USAGE } from "../src/github/run-watch.mjs";
 import { land, USAGE as LAND_USAGE } from "../src/land/land.mjs";
@@ -16,34 +17,128 @@ import {
   addWorktree,
   BEHIND_USAGE,
   behindMain,
+  LIST_USAGE,
+  listCommand,
   REMOVE_USAGE,
   removeWorktree,
+  SETUP_USAGE,
+  setupWorktree,
+  STATUS_USAGE,
+  statusCommand,
 } from "../src/worktree/worktree.mjs";
 
-// Command path → [run, usage]. The longest path that starts the arguments wins.
-/** @type {Record<string, [run: (argv: string[]) => unknown, usage: string]>} */
+/** @type {Record<string, [run: (argv: string[]) => unknown, usage: string, help: string]>} */
 const COMMANDS = {
-  "worktree add": [addWorktree, ADD_USAGE],
-  "worktree remove": [removeWorktree, REMOVE_USAGE],
-  "worktree behind": [behindMain, BEHIND_USAGE],
-  land: [land, LAND_USAGE],
-  "commit-msg": [commitMsg, COMMIT_MSG_USAGE],
-  "commits check": [commitsCheck, COMMITS_CHECK_USAGE],
-  "docs links": [docsLinks, DOCS_LINKS_USAGE],
-  "github run failures": [runFailures, RUN_FAILURES_USAGE],
-  "github run watch": [runWatch, RUN_WATCH_USAGE],
-  "release prepare": [releasePrepare, PREPARE_USAGE],
-  "release plan": [releasePlanCommand, PLAN_USAGE],
-  "release create": [releaseCreate, CREATE_USAGE],
-  "release publish": [releasePublish, PUBLISH_USAGE],
+  doctor: [
+    doctor,
+    DOCTOR_USAGE,
+    "Diagnose local tools, configuration, Git hooks and GitHub authentication.",
+  ],
+  status: [
+    statusCommand,
+    STATUS_USAGE,
+    "Show local changes, divergence from main, overlapping files and the land lock.",
+  ],
+  "worktree list": [listCommand, LIST_USAGE, "List worktrees, branches and local changes."],
+  "worktree setup": [
+    setupWorktree,
+    SETUP_USAGE,
+    "Repeat installation and setup in the current numbered worktree.",
+  ],
+  "worktree add": [
+    addWorktree,
+    ADD_USAGE,
+    "Create and initialize a numbered worktree. --base selects its starting commit.",
+  ],
+  "worktree remove": [
+    removeWorktree,
+    REMOVE_USAGE,
+    "Remove a landed worktree. --force discards changes and unlanded commits.",
+  ],
+  "worktree behind": [
+    behindMain,
+    BEHIND_USAGE,
+    "Compare with local main. --fail exits 1 when behind; --json includes overlapping files.",
+  ],
+  land: [
+    land,
+    LAND_USAGE,
+    `Rebase, verify and fast-forward local main.
+
+  --dry-run          Preview without rebasing or running checks.
+  --plan             Really rebase and run hooks, but skip the final check and fast-forward.
+  --expect <n>       Require exactly n commits before rebasing.
+  --each <command>   Run a command after each rebased commit.
+  --allow-undo       Permit intentional reversals of recent main commits.
+  --failure-pattern  Select output lines for the failure summary.
+  --retries <n>      Retry if main moves during the check (default 1).
+  --timeout <min>    Limit each step in minutes.
+  -- <command...>    Override land.check; quote a shell command as one argument.
+
+Examples:
+  devkit land --expect 2
+  devkit land --expect 2 -- pnpm verify`,
+  ],
+  "commit-msg": [
+    commitMsg,
+    COMMIT_MSG_USAGE,
+    "Check a commit message file against Conventional Commits rules.",
+  ],
+  "commits check": [
+    commitsCheck,
+    COMMITS_CHECK_USAGE,
+    "Check commits after --from through --to (default HEAD). --strict rejects missing history.",
+  ],
+  "docs links": [
+    docsLinks,
+    DOCS_LINKS_USAGE,
+    "Check Markdown links and repository paths in the given files or the repository.",
+  ],
+  "github run failures": [
+    runFailures,
+    RUN_FAILURES_USAGE,
+    "Show failed job excerpts. --attempt selects a run attempt.",
+  ],
+  "github run watch": [
+    runWatch,
+    RUN_WATCH_USAGE,
+    "Wait for a run by ID or commit (default HEAD, workflow ci.yml). Exit 2 if still running at timeout.",
+  ],
+  "release prepare": [
+    releasePrepare,
+    PREPARE_USAGE,
+    "Draft version and release notes. --dry-run previews changes without writing files.",
+  ],
+  "release plan": [
+    releasePlanCommand,
+    PLAN_USAGE,
+    "Select release steps for the current GitHub Actions event.",
+  ],
+  "release create": [
+    releaseCreate,
+    CREATE_USAGE,
+    "Create the GitHub release for a Release Commit.",
+  ],
+  "release publish": [
+    releasePublish,
+    PUBLISH_USAGE,
+    "Publish the packages of a Release Commit. --check validates without publishing.",
+  ],
 };
+
+function commands(prefix = "") {
+  return Object.entries(COMMANDS)
+    .filter(([name]) => name.startsWith(prefix))
+    .map(([, [, usage, help]]) => `  ${usage.replace("Usage: ", "")}\n    ${help.split("\n")[0]}`);
+}
+
 const USAGE = [
   "Usage: devkit <command> [options]",
   "       devkit <command> --help",
   "       devkit --version",
   "",
   "Commands:",
-  ...Object.values(COMMANDS).map(([, usage]) => `  ${usage.replace("Usage: ", "")}`),
+  ...commands(),
 ].join("\n");
 const HELP = ["--help", "-h"];
 
@@ -57,17 +152,23 @@ try {
     );
     console.log(version);
   } else {
-    const path = Object.keys(COMMANDS)
-      .filter((path) => `${argv.join(" ")} `.startsWith(`${path} `))
-      .sort((a, b) => b.length - a.length)[0];
-    if (!path) throw new Error(USAGE);
-    const [run, usage] = COMMANDS[path];
-    const args = argv.slice(path.split(" ").length);
-    // Arguments after `--` belong to another program, such as the check command of `land`.
-    const separator = args.indexOf("--");
-    const options = separator === -1 ? args : args.slice(0, separator);
-    if (options.some((arg) => HELP.includes(arg))) console.log(usage);
-    else await run(args);
+    const path = Object.keys(COMMANDS).find((name) =>
+      name.split(" ").every((word, i) => argv[i] === word),
+    );
+    if (path) {
+      const [run, usage, help] = COMMANDS[path];
+      const args = argv.slice(path.split(" ").length);
+      // Arguments after -- belong to another program.
+      const separator = args.indexOf("--");
+      const options = separator === -1 ? args : args.slice(0, separator);
+      if (options.some((arg) => HELP.includes(arg))) console.log(`${usage}\n\n${help}`);
+      else await run(args);
+    } else {
+      const group = argv.slice(0, -1).join(" ");
+      const matches = commands(group + " ");
+      if (!HELP.includes(argv[argv.length - 1]) || !matches.length) throw new Error(USAGE);
+      console.log([`Usage: devkit ${group} <command> [options]`, "", ...matches].join("\n"));
+    }
   }
 } catch (error) {
   console.error(`✗ ${error instanceof Error ? error.message : String(error)}`);

@@ -3,6 +3,22 @@ import { it } from "node:test";
 
 import { parseConfig } from "../src/config.mjs";
 
+it("rejects inherited names as unknown tables and keys", () => {
+  for (const name of ["constructor", "toString", "__proto__"]) {
+    assert.throws(() => parseConfig(`[${name}]\n`), /unknown table/);
+    assert.throws(() => parseConfig(`[land]\n${name} = true\n`), /unknown key/);
+  }
+});
+
+it("rejects a blank or non-string land check", () => {
+  for (const value of ['"  "', "true", '["test"]']) {
+    assert.throws(
+      () => parseConfig(`[land]\ncheck = ${value}\n`),
+      /land\.check must be a non-empty string/,
+    );
+  }
+});
+
 it("accepts a boolean key only as true or false", () => {
   assert.equal(
     parseConfig("[release]\npackage-changelogs = true\n").release["package-changelogs"],

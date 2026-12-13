@@ -84,6 +84,53 @@ describe("devkit commits check", () => {
     assertStatus(rejected, 1);
   });
 
+  it("refuses a missing previous tip only in strict mode and leaves HEAD unchanged", () => {
+    const { git, last, check } = fixture();
+
+    const strict = check("--from", "missing", "--strict", "--json");
+
+    assertStatus(strict, 1);
+    assert.match(strict.stderr, /missing is not a commit here; no hooks ran/);
+    assert.equal(strict.stdout, "");
+    assert.equal(git("rev-parse", "HEAD"), last);
+    assertStatus(check("--from", "missing"), 0);
+  });
+
+  it("reports the new branch fallback and skipped root scan as JSON in strict mode", () => {
+    const { base, check } = fixture();
+    const from = "0".repeat(40);
+
+    const result = check("--from", from, "--to", base, "--strict", "--json");
+
+    assertStatus(result, 0);
+    assert.deepEqual(JSON.parse(result.stdout), {
+      ok: true,
+      from,
+      to: base,
+      tipOnly: true,
+      count: 1,
+      rejected: [],
+      prePush: { skipped: `${base} is a root commit, so no pre-push hook ran.` },
+      unitWarning: null,
+    });
+  });
+
+  it("reports both hook rejections in one JSON result", () => {
+    const { base, commit, check } = fixture();
+    commit("c.txt", "feat: leak a token");
+
+    const result = check("--from", base, "--strict", "--json");
+
+    assertStatus(result, 1);
+    const report = JSON.parse(result.stdout);
+    assert.equal(report.ok, false);
+    assert.equal(report.tipOnly, false);
+    assert.equal(report.count, 3);
+    assert.equal(report.rejected.length, 1);
+    assert.match(report.rejected[0], /wip\n +not feat/);
+    assert.match(report.prePush.failure, /leaks found: 1/);
+  });
+
   it("runs the pre-push hook over the range and reports both hooks' rejections", () => {
     const { base, commit, check } = fixture();
     const leak = commit("c.txt", "feat: leak a token");

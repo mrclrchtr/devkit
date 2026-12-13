@@ -23,7 +23,8 @@ import { miseExec, outputTail } from "../mise.mjs";
 import { releaseUnits } from "../release/units.mjs";
 import { indent, plural, tail } from "../text.mjs";
 
-export const USAGE = "Usage: devkit commits check --from <commit> [--to <commit>]";
+export const USAGE =
+  "Usage: devkit commits check --from <commit> [--to <commit>] [--strict] [--json]";
 
 const hasHk = () => existsSync(join(git(["rev-parse", "--show-toplevel"]), "hk.pkl"));
 
@@ -142,7 +143,12 @@ export function commitsCheck(argv, log = console.log) {
   try {
     ({ values } = parseArgs({
       args: argv,
-      options: { from: { type: "string" }, to: { type: "string", default: "HEAD" } },
+      options: {
+        from: { type: "string" },
+        to: { type: "string", default: "HEAD" },
+        strict: { type: "boolean" },
+        json: { type: "boolean" },
+      },
     }));
   } catch (error) {
     throw new Error(`${error.message}\n${USAGE}`, { cause: error });
@@ -154,8 +160,13 @@ export function commitsCheck(argv, log = console.log) {
   // commit has no parent to start the pre-push range from.
   let revisions = [`${values.from}..${values.to}`];
   let from = values.from;
-  if (!isCommit(values.from)) {
-    log(`! ${values.from || "--from"} is not a commit here; checking only ${values.to}.`);
+  const tipOnly = !isCommit(values.from);
+  if (tipOnly) {
+    const missing = `${values.from || "--from"} is not a commit here`;
+    if (values.strict && !/^(?:0{40}|0{64})$/.test(values.from)) {
+      throw new Error(`${missing}; no hooks ran. Fetch the missing history or correct --from.`);
+    }
+    if (!values.json) log(`! ${missing}; checking only ${values.to}.`);
     revisions = ["-1", values.to];
     from = isCommit(`${values.to}^`) ? `${values.to}^` : undefined;
   }
@@ -165,6 +176,23 @@ export function commitsCheck(argv, log = console.log) {
       ? { skipped: `${values.to} is a root commit, so no pre-push hook ran.` }
       : prePushResult(from, values.to);
   const unitWarning = from === undefined ? undefined : breakingAcrossUnits(from, values.to);
+  if (values.json) {
+    const ok = rejected.length === 0 && prePush.failure === undefined;
+    log(
+      JSON.stringify({
+        ok,
+        from: values.from,
+        to: values.to,
+        tipOnly,
+        count,
+        rejected,
+        prePush,
+        unitWarning: unitWarning ?? null,
+      }),
+    );
+    if (!ok) process.exitCode = 1;
+    return;
+  }
   const errors = [];
   if (rejected.length > 0) {
     errors.push(
@@ -173,7 +201,7 @@ export function commitsCheck(argv, log = console.log) {
   } else {
     log(`✓ The commit-msg hook accepts ${plural(count, "commit message")}.`);
   }
-  if (prePush.failure) {
+  if (prePush.failure !== undefined) {
     errors.push(
       `The pre-push hook rejects ${from}..${values.to}; remove what it names from these commits (git rebase -i ${from}) and rotate a leaked secret:\n${prePush.failure}`,
     );

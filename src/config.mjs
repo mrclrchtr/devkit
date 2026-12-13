@@ -13,6 +13,7 @@ export const CONFIG_FILE = "devkit.toml";
 export const SCHEMA = /** @type {const} */ ({
   land: {
     "allow-dirty": "strings",
+    check: "string",
     each: "string",
     "failure-pattern": "string",
     "remove-labels": "strings",
@@ -59,12 +60,12 @@ function check(table, keys, values, source) {
     throw new Error(`${source}: [${table}] must be a table.`);
   }
   for (const [key, value] of Object.entries(values)) {
-    const type = keys[key];
-    if (!type) {
+    if (!Object.hasOwn(keys, key)) {
       throw new Error(
         `${source}: unknown key ${table}.${key}; known keys: ${Object.keys(keys).join(", ")}.`,
       );
     }
+    const type = keys[key];
     if (!TYPES[type].valid(value)) {
       throw new Error(`${source}: ${table}.${key} must be ${TYPES[type].name}.`);
     }
@@ -87,7 +88,7 @@ export function parseConfig(text, source = CONFIG_FILE) {
     throw new Error(`${source}: ${error.message}`, { cause: error });
   }
   for (const [table, values] of Object.entries(parsed)) {
-    if (!SCHEMA[table]) {
+    if (!Object.hasOwn(SCHEMA, table)) {
       throw new Error(
         `${source}: unknown table [${table}]; known tables: ${Object.keys(SCHEMA).join(", ")}.`,
       );

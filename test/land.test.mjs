@@ -198,6 +198,20 @@ describe("devkit land", () => {
     assert.equal(head(main), mainBefore);
   });
 
+  it("refuses to fast-forward a branch switched into main's checkout during the check", () => {
+    const { main, git, land, head } = fixture();
+    const before = head(main);
+
+    const result = land("--", "git", "-C", main, "switch", "-c", "other");
+
+    assertStatus(result, 1);
+    assert.match(result.stderr, /no longer has main checked out; main unchanged/);
+    assert.equal(git(main, "branch", "--show-current"), "other");
+    assert.equal(head(main), before);
+    assert.equal(git(main, "rev-parse", "main"), before);
+    assert.equal(existsSync(join(main, ".git", "devkit-land.lock")), false);
+  });
+
   it("rebases and checks again when main moves during the check, then lands", () => {
     const { main, feature, git, land, head } = fixture();
     const marker = join(main, "..", "moved");
@@ -741,7 +755,7 @@ describe("devkit land", () => {
     assertStatus(result, 1);
     assert.match(
       result.stderr,
-      /devkit\.toml: unknown key land\.ech; known keys: allow-dirty, each, /,
+      /devkit\.toml: unknown key land\.ech; known keys: allow-dirty, check, each, /,
     );
     assert.equal(head(main), mainBefore);
   });
@@ -837,22 +851,77 @@ describe("devkit land", () => {
     assert.equal(head(main), head(feature));
   });
 
-  it("reports an empty check and exits", async () => {
-    const { main, landAsync, head } = fixture();
-    const mainBefore = head(main);
+  it("requires a check in every mode and never falls back for an empty override", () => {
+    const { main, feature, commit, land, head } = fixture();
+    commit(main, "b.txt", "b\n");
+    const base = head(main);
+    const refuse = (...args) => {
+      const tip = head(feature);
+      const result = land(...args);
+      assertStatus(result, 1);
+      assert.match(result.stderr, /non-empty check is required; main unchanged/);
+      assert.equal(head(main), base);
+      assert.equal(head(feature), tip);
+    };
+    refuse();
+    refuse("--plan");
+    refuse("--dry-run");
+    commit(feature, "devkit.toml", '[land]\ncheck = "true"\n');
+    refuse("--");
+    refuse("--", "");
+    refuse("--", "  ", "true");
+  });
 
-    // The empty command throws inside spawn; land must not wait for the time limit.
-    const landing = landAsync("--", "");
-    const hung = sleep(10_000, undefined, { ref: false }).then(() => {
-      landing.kill("SIGKILL");
-      return landing.done;
-    });
-    const result = await Promise.race([landing.done, hung]);
+  it("runs land.check in a shell unless the command line overrides it", () => {
+    const { main, feature, commit, land, head } = fixture();
+    commit(feature, "devkit.toml", '[land]\ncheck = "echo configured && exit 7"\n');
+    const base = head(main);
 
-    assertStatus(result, 1);
-    assert.match(result.stderr, /Check could not start: .*cannot be empty/);
-    assert.equal(head(main), mainBefore);
-    assert.equal(existsSync(join(main, ".git", "devkit-land.lock")), false);
+    const failed = land("--expect", "2");
+    assertStatus(failed, 1);
+    assert.match(failed.stderr, /Check failed \(exit 7\); main unchanged\.\n {2}configured/);
+    assert.equal(head(main), base);
+
+    const landed = land("--", "test", "-f", "a.txt");
+    assertStatus(landed, 0);
+    assert.equal(head(main), head(feature));
+  });
+
+  it("--dry-run checks local preconditions without hooks, checks, locking or rebase", () => {
+    const { main, feature, git, commit, land, head } = fixture();
+    commit(main, "b.txt", "b\n");
+    commit(feature, "hk.pkl", "// hooks\n");
+    commit(feature, "devkit.toml", '[land]\ncheck = "touch checked"\neach = "touch each"\n');
+    const base = head(main);
+    const tip = head(feature);
+    const bin = join(main, "..", "bin");
+    const trace = join(main, "..", "trace");
+    standIn(bin, "mise", ['touch "$TRACE"']);
+    git(main, "config", "hook.trace.event", "commit-msg");
+    git(main, "config", "hook.trace.command", 'touch "$TRACE"');
+    const env = { PATH: `${bin}:${process.env.PATH}`, TRACE: trace };
+    const lock = join(main, ".git", "devkit-land.lock");
+    writeFileSync(lock, "invalid");
+
+    const preview = land({ env }, "--dry-run", "--expect", "3");
+    assertStatus(preview, 0);
+    assert.match(preview.stdout, /dry-run 3 commits:/);
+    assert.match(preview.stdout, /check \(will not run\): touch checked/);
+    assert.match(preview.stdout, /would rebase feature onto main with --each "touch each"/);
+
+    const mixed = land({ env }, "--dry-run", "--plan");
+    assertStatus(mixed, 1);
+    assert.match(mixed.stderr, /either --plan or --dry-run/);
+    writeFileSync(join(main, "a.txt"), "local");
+    const blocked = land({ env }, "--dry-run");
+    assertStatus(blocked, 1);
+    assert.match(blocked.stderr, /overlap files the branch changes/);
+    assert.equal(readFileSync(join(main, "a.txt"), "utf8"), "local");
+    assert.equal(readFileSync(lock, "utf8"), "invalid");
+    assert.equal(existsSync(trace), false);
+    assert.equal(git(feature, "status", "--porcelain"), "");
+    assert.equal(head(feature), tip);
+    assert.equal(head(main), base);
   });
 
   it("runs a single-argument check through the shell and reports a check that cannot start", () => {

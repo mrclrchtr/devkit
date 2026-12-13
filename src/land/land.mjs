@@ -4,6 +4,7 @@
  * that has it checked out. Every step must pass, so `main` only receives
  * checked commits. With --plan the rebase (including --each) is real, but
  * land stops after the pre-commit steps, before the check and fast-forward.
+ * --dry-run only inspects the local worktrees and lists the proposed landing.
  *
  * A worktree with uncommitted or untracked files is refused, except for the
  * local-only files that `allow-dirty` in the `[land]` table of `devkit.toml`
@@ -31,7 +32,7 @@
  * runs the read-only steps of the repository's hk `pre-commit` hook on the
  * files the branch changes (commits made with `--no-verify` skipped them too).
  *
- * The check runs as a shell command when it is a single argument
+ * The check defaults to land.check in devkit.toml. It runs as a shell command for a single argument
  * (`-- "a && b"`), as with `--each`; several arguments run as one program with
  * its arguments, without a shell. A failed check's error repeats the end of
  * its output, or with `--failure-pattern <regex>` only the matching lines.
@@ -82,18 +83,18 @@ const MAIN = "main";
 const DEFAULT_TIMEOUT_MINUTES = 15;
 
 export const USAGE =
-  'Usage: devkit land [--plan] [--expect <n>] [--each "<command>"] [--allow-undo] [--failure-pattern <regex>] [--retries <n>] [--timeout <min>] -- <check command...>';
+  'Usage: devkit land [--plan | --dry-run] [--expect <n>] [--each "<command>"] [--allow-undo] [--failure-pattern <regex>] [--retries <n>] [--timeout <min>] [-- <check command...>]';
 
 function parse(argv) {
   const separator = argv.indexOf("--");
-  const check = separator === -1 ? [] : argv.slice(separator + 1);
-  if (check.length === 0) throw new Error(USAGE);
+  const check = separator === -1 ? undefined : argv.slice(separator + 1);
   let values;
   try {
     ({ values } = parseArgs({
-      args: argv.slice(0, separator),
+      args: separator === -1 ? argv : argv.slice(0, separator),
       options: {
         plan: { type: "boolean", default: false },
+        "dry-run": { type: "boolean", default: false },
         expect: { type: "string" },
         each: { type: "string" },
         "allow-undo": { type: "boolean", default: false },
@@ -106,6 +107,9 @@ function parse(argv) {
     }));
   } catch (error) {
     throw new Error(`${error.message}\n${USAGE}`, { cause: error });
+  }
+  if (values.plan && values["dry-run"]) {
+    throw new Error(`Choose either --plan or --dry-run; ${MAIN} unchanged.\n${USAGE}`);
   }
   if (values.expect !== undefined && !/^[1-9]\d*$/.test(values.expect)) {
     throw new Error(`--expect needs a positive number.\n${USAGE}`);
@@ -125,6 +129,7 @@ function parse(argv) {
   return {
     check,
     plan: values.plan,
+    dryRun: values["dry-run"],
     expect: values.expect === undefined ? undefined : Number(values.expect),
     each: values.each,
     allowUndo: values["allow-undo"],
@@ -155,6 +160,7 @@ function statusOf(target, untracked, pathspecs = []) {
   const status = runGit([
     "-C",
     target,
+    "--no-optional-locks",
     "status",
     "--porcelain",
     "-z",
@@ -478,6 +484,15 @@ async function rebaseCheckAndFastForward(options, log) {
     // Read before the fast-forward, which empties the range.
     const messages = git(["log", "-z", "--reverse", "--format=%B", `${MAIN}..${checked}`]);
 
+    // A check can switch the target to a different branch at the same commit.
+    if (
+      worktreeOf(MAIN) !== target ||
+      runGit(["-C", target, "symbolic-ref", "-q", "HEAD"]).stdout?.trim() !== `refs/heads/${MAIN}`
+    ) {
+      throw new Error(
+        `${target} no longer has ${MAIN} checked out; ${MAIN} unchanged. Restore the checkout and run land again.`,
+      );
+    }
     log(`→ fast-forward ${MAIN} in ${target}`);
     const merge = runGit(["-C", target, "merge", "--ff-only", checked]);
     if (merge.status === 0) return closedIssues(messages.split("\0"));
@@ -621,10 +636,34 @@ function sharedConfigDamage() {
   return damage;
 }
 
+function checkCommits(log) {
+  const { rejected } = rejectedMessages([`${MAIN}..HEAD`]);
+  if (rejected.length > 0) {
+    throw new Error(
+      `The commit-msg hook rejects these messages; reword them (git rebase -i ${MAIN}) and run land again. ${MAIN} unchanged.\n${rejected.join("\n")}`,
+    );
+  }
+  const prePush = prePushResult(MAIN, "HEAD");
+  if (prePush.failure) {
+    throw new Error(
+      `The pre-push hook rejects the commits; fix the commits that it names (git rebase -i ${MAIN}), rotate a leaked secret, and run land again. ${MAIN} unchanged.\n${prePush.failure}`,
+    );
+  }
+  if (prePush.skipped) log(`! ${prePush.skipped}`);
+  const unitWarning = breakingAcrossUnits(MAIN, "HEAD");
+  if (unitWarning) log(`! ${unitWarning}`);
+}
+
 export async function land(argv, log = console.log) {
   const options = parse(argv);
   const defaults = loadConfig().land;
-  const { expect } = options;
+  const check = options.check ?? [defaults.check];
+  if (!check[0]?.trim()) {
+    throw new Error(
+      `A non-empty check is required; ${MAIN} unchanged. Set land.check in ${CONFIG_FILE} or pass a command after --.\n${USAGE}`,
+    );
+  }
+  const { expect, dryRun } = options;
   const each = options.each ?? defaults.each;
   const failurePattern =
     options.failurePattern ??
@@ -660,28 +699,15 @@ export async function land(argv, log = console.log) {
   if (count === 0) throw new Error(`${branch} has no commits ahead of ${MAIN}.`);
   if (options.plan) {
     log(`→ plan: rebase ${branch} for real, but do not fast-forward ${MAIN}.`);
-    log(`→ check (will not run): ${options.check.join(" ")}`);
   }
-  log(`→ ${options.plan ? "plan" : "land"} ${plural(count, "commit")}:\n${indent(commits)}`);
+  if (dryRun || options.plan) log(`→ check (will not run): ${check.join(" ")}`);
+  const action = dryRun ? "dry-run" : options.plan ? "plan" : "land";
+  log(`→ ${action} ${plural(count, "commit")}:\n${indent(commits)}`);
   if (expect !== undefined && count !== expect) {
     throw new Error(expectMismatch(expect, count));
   }
 
-  const { rejected } = rejectedMessages([`${MAIN}..HEAD`]);
-  if (rejected.length > 0) {
-    throw new Error(
-      `The commit-msg hook rejects these messages; reword them (git rebase -i ${MAIN}) and run land again. ${MAIN} unchanged.\n${rejected.join("\n")}`,
-    );
-  }
-  const prePush = prePushResult(MAIN, "HEAD");
-  if (prePush.failure) {
-    throw new Error(
-      `The pre-push hook rejects the commits; fix the commits that it names (git rebase -i ${MAIN}), rotate a leaked secret, and run land again. ${MAIN} unchanged.\n${prePush.failure}`,
-    );
-  }
-  if (prePush.skipped) log(`! ${prePush.skipped}`);
-  const unitWarning = breakingAcrossUnits(MAIN, "HEAD");
-  if (unitWarning) log(`! ${unitWarning}`);
+  if (!dryRun) checkCommits(log);
 
   // Checked before the rebase, so neither it nor the checks run for a landing
   // whose fast-forward would fail. The rebase can only drop paths whose change
@@ -691,6 +717,15 @@ export async function land(argv, log = console.log) {
     throw new Error(
       `Local changes in ${target} overlap files the branch changes, so ${MAIN} cannot fast-forward; ${MAIN} unchanged. ${blockingAdvice(blocking)}`,
     );
+  }
+
+  if (dryRun) {
+    assertKeptUntouched(allow);
+    log(
+      `→ would rebase ${branch} onto ${MAIN}${each ? ` with --each "${each}"` : ""} and fast-forward ${MAIN} in ${target}.`,
+    );
+    log("✓ Dry run complete. No hooks or checks ran; both worktrees unchanged.");
+    return;
   }
 
   const lockPath = join(
@@ -705,7 +740,7 @@ export async function land(argv, log = console.log) {
   let issues;
   try {
     issues = await rebaseCheckAndFastForward(
-      { ...options, each, failurePattern, timeout, branch, target, allow },
+      { ...options, check, each, failurePattern, timeout, branch, target, allow },
       log,
     );
   } finally {

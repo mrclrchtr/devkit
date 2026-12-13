@@ -183,6 +183,10 @@ pnpm exec devkit worktree remove <N>
 
 | Command | Purpose |
 | --- | --- |
+| [`devkit doctor`](docs/reference/doctor.md) | Diagnose local configuration, tools, hooks and GitHub authentication. |
+| [`devkit status`](docs/reference/worktree.md) | Show the current worktree, local changes and its relation to main. |
+| [`devkit worktree list`](docs/reference/worktree.md) | List worktrees, branches and local changes. |
+| [`devkit worktree setup`](docs/reference/worktree.md) | Repeat dependency installation and setup in a numbered worktree. |
 | [`devkit worktree add`](docs/reference/worktree.md) | Create the next Numbered Worktree and install its dependencies. |
 | [`devkit worktree remove <N>`](docs/reference/worktree.md) | Remove a worktree and its branch; refuses uncommitted or unlanded work. |
 | [`devkit worktree behind`](docs/reference/worktree.md) | Warn when local `main` has commits the current branch lacks, and name the files they share with it. |
@@ -195,7 +199,7 @@ pnpm exec devkit worktree remove <N>
 | [`devkit release prepare`](docs/reference/release.md#devkit-release-prepare) | Prepare a release in the working tree: version, draft notes, manifests. |
 | [`devkit release plan`, `create`, `publish`](docs/reference/release.md) | The release steps that CI runs for a pushed Release Commit. |
 | `devkit --version` | Print the installed devkit version. |
-| `devkit --help`, `devkit <command> --help` | Print every command with its options, or the options of one command; `-h` is short for `--help`. |
+| `devkit --help`, `devkit <command> --help` | Print every command with its options, the commands of a group, or the options of one command; `-h` is short for `--help`. |
 
 `devkit` without arguments prints every command with its options, as `devkit --help` does.
 
@@ -210,6 +214,9 @@ file, and an unknown table or key is an error.
 
 ```toml
 [land]
+# With this default, run devkit land --expect 2 without a trailing command.
+check = "mise exec -- hk check --all --quiet"
+
 # Local-only files that do not block landing.
 allow-dirty = [".pi/settings.json"]
 

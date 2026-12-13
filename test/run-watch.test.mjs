@@ -99,6 +99,30 @@ describe("run watch", () => {
     assert.equal(result.stdout, `running ${URL}\n`);
   });
 
+  it("prints only the run as JSON and preserves each exit status without fetching logs", () => {
+    const { calls, watch } = fixture({
+      runs: [run("completed", "success"), run("completed", "failure"), run("queued")],
+    });
+
+    for (const [status, conclusion, exit] of [
+      ["completed", "success", 0],
+      ["completed", "failure", 1],
+      ["queued", null, 2],
+    ]) {
+      const result = watch("7", "--timeout", "0", "--json");
+
+      assertStatus(result, exit);
+      assert.deepEqual(JSON.parse(result.stdout), {
+        id: 7,
+        status,
+        conclusion,
+        url: URL,
+        attempt: 1,
+      });
+    }
+    assert.equal(calls().length, 3);
+  });
+
   it("refuses a commit without a run at the deadline", () => {
     const { sha, watch } = fixture({ search: [found()] });
 

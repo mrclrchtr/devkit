@@ -4,13 +4,14 @@ Land the current worktree branch on local `main`, so that `main` only receives
 commits that passed the checks in their final form.
 
 ```sh
-devkit land [--plan] [--expect <n>] [--each "<command>"] [--allow-undo] [--failure-pattern <regex>] [--retries <n>] [--timeout <min>] -- <check command...>
+devkit land [--plan | --dry-run] [--expect <n>] [--each "<command>"] [--allow-undo] [--failure-pattern <regex>] [--retries <n>] [--timeout <min>] [-- <check command...>]
 ```
 
 ```mermaid
 flowchart TD
   A["Undamaged shared Git config; clean worktree on a branch other than main"] --> B["List commits; --expect must match"]
-  B --> C["Run the repository's commit-msg hook on every message and its pre-push hook over the commits"]
+  B -->|"--dry-run"| R["Check local file overlaps and stop without running hooks or changing either worktree"]
+  B -->|"otherwise"| C["Run the repository's commit-msg hook on every message and its pre-push hook over the commits"]
   C --> T["Refuse local changes in main's checkout that overlap the branch"]
   T --> L["Take the Land Lock (wait while another land holds it)"]
   L --> D["Rebase onto main (--each runs after every commit)"]
@@ -27,6 +28,12 @@ flowchart TD
 
 Every step must pass; any failure leaves `main` unchanged.
 
+- **`--dry-run`** previews the commits, rebase, check command and target
+  checkout. It checks the local preconditions, including `--expect` and file
+  overlaps, without taking the Land Lock, changing either worktree, running
+  hooks, rebasing or executing `--each` or the check. It cannot predict rebase
+  conflicts or the post-rebase revert guard. Choose either `--dry-run` or
+  `--plan`, not both.
 - **`--plan`** reproduces the hooks without landing. It lists the commits and
   prints the required check command without running it. **The rebase is real:**
   it can rewrite the current branch and runs `--each`, including a command
@@ -101,8 +108,8 @@ Every step must pass; any failure leaves `main` unchanged.
   failing commit.
 - **`--each "<command>"`** runs a fast check after every rebased commit
   (`git rebase --exec`), so every landed commit passes it, not only the tip.
-  It runs without the repository-local Git variables (`git rev-parse
-  --local-env-vars`, except the config overrides `GIT_CONFIG_PARAMETERS` and
+  It runs without the repository-local Git variables
+  (`git rev-parse --local-env-vars`, except the config overrides `GIT_CONFIG_PARAMETERS` and
   `GIT_CONFIG_COUNT`) that `git rebase --exec`
   exports in a linked worktree, so a test that runs `git` in a fixture
   repository does not reach this one.
@@ -127,7 +134,10 @@ Every step must pass; any failure leaves `main` unchanged.
   commits made with `--no-verify` meet them too. The Hook Baseline's gitleaks
   step scans only the staged content there; the `pre-push` hook above scans the
   commits. The check command need not repeat these steps.
-- **Check.** A single argument runs through the shell (`-- "a && b"`); several
+- **Check.** Every mode requires a check. Set `check` in the `[land]` table of
+  `devkit.toml` to a non-empty shell command, or supply a command after `--` to
+  override it. A bare `--` or a blank command is an error even with a default.
+  A single argument runs through the shell (`-- "a && b"`); several
   arguments run as one program without a shell. Its output streams; on failure
   the error repeats the last 20 lines, or only the lines matching
   `--failure-pattern`. land runs the check on every landing and keeps no
@@ -138,11 +148,11 @@ Every step must pass; any failure leaves `main` unchanged.
   for what they read beyond their files), or a script that reruns only what
   did not pass on an unchanged tree.
 - **Defaults.** `--each`, `--failure-pattern`, and `--timeout` default to the `[land]` table
-  of `devkit.toml`; the check is named on every call, because it depends on the
-  change.
+  of `devkit.toml`.
 - **Fast-forward.** `main` moves to the exact commit that was checked, in the
-  worktree that has `main` checked out. If it fails because local changes in
-  its checkout that appeared during the check overlap the branch, the error
+  worktree that has `main` checked out. Immediately before merging, land stops
+  if that checkout switched branches or detached HEAD. If local changes in
+  its checkout appear during the check and block the merge, the error
   names the paths.
 - **`--retries <n>`** (default 1): when `main` moved during the check, for
   example by a `git pull` in its checkout, land prints the commits that arrived
@@ -176,6 +186,7 @@ Every step must pass; any failure leaves `main` unchanged.
 Examples:
 
 ```sh
+devkit land --dry-run --expect 2 -- pnpm verify
 devkit land --plan --expect 2 -- pnpm verify
 devkit land --expect 2 --each "pnpm typecheck" -- pnpm verify
 devkit land -- "bun run lint && bun run test"

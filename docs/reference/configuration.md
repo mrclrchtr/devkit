@@ -8,6 +8,8 @@ error.
 [land]
 # Local-only files that do not block landing (Git glob pathspecs from the root).
 allow-dirty = [".pi/settings.json", ".pi/supi/agents/*/profile.json"]
+# Non-empty shell command for land when no check follows -- on the command line.
+check = "pnpm verify"
 # Default for --each.
 each = "pnpm typecheck"
 # Default for --failure-pattern.

@@ -8,7 +8,7 @@ draft notes, and the manifests. Committing `chore: release X.Y.Z` (or
 Release Commit.
 
 ```sh
-devkit release prepare [--version <X.Y.Z>] [--unit <npm|pkl>]
+devkit release prepare [--version <X.Y.Z>] [--unit <npm|pkl>] [--dry-run]
 ```
 
 - **Units.** `--unit npm`, the default, releases the npm packages with
@@ -24,6 +24,10 @@ devkit release prepare [--version <X.Y.Z>] [--unit <npm|pkl>]
   Without a `pkl-v` tag, git-cliff starts at 0.1.0; `--version` overrides it.
 - **Preconditions.** A clean working tree on `main` that equals `origin/main`.
   It never commits, tags, or pushes.
+- **Preview.** `--dry-run` runs the same checks and prints the Release Unit,
+  version, draft notes, and files it would write. It uses local commits and
+  tags without fetching. It lists a planned `bun.lock` refresh separately:
+  it neither runs Bun nor writes files.
 - **Version.** `--version`, else the root `package.json` version (pkl unit:
   the first changelog section) when it is untagged and newer than the unit's
   latest tag (re-prepare), else `git-cliff --bumped-version`. A tagged, older, or prerelease version is

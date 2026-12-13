@@ -1,21 +1,32 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { describe, it } from "node:test";
 
-import { assertStatus, devkit as runDevkit, isolatedEnv, temporaryDirectory } from "./helpers.mjs";
+import {
+  assertStatus,
+  devkit as runDevkit,
+  gitIn,
+  isolatedEnv,
+  standIn,
+  temporaryDirectory,
+} from "./helpers.mjs";
 
 /** A repository `repo` on `main` whose devkit.toml records setup and teardown runs. */
 function fixture() {
   const root = temporaryDirectory("devkit-worktree-test-");
   const main = join(root, "repo");
-  const env = isolatedEnv();
-  const git = (cwd, ...args) => {
-    const result = spawnSync("git", args, { cwd, env, encoding: "utf8" });
-    assert.equal(result.status, 0, result.stderr);
-    return result.stdout.trim();
-  };
+  const tools = join(root, "tools");
+  standIn(tools, "lsof", [`printf 'p1\\ncinit\\nn/\\n'`]);
+  const env = isolatedEnv(tools);
+  const git = (cwd, ...args) => gitIn(cwd, env)(...args);
   const commit = (cwd, file, content) => {
     writeFileSync(join(cwd, file), content);
     git(cwd, "add", file);
@@ -36,7 +47,7 @@ function fixture() {
   );
   commit(main, ".gitignore", ".setup\n");
   const devkit = (cwd, ...args) => runDevkit(cwd, env, "worktree", ...args);
-  return { root, main, git, commit, devkit };
+  return { root, main, git, commit, devkit, tools, env };
 }
 
 describe("devkit worktree", () => {
@@ -76,6 +87,133 @@ describe("devkit worktree", () => {
     assert.equal(git(join(root, "repo-wt1"), "branch", "--show-current"), "repo-wt1");
     assert.equal(readFileSync(join(root, "repo-wt1", ".setup"), "utf8"), `setup 1 ${main}\n`);
     assert.equal(git(join(root, "repo-wt3"), "branch", "--show-current"), "repo-wt3");
+  });
+
+  it("keeps install and setup output off JSON stdout and can repeat setup from a subdirectory", () => {
+    const { main, root, tools, devkit, commit, git } = fixture();
+    standIn(tools, "npm", ['echo "npm $*"; echo installed >> .installed']);
+    commit(main, "package-lock.json", "{}");
+    git(main, "branch", "base");
+    const path = join(root, "repo-wt1");
+    const added = devkit(main, "add", "--base", "base", "--json");
+    assertStatus(added, 0);
+    assert.deepEqual(JSON.parse(added.stdout), {
+      number: 1,
+      path,
+      branch: "repo-wt1",
+      base: "base",
+    });
+    assert.match(added.stderr, /→ npm ci\nnpm ci/);
+    writeFileSync(join(path, ".setup"), "");
+    mkdirSync(join(path, "sub"));
+    assertStatus(devkit(join(path, "sub"), "setup"), 0);
+    assert.equal(readFileSync(join(path, ".installed"), "utf8"), "installed\ninstalled\n");
+    assert.equal(readFileSync(join(path, ".setup"), "utf8"), `setup 1 ${main}\n`);
+    standIn(tools, "npm", ["exit 1"]);
+    const failed = devkit(path, "setup");
+    assertStatus(failed, 1);
+    assert.match(failed.stderr, /rerun devkit worktree setup/);
+    assert.equal(git(path, "branch", "--show-current"), "repo-wt1");
+    assert.equal(readFileSync(join(path, ".setup"), "utf8"), `setup 1 ${main}\n`);
+    assertStatus(devkit(main, "setup"), 1);
+    assert.equal(existsSync(join(main, ".setup")), false);
+    assert.equal(existsSync(join(main, ".installed")), false);
+  });
+
+  it("lists local worktrees and reports changes, overlap and the shared land lock", () => {
+    const { main, root, env, devkit, commit, git } = fixture();
+    assertStatus(devkit(main, "add"), 0);
+    const path = join(root, "repo-wt1");
+    commit(path, "ours", "ours");
+    commit(main, "shared", "theirs");
+    writeFileSync(join(path, "shared"), "ours");
+    const lock = join(main, ".git", "devkit-land.lock");
+    const holder = { pid: 123, branch: "other", worktree: main };
+    writeFileSync(lock, JSON.stringify(holder));
+    const list = devkit(path, "list", "--json");
+    assertStatus(list, 0);
+    const row = { path, branch: "repo-wt1", ahead: 1, behind: 1, dirty: true };
+    assert.deepEqual(JSON.parse(list.stdout), [
+      { path: main, branch: "main", ahead: 0, behind: 0, dirty: false },
+      row,
+    ]);
+    assert.match(devkit(main, "list").stdout, /repo-wt1.*1 ahead, 1 behind.*dirty/);
+    const result = runDevkit(path, env, "status", "--json");
+    assertStatus(result, 0);
+    const sha = git(main, "rev-parse", "HEAD");
+    assert.deepEqual(JSON.parse(result.stdout), {
+      ...row,
+      main: sha,
+      changes: ["?? shared"],
+      overlap: [{ commit: sha, subject: "feat: change shared", files: ["shared"] }],
+      landLock: holder,
+    });
+    assert.match(runDevkit(path, env, "status").stdout, /Overlap: 1\n.*shared\nLand lock: .*123/);
+    assert.equal(readFileSync(lock, "utf8"), JSON.stringify(holder));
+    writeFileSync(lock, "null");
+    const invalid = runDevkit(path, env, "status", "--json");
+    assertStatus(invalid, 0);
+    assert.match(JSON.parse(invalid.stdout).landLock.error, /names no process/);
+    assert.equal(readFileSync(lock, "utf8"), "null");
+    renameSync(path, path + "-moved");
+    const stale = devkit(main, "list", "--json");
+    assertStatus(stale, 0);
+    assert.deepEqual(JSON.parse(stale.stdout)[1], {
+      ...row,
+      dirty: null,
+      ahead: null,
+      behind: null,
+    });
+  });
+
+  it("does not suggest forcing removal when main is missing", () => {
+    const { main, devkit, git } = fixture();
+    assertStatus(devkit(main, "add"), 0);
+    git(main, "branch", "-m", "trunk");
+    const before = git(main, "worktree", "list");
+    const result = devkit(main, "remove", "1");
+    assertStatus(result, 1);
+    assert.match(result.stderr, /Cannot verify/);
+    assert.equal(git(main, "worktree", "list"), before);
+  });
+
+  it("refuses a suffix match outside the sibling path, another branch and detached HEAD even with force", () => {
+    const { root, main, git, devkit } = fixture();
+    const path = join(root, "repo-wt1");
+    const other = join(root, "other", "repo-wt1");
+    git(main, "worktree", "add", "-b", "other", other);
+    const refused = () => {
+      const before = git(main, "worktree", "list");
+      const result = devkit(main, "remove", "1", "--force");
+      assertStatus(result, 1);
+      assert.match(result.stderr, /Expected linked worktree/);
+      assert.equal(git(main, "worktree", "list"), before);
+      assert.equal(existsSync(join(root, "teardown.log")), false);
+    };
+    refused();
+    git(main, "worktree", "add", "-b", "feature", path);
+    refused();
+    git(path, "switch", "--detach");
+    refused();
+  });
+
+  it("never tears down a busy worktree or ignores lsof errors, even with force", () => {
+    const { main, root, tools, git, devkit } = fixture();
+    assertStatus(devkit(main, "add"), 0);
+    const path = join(root, "repo-wt1");
+    for (const script of [
+      `printf 'p1\\ncsh\\nn${path}/sub\\n'`,
+      "exit 1",
+      "echo denied >&2; printf 'p1\\ncinit\\nn/\\n'",
+      "exit 0",
+    ]) {
+      standIn(tools, "lsof", [script]);
+      const result = devkit(main, "remove", "1", "--force");
+      assertStatus(result, 1);
+      assert.match(result.stderr, /Processes still work|lsof failed/);
+      assert.equal(git(path, "branch", "--show-current"), "repo-wt1");
+      assert.equal(existsSync(join(root, "teardown.log")), false);
+    }
   });
 
   it("removes a landed worktree with its branch after teardown", () => {
@@ -200,6 +338,25 @@ describe("devkit worktree", () => {
       ],
     );
     assert.equal(overlap[0].commit, git(main, "rev-parse", "main"));
+  });
+
+  it("fails rather than reporting no overlap when a Git query fails", () => {
+    const { main, git, tools, devkit, commit } = fixture();
+    git(main, "branch", "feature");
+    commit(main, "shared", "new");
+    git(main, "switch", "feature");
+    const head = git(main, "rev-parse", "HEAD");
+    for (const query of ["rev-list", "merge-base", "diff", "ls-files", "log"]) {
+      standIn(tools, "git", [
+        `if [ "$1" = "${query}" ]; then echo "query failed" >&2; exit 1; fi`,
+        'PATH=${PATH#*:} exec git "$@"',
+      ]);
+      const result = devkit(main, "behind", "--json");
+      assertStatus(result, 1);
+      assert.match(result.stderr, /query failed/);
+      assert.equal(result.stdout, "");
+      assert.equal(git(main, "rev-parse", "HEAD"), head);
+    }
   });
 
   it("stays silent with --fail before the branch's first commit", () => {

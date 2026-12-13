@@ -33,7 +33,8 @@ import { releaseUnit } from "./units.mjs";
 const MAIN = "main";
 const UNCHANGED = "Nothing changed.";
 
-export const USAGE = "Usage: devkit release prepare [--version <X.Y.Z>] [--unit <npm|pkl>]";
+export const USAGE =
+  "Usage: devkit release prepare [--version <X.Y.Z>] [--unit <npm|pkl>] [--dry-run]";
 
 /** Run a tool through mise in `root` and return its stdout; `unchanged` ends the error. */
 function runTool(root, args, unchanged, env) {
@@ -148,14 +149,13 @@ function lastReleaseCommit(unit, version, previous) {
   return "";
 }
 
-/** Set `version` in a manifest, keeping its key order and indentation; false if it had it. */
-function setVersion(path, version) {
+/** Return the updated manifest with its original key order and indentation, or null if unchanged. */
+function updatedManifest(path, version) {
   const text = readFileSync(path, "utf8");
   const manifest = JSON.parse(text);
-  if (manifest.version === version) return false;
+  if (manifest.version === version) return null;
   const indentation = /^[ \t]+/m.exec(text)?.[0] ?? "  ";
-  writeFileSync(path, `${JSON.stringify({ ...manifest, version }, null, indentation)}\n`);
-  return true;
+  return `${JSON.stringify({ ...manifest, version }, null, indentation)}\n`;
 }
 
 /** Collect every input and check every rule; it writes nothing. */
@@ -208,21 +208,23 @@ function plan(root, unitName, requested) {
       .trim();
     return hasNotes(notes) ? [{ directory, notes }] : [];
   });
-  return { unit, version, previous, since, reprepared, changelog, manifests, draft, packageDrafts };
+  const files = new Map();
+  for (const path of manifests) {
+    const content = updatedManifest(join(root, path), version);
+    if (content !== null) files.set(path, content);
+  }
+  // bun.lock records the versions of workspace packages, not the root's.
+  const workspaceChanged = [...files.keys()].some((path) => path.includes("/"));
+  const refreshLock = workspaceChanged && existsSync(join(root, "bun.lock"));
+  if (!reprepared) files.set(unit.changelog, insertSection(changelog, draft));
+  return { unit, version, previous, since, reprepared, files, refreshLock, draft, packageDrafts };
 }
 
-/** Prepare the release in the working tree and return what the report shows. */
-function prepareRelease(root, unitName, requested) {
-  const prepared = plan(root, unitName, requested);
-  const { unit, version, reprepared, changelog, manifests, draft } = prepared;
-  const changed = manifests.filter((path) => setVersion(join(root, path), version));
-  // bun.lock records the versions of workspace packages, not the root's.
-  const workspaceChanged = changed.some((path) => path.includes("/"));
-  if (!reprepared) {
-    writeFileSync(join(root, unit.changelog), insertSection(changelog, draft));
-    changed.push(unit.changelog);
-  }
-  if (existsSync(join(root, "bun.lock")) && workspaceChanged) {
+/** Prepare the release in the working tree and return the files that changed. */
+function prepareRelease(root, { files, refreshLock }) {
+  const changed = [...files.keys()];
+  for (const [path, content] of files) writeFileSync(join(root, path), content);
+  if (refreshLock) {
     runTool(
       root,
       ["bun", "install", "--lockfile-only"],
@@ -230,25 +232,31 @@ function prepareRelease(root, unitName, requested) {
     );
     if (git(["status", "--porcelain", "--", "bun.lock"], { cwd: root })) changed.push("bun.lock");
   }
-  return { ...prepared, changed };
+  return changed;
 }
 
-function report({ unit, version, previous, since, reprepared, changed, draft, packageDrafts }) {
+function report(prepared, changed) {
+  const { unit, version, previous, since, reprepared, draft, packageDrafts } = prepared;
+  const dryRun = changed === null;
+  const notes = hasNotes(draft) ? draft : "(no new release-relevant commits)";
   const lines = [
-    `# Prepared ${unit.label(version)}`,
+    dryRun ? `# Dry run: ${unit.name} ${version}` : `# Prepared ${unit.label(version)}`,
     "",
     `- Previous tag: ${previous ? unit.tag(previous) : "none"}`,
     `- Commits: ${since ? `${since}..HEAD` : "all"}`,
-    `- Changed files: ${changed.join(", ") || "none"}`,
-    "",
   ];
-  if (reprepared) {
+  if (!dryRun) lines.push(`- Changed files: ${changed.join(", ") || "none"}`, "");
+  if (dryRun) {
+    lines.push(`- Would write: ${[...prepared.files.keys()].join(", ") || "none"}`);
+    if (prepared.refreshLock) lines.push("- Would refresh: bun.lock");
+    lines.push("", UNCHANGED, "", "## Changes", "", notes, "");
+  } else if (reprepared) {
     lines.push(
       `## Re-prepared ${version}`,
       "",
       `${unit.changelog} already starts with ${version}; its notes stay. Work in these new commits where relevant:`,
       "",
-      hasNotes(draft) ? draft : "(no new release-relevant commits)",
+      notes,
       "",
     );
   } else {
@@ -265,6 +273,7 @@ function report({ unit, version, previous, since, reprepared, changed, draft, pa
       lines.push(`### ${directory}`, "", notes.replace(/^(#+) /gm, "$1# "), "");
     }
   }
+  if (dryRun) return lines.join("\n");
   lines.push(
     "## Next steps",
     "",
@@ -279,11 +288,16 @@ export function releasePrepare(argv, log = console.log) {
   try {
     ({ values } = parseArgs({
       args: argv,
-      options: { version: { type: "string" }, unit: { type: "string", default: "npm" } },
+      options: {
+        version: { type: "string" },
+        unit: { type: "string", default: "npm" },
+        "dry-run": { type: "boolean" },
+      },
     }));
   } catch (error) {
     throw new Error(`${error.message}\n${USAGE}`, { cause: error });
   }
   const root = git(["rev-parse", "--show-toplevel"]);
-  log(report(prepareRelease(root, values.unit, values.version)));
+  const prepared = plan(root, values.unit, values.version);
+  log(report(prepared, values["dry-run"] ? null : prepareRelease(root, prepared)));
 }

@@ -35,8 +35,14 @@ describe("help", () => {
 
   it("prints the usage of one command for <command> --help and -h", () => {
     prints(["github", "run", "watch", "--help"], /^Usage: devkit github run watch /);
-    prints(["commit-msg", "-h"], /^Usage: devkit commit-msg <file>\n$/);
+    prints(["commit-msg", "-h"], /^Usage: devkit commit-msg <file>\n/);
     prints(["github", "run", "watch", "7", "--help"], /^Usage: devkit github run watch /);
+  });
+
+  it("narrows group help and distinguishes previews from real rebases", () => {
+    prints(["worktree", "--help"], /devkit worktree add[\s\S]*devkit worktree remove/);
+    prints(["github", "run", "-h"], /devkit github run watch/);
+    prints(["land", "--help"], /--plan +Really rebase/);
   });
 
   it("refuses an unknown command with every command on stderr", () => {

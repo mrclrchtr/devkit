@@ -41,7 +41,7 @@ function runs(holder) {
 }
 
 /** The holder recorded in the lock file at `path`, or null when the file is gone. */
-function readHolder(path, lockPath = path) {
+export function readHolder(path, lockPath = path) {
   let holder;
   try {
     holder = JSON.parse(readFileSync(path, "utf8"));

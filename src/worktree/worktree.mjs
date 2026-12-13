@@ -1,7 +1,8 @@
 /**
  * Create and remove Numbered Worktrees: a linked worktree in the sibling
  * directory `<repository>-wtN` on a branch of the same name, its Worktree
- * Branch.
+ * Branch. `setup` repeats initialization. `list` summarizes the checkouts;
+ * `status` adds changes, overlap and the recorded Land Lock holder.
  *
  * `add` takes the next free number, trusts the worktree's mise configuration,
  * installs the dependencies its lockfile names, and runs the `setup` commands
@@ -23,7 +24,8 @@ import { parseArgs } from "node:util";
 
 import { loadConfig } from "../config.mjs";
 import { git, listWorktrees, runGit } from "../git.mjs";
-import { plural } from "../text.mjs";
+import { readHolder } from "../land/lock.mjs";
+import { plural, tail } from "../text.mjs";
 
 const MAIN = "main";
 const MISE_CONFIGS = ["mise.toml", ".mise.toml"];
@@ -35,7 +37,10 @@ const INSTALLS = [
   ["package-lock.json", "npm ci"],
 ];
 
-export const ADD_USAGE = "Usage: devkit worktree add [--base <ref>]";
+export const ADD_USAGE = "Usage: devkit worktree add [--base <ref>] [--json]";
+export const SETUP_USAGE = "Usage: devkit worktree setup";
+export const LIST_USAGE = "Usage: devkit worktree list [--json]";
+export const STATUS_USAGE = "Usage: devkit status [--json]";
 export const REMOVE_USAGE = "Usage: devkit worktree remove <N> [--force]";
 export const BEHIND_USAGE = "Usage: devkit worktree behind [--fail] [--json]";
 
@@ -66,34 +71,79 @@ function options(argv, config, usage) {
   }
 }
 
-function run(program, args, cwd, env = {}) {
+function worktreeEnvironment() {
+  const env = { ...process.env };
+  for (const key of git(["rev-parse", "--local-env-vars"]).split("\n")) delete env[key];
+  return env;
+}
+
+function run(program, args, cwd, env, json = false) {
   const result = spawnSync(program, args, {
     cwd,
-    stdio: "inherit",
-    env: { ...process.env, ...env },
+    stdio: ["inherit", json ? 2 : 1, 2],
+    env,
   });
   if (result.error) throw new Error(`${program}: ${result.error.message}`);
   return result.status === 0;
 }
 
 /** Run a shell command in the worktree, through mise when the worktree configures it. */
-function runIn(root, command, env) {
+function runIn(root, command, env, json = false) {
   const mise = MISE_CONFIGS.some((file) => existsSync(join(root, file)));
   const ok = mise
-    ? run("mise", ["-C", root, "exec", "--", "sh", "-c", command], root, env)
-    : run("sh", ["-c", command], root, env);
+    ? run("mise", ["-C", root, "exec", "--", "sh", "-c", command], root, env, json)
+    : run("sh", ["-c", command], root, env, json);
   if (!ok) throw new Error(`\`${command}\` failed in ${root}.`);
 }
 
 const hookEnvironment = (mainRoot, number) => ({
+  ...worktreeEnvironment(),
   DEVKIT_MAIN_WORKTREE: mainRoot,
   DEVKIT_WORKTREE_NUMBER: String(number),
 });
 
+export function installCommand(root) {
+  return INSTALLS.find(([lockfile]) => existsSync(join(root, lockfile)))?.[1];
+}
+
+function setup(root, mainRoot, number, log, json = false) {
+  const commands = loadConfig(root).worktree.setup ?? [];
+  const env = hookEnvironment(mainRoot, number);
+  for (const file of MISE_CONFIGS.filter((file) => existsSync(join(root, file)))) {
+    if (!run("mise", ["trust", join(root, file)], root, env, json)) {
+      throw new Error(`mise trust ${file} failed.`);
+    }
+  }
+  const install = installCommand(root);
+  for (const command of install ? [install, ...commands] : commands) {
+    log(`→ ${command}`);
+    runIn(root, command, env, json);
+  }
+}
+
+export function setupWorktree(argv, log = console.log) {
+  options(argv, {}, SETUP_USAGE);
+  const root = git(["rev-parse", "--show-toplevel"]);
+  const [main, ...linked] = listWorktrees();
+  const number = worktreeNumber(basename(root));
+  if (!number || root !== `${main.path}-wt${number}` || !linked.some((w) => w.path === root)) {
+    throw new Error("Nothing changed. Run devkit worktree setup in a Numbered Worktree.");
+  }
+  try {
+    setup(root, main.path, number, log);
+  } catch (error) {
+    throw new Error(
+      `${error.message}\nThe worktree remains at ${root}; fix the cause and rerun devkit worktree setup there.`,
+      { cause: error },
+    );
+  }
+  log(`✓ Set up ${root}`);
+}
+
 export function addWorktree(argv, log = console.log) {
   const { values } = options(
     argv,
-    { options: { base: { type: "string", default: MAIN } } },
+    { options: { base: { type: "string", default: MAIN }, json: { type: "boolean" } } },
     ADD_USAGE,
   );
   const worktrees = listWorktrees();
@@ -122,26 +172,31 @@ export function addWorktree(argv, log = console.log) {
     env: { ...process.env, HK: "0" },
   });
   const root = realpathSync(path);
-  const rest = `${root} exists on branch ${name}; fix the cause and finish by hand, or run \`devkit worktree remove ${number} --force\`.`;
+  const rest = `${root} exists on branch ${name}; fix the cause and run \`devkit worktree setup\` there, or run \`devkit worktree remove ${number} --force\`.`;
   try {
-    for (const file of MISE_CONFIGS.filter((file) => existsSync(join(root, file)))) {
-      if (!run("mise", ["trust", join(root, file)], root)) {
-        throw new Error(`mise trust ${file} failed.`);
-      }
-    }
-    const install = INSTALLS.find(([lockfile]) => existsSync(join(root, lockfile)));
-    if (install) {
-      log(`→ ${install[1]}`);
-      runIn(root, install[1]);
-    }
-    for (const command of loadConfig(root).worktree.setup ?? []) {
-      log(`→ ${command}`);
-      runIn(root, command, hookEnvironment(mainRoot, number));
-    }
+    setup(root, mainRoot, number, values.json ? console.error : log, Boolean(values.json));
   } catch (error) {
     throw new Error(`${error.message}\n${rest}`, { cause: error });
   }
+  if (values.json) {
+    log(JSON.stringify({ number, path: root, branch: name, base: values.base }));
+    return;
+  }
   log(`✓ Created ${root} on branch ${name} (from ${values.base})`);
+}
+
+// Keep raw NUL-delimited paths, including leading spaces. Only probes for a
+// missing ref or an absent merge base may interpret a quiet exit 1 as absence.
+function readGit(args, options = {}, allowMissing = false) {
+  const result = runGit(args, options);
+  if (allowMissing && result.status === 1 && !result.stderr && !result.error) return "";
+  if (result.error || result.status !== 0) {
+    const reason = result.error?.message || tail(result.stderr || result.stdout || "", 8);
+    throw new Error(
+      `git ${args[0]} failed: ${reason}; nothing changed. Check the repository and retry.`,
+    );
+  }
+  return result.stdout;
 }
 
 const nulSeparated = (output) => output.split("\0").filter(Boolean);
@@ -152,19 +207,18 @@ const nulSeparated = (output) => output.split("\0").filter(Boolean);
  * so a file `main` edits still overlaps when the branch moved it.
  */
 function branchFiles(main) {
-  const base = runGit(["merge-base", "HEAD", main]);
   // Unrelated histories have no merge base; the working tree still counts against HEAD.
-  const from = base.status === 0 ? base.stdout.trim() : "HEAD";
+  const from = readGit(["merge-base", "HEAD", main], {}, true).trim() || "HEAD";
   // A harness runs this before each prompt, beside the agent's own git commands:
   // without optional locks, diff never takes index.lock to refresh the index.
   const changed = nulSeparated(
-    runGit(["diff", "-z", "--name-only", "--no-renames", from], {
+    readGit(["diff", "-z", "--name-only", "--no-renames", from], {
       env: { ...process.env, GIT_OPTIONAL_LOCKS: "0" },
-    }).stdout,
+    }),
   );
   // `:/` and --full-name list the whole repository with root-relative paths from any directory.
   const untracked = nulSeparated(
-    runGit(["ls-files", "-z", "--others", "--exclude-standard", "--full-name", "--", ":/"]).stdout,
+    readGit(["ls-files", "-z", "--others", "--exclude-standard", "--full-name", "--", ":/"]),
   );
   return new Set([...changed, ...untracked]);
 }
@@ -172,8 +226,8 @@ function branchFiles(main) {
 /** The commits of `range`, newest first, as `{ commit, short, subject, files }`. */
 function commitsWithFiles(range) {
   // \x1e starts a commit and \x1f separates its fields; -z ends the subject and each file with NUL.
-  return runGit(["log", "-z", "--format=%x1e%H%x1f%h%x1f%s", "--name-only", "--no-renames", range])
-    .stdout.split("\x1e")
+  return readGit(["log", "-z", "--format=%x1e%H%x1f%h%x1f%s", "--name-only", "--no-renames", range])
+    .split("\x1e")
     .filter(Boolean)
     .map((entry) => {
       const [header, ...files] = entry.split("\0");
@@ -184,21 +238,27 @@ function commitsWithFiles(range) {
     });
 }
 
-/**
- * The commits that local `main` has and HEAD lacks, and among them the overlap:
- * each commit that changes a file the branch also changes, with those files.
- */
-function collectBehind() {
-  const main = `refs/heads/${MAIN}`;
-  const count = runGit(["rev-list", "--count", `HEAD..${main}`]);
-  const behind = count.status === 0 ? Number(count.stdout.trim()) : 0;
-  if (behind === 0) return { behind, commits: [], overlap: [] };
+function resolveCommit(ref, options = {}) {
+  return readGit(["rev-parse", "--verify", "--quiet", ref], options, true).trim() || null;
+}
+
+function distance(main, options = {}) {
+  const head = resolveCommit("HEAD", options);
+  if (!main || !head) return { ahead: 0, behind: 0 };
+  const counts = readGit(["rev-list", "--left-right", "--count", `${head}...${main}`], options);
+  const [ahead, behind] = counts.trim().split(/\s+/).map(Number);
+  return { ahead, behind };
+}
+
+/** The missing commits that change files this branch also changes. */
+function collectBehind(main, behind) {
+  if (behind === 0) return { commits: [], overlap: [] };
   const ours = branchFiles(main);
   const commits = commitsWithFiles(`HEAD..${main}`);
   const overlap = commits
     .map((entry) => ({ ...entry, files: entry.files.filter((file) => ours.has(file)) }))
     .filter(({ files }) => files.length > 0);
-  return { behind, commits, overlap };
+  return { commits, overlap };
 }
 
 /**
@@ -221,11 +281,12 @@ export function behindMain(argv, log = console.log) {
     },
     BEHIND_USAGE,
   );
-  const { behind, commits, overlap } = collectBehind();
+  const main = resolveCommit(`refs/heads/${MAIN}`);
+  const { behind } = distance(main);
+  const { commits, overlap } = collectBehind(main, behind);
   if (values.fail && behind > 0) process.exitCode = 1;
   if (values.json) {
-    const entries = overlap.map(({ commit, subject, files }) => ({ commit, subject, files }));
-    log(JSON.stringify({ behind, overlap: entries }, null, 2));
+    log(JSON.stringify({ behind, overlap: overlapEntries(overlap) }, null, 2));
     return;
   }
   if (behind === 0) return;
@@ -249,13 +310,92 @@ export function behindMain(argv, log = console.log) {
   );
 }
 
+function overlapEntries(overlap) {
+  return overlap.map(({ commit, subject, files }) => ({ commit, subject, files }));
+}
+
+function inspectWorktree(worktree, main, env) {
+  const options = { cwd: worktree.path, env: { ...env, GIT_OPTIONAL_LOCKS: "0" } };
+  const changes = nulSeparated(
+    readGit(
+      ["status", "--porcelain=v1", "--no-renames", "--untracked-files=normal", "-z"],
+      options,
+    ),
+  );
+  const summary = { ...worktree, ...distance(main, options), dirty: changes.length > 0 };
+  return { summary, changes };
+}
+
+function describeWorktree({ path, branch, ahead, behind, dirty }) {
+  if (dirty === null) return `${path}  ${branch ?? "detached HEAD"}  missing checkout`;
+  return `${path}  ${branch ?? "detached HEAD"}  ${ahead} ahead, ${behind} behind  ${dirty ? "dirty" : "clean"}`;
+}
+
+export function listCommand(argv, log = console.log) {
+  const { values } = options(argv, { options: { json: { type: "boolean" } } }, LIST_USAGE);
+  const main = resolveCommit(`refs/heads/${MAIN}`);
+  const env = worktreeEnvironment();
+  const rows = listWorktrees().map((worktree) =>
+    existsSync(join(worktree.path, ".git"))
+      ? inspectWorktree(worktree, main, env).summary
+      : { ...worktree, ahead: null, behind: null, dirty: null },
+  );
+  log(values.json ? JSON.stringify(rows, null, 2) : rows.map(describeWorktree).join("\n"));
+}
+
+// Report the recorded holder without trying to acquire or clean up the lock.
+function landLockHolder() {
+  const directory = git(["rev-parse", "--git-common-dir"]);
+  try {
+    return readHolder(join(directory, "devkit-land.lock"));
+  } catch (error) {
+    return { error: error.message };
+  }
+}
+
+export function statusCommand(argv, log = console.log) {
+  const { values } = options(argv, { options: { json: { type: "boolean" } } }, STATUS_USAGE);
+  const path = git(["rev-parse", "--show-toplevel"]);
+  const branch = git(["branch", "--show-current"]) || null;
+  const main = resolveCommit(`refs/heads/${MAIN}`);
+  const { summary, changes } = inspectWorktree({ path, branch }, main, process.env);
+  const { overlap } = collectBehind(main, summary.behind);
+  const landLock = landLockHolder();
+  if (values.json) {
+    log(
+      JSON.stringify(
+        { ...summary, main, changes, overlap: overlapEntries(overlap), landLock },
+        null,
+        2,
+      ),
+    );
+    return;
+  }
+  log(describeWorktree(summary));
+  log(`main: ${main ?? "missing"}`);
+  for (const change of changes) log(change);
+  log(`Overlap: ${overlap.length || "none"}`);
+  for (const { short, subject, files } of overlap)
+    log(`  ${short} ${subject}: ${files.join(", ")}`);
+  log(`Land lock: ${landLock ? JSON.stringify(landLock) : "none"}`);
+}
+
 /** Processes, other than this one, whose working directory is inside root. */
 function processesInside(root) {
-  const output = spawnSync("lsof", ["-w", "-d", "cwd", "-Fpcn"], { encoding: "utf8" }).stdout;
+  const result = spawnSync("lsof", ["-d", "cwd", "-Fpcn"], {
+    encoding: "utf8",
+    maxBuffer: 16 * 1024 * 1024,
+  });
+  const output = result.stdout;
+  if (result.error || result.status !== 0 || result.stderr || !/^n\//m.test(output)) {
+    const reason =
+      result.error?.message || tail(result.stderr || "", 5) || "no reliable process list";
+    throw new Error(`lsof failed: ${reason}; worktree unchanged. Fix lsof and retry removal.`);
+  }
   const found = [];
   /** @type {{ pid?: number, command?: string }} */
   let current = {};
-  for (const line of (output ?? "").split("\n")) {
+  for (const line of output.split("\n")) {
     if (line.startsWith("p")) current = { pid: Number(line.slice(1)) };
     else if (line.startsWith("c")) current.command = line.slice(1);
     else if (line.startsWith("n")) {
@@ -277,11 +417,15 @@ export function removeWorktree(argv, log = console.log) {
   if (positionals.length !== 1 || !/^[1-9]\d*$/.test(positionals[0])) {
     throw new Error(REMOVE_USAGE);
   }
-  const number = Number(positionals[0]);
+  const number = positionals[0];
   const [main, ...linked] = listWorktrees();
-  const target = linked.find((worktree) => worktreeNumber(basename(worktree.path)) === number);
-  if (!target) throw new Error(`No linked worktree ends in -wt${number}.`);
-  const root = target.path;
+  const root = `${main.path}-wt${number}`;
+  const target = linked.find((worktree) => worktree.path === root);
+  if (!target || target.branch !== basename(root)) {
+    throw new Error(
+      `Expected linked worktree ${root} on branch ${basename(root)}, found ${target ? (target.branch ?? "detached HEAD") : "no matching worktree"}; nothing removed. Check git worktree list.`,
+    );
+  }
 
   // Check everything before the first destructive step.
   const cwd = realpathSync(process.cwd());
@@ -296,17 +440,26 @@ export function removeWorktree(argv, log = console.log) {
         .join("\n")}`,
     );
   }
+  const env = worktreeEnvironment();
   if (!values.force) {
-    const changes = git(["-C", root, "status", "--porcelain"]);
+    const changes = git(["-C", root, "status", "--porcelain", "--untracked-files=normal"], { env });
     if (changes) {
       throw new Error(`${root} has uncommitted changes; commit them or pass --force:\n${changes}`);
     }
-    if (
-      target.branch &&
-      runGit(["merge-base", "--is-ancestor", target.branch, MAIN]).status !== 0
-    ) {
+    const ancestry = runGit([
+      "merge-base",
+      "--is-ancestor",
+      `refs/heads/${target.branch}`,
+      `refs/heads/${MAIN}`,
+    ]);
+    if (ancestry.status === 1) {
       throw new Error(
         `${target.branch} has commits that ${MAIN} does not contain; land them or pass --force.`,
+      );
+    }
+    if (ancestry.status !== 0) {
+      throw new Error(
+        `Cannot verify ${target.branch} against ${MAIN}; nothing removed. Check git branch and the repository history.`,
       );
     }
   }
@@ -315,10 +468,8 @@ export function removeWorktree(argv, log = console.log) {
     log(`→ ${command}`);
     runIn(root, command, hookEnvironment(main.path, number));
   }
-  git(["-C", main.path, "worktree", "remove", ...(values.force ? ["--force"] : []), root]);
+  git(["-C", main.path, "worktree", "remove", ...(values.force ? ["--force"] : []), root], { env });
   log(`✓ Removed worktree ${root}`);
-  if (target.branch) {
-    git(["-C", main.path, "branch", values.force ? "-D" : "-d", target.branch]);
-    log(`✓ Deleted branch ${target.branch}`);
-  }
+  git(["-C", main.path, "branch", values.force ? "-D" : "-d", "--", target.branch], { env });
+  log(`✓ Deleted branch ${target.branch}`);
 }

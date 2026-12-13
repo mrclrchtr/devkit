@@ -1,26 +1,46 @@
-# `devkit worktree`
+# `devkit worktree` and `devkit status`
 
-Create and remove numbered worktrees: a linked worktree in the sibling
+Inspect the current checkout and manage Numbered Worktrees: a linked worktree in the sibling
 directory `<repository>-wtN` on a branch of the same name, its Worktree
 Branch. After a landing from another branch,
 [`devkit land`](land.md) switches the worktree back to it.
 
 ```sh
-devkit worktree add [--base <ref>]
+devkit status [--json]
+devkit worktree list [--json]
+devkit worktree add [--base <ref>] [--json]
+devkit worktree setup
 devkit worktree remove <N> [--force]
 devkit worktree behind [--fail] [--json]
 ```
 
+- **`worktree list`** reports all local worktrees, main worktree first.
+  `--json` returns an array of `{ path, branch, ahead, behind, dirty }`.
+  A detached HEAD has a null branch. A missing checkout has null counts and dirty state. Counts compare commits with local
+  `main`; both are zero without it or before the first commit. Dirty
+  includes staged, unstaged and untracked changes.
+- **`status`** reports just the current worktree. `--json` returns one
+  object with the same fields plus `main` (full local SHA or null),
+  `changes` (Git porcelain v1 entries with renames split into deletion and
+  addition), `overlap` (as in `behind` below) and `landLock` (the recorded
+  Land Lock holder, null when absent, or `{ error }` when unreadable). It does not check whether the holder still
+  runs. Neither command fetches, installs dependencies or runs checks.
 - **`add`** takes the next free number and branches from `main` or `--base`. It
   creates the worktree without Git hooks, trusts its mise configuration,
   installs the dependencies its lockfile names (`pnpm-lock.yaml`, `bun.lock`,
   `package-lock.json`) without rewriting it, and runs the `setup` commands of
-  `devkit.toml`.
+  `devkit.toml`. `--json` returns `{ number, path, branch, base }` with the
+  selected base ref. Progress and setup output go to stderr.
+- **`setup`** repeats mise trust, installation and the configured setup
+  commands in the current Numbered Worktree, for example after fixing
+  a failed install. It does not create a worktree or switch branches.
 - **`remove`** stops before it changes anything when it runs inside the
   worktree, when a process has its working directory there, when the worktree
   has uncommitted changes, or when its branch has commits that `main` lacks.
   `--force` overrides the last two. It then runs the `teardown` commands and
-  deletes the worktree and its branch.
+  deletes the worktree and its branch. Even with `--force`, it requires
+  the exact sibling path, its matching Worktree Branch (not detached HEAD)
+  and a successful `lsof` check for processes working there.
 - **`behind`** warns when local `main` has commits that the current branch
   lacks: other worktrees land on `main` while you work, and otherwise
   `devkit land` finds out only when it rebases. It names the overlap: the
@@ -33,18 +53,21 @@ devkit worktree behind [--fail] [--json]
   every overlapping one when more overlap, and counts the rest. Overlap is a file-level
   hint, not a conflict prediction: the same file can rebase cleanly.
   `--json` prints `{ "behind": <n>, "overlap": [{ "commit", "subject",
-  "files" }] }`, with full commit hashes, newest first, so a tool can run it
+"files" }] }`, with full commit hashes, newest first, so a tool can run it
   before each prompt and report only a change.
   By default, a warning exits 0. With `--fail`, any missing commit causes
   exit 1, even without overlap. Text and JSON output stay the same. Put
   `devkit worktree behind --fail && …` first in a long verification script.
   Without a local `main` (as in CI) or a commit on HEAD, both modes exit 0
   and print nothing, or `{ "behind": 0, "overlap": [] }` with `--json`. It is
-  read-only and uses only local refs. The Hook Baseline's
+  read-only and uses only local refs. A failed Git query exits nonzero
+  instead of reporting a clean comparison. The Hook Baseline's
   [`pre-commit`](hook-baseline.md) hook prints the count and subjects,
   without the overlap; from the Hook Baseline 2.3.0 on, it points here for
   it.
 - **Commands.** `setup` and `teardown` run through the shell in the worktree,
   with its mise environment, `DEVKIT_MAIN_WORKTREE` (the path of the main
-  worktree), and `DEVKIT_WORKTREE_NUMBER`. A failing command stops `add` or
-  `remove`.
+  worktree), and `DEVKIT_WORKTREE_NUMBER`. A failing command stops `add`, `setup`
+  or `remove`. `add` sets `HK=0` for Git worktree creation. Read-only
+  status and diff queries set `GIT_OPTIONAL_LOCKS=0` to avoid taking the
+  index lock.

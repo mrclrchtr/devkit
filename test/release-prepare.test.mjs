@@ -166,6 +166,46 @@ describe("devkit release prepare", () => {
     );
   });
 
+  it("previews the npm release without writing files or refreshing bun.lock", () => {
+    const { prepare, calls, git } = fixture({
+      files: {
+        "bun.lock": "{}\n",
+        "devkit.toml": '[release]\npackages = ["packages/*"]\n',
+        "packages/a/package.json": '{ "name": "a", "version": "1.0.0" }\n',
+        "packages/b/package.json": '{ "name": "b", "version": "1.1.0" }\n',
+      },
+    });
+    const head = git("rev-parse", "HEAD");
+
+    const result = prepare("--dry-run");
+
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stdout, /# Dry run: npm 1\.1\.0/);
+    assert.match(
+      result.stdout,
+      /Would write: package\.json, packages\/a\/package\.json, CHANGELOG\.md\n/,
+    );
+    assert.match(result.stdout, /Would refresh: bun\.lock/);
+    assert.match(result.stdout, /## Changes[\s\S]*\* two/);
+    assert.doesNotMatch(result.stdout, /## Next steps/);
+    assert.ok(calls().every((call) => call.startsWith("exec -- git-cliff ")));
+    assert.equal(git("status", "--porcelain"), "");
+    assert.equal(git("rev-parse", "HEAD"), head);
+    assert.equal(git("tag", "--list"), "v1.0.0");
+  });
+
+  it("previews the first pkl release without creating its changelog", () => {
+    const { prepare, git } = fixture({ files: PKL_UNIT_FILES });
+
+    const result = prepare("--dry-run", "--unit", "pkl", "--version", "1.0.0");
+
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stdout, /# Dry run: pkl 1\.0\.0/);
+    assert.match(result.stdout, /Would write: pkl\/CHANGELOG\.md\n/);
+    assert.match(result.stdout, /\* \*\*pkl:\*\* baseline/);
+    assert.equal(git("status", "--porcelain"), "");
+  });
+
   it("refreshes bun.lock when a workspace package changed version", () => {
     const { prepare, calls } = fixture({
       files: {
