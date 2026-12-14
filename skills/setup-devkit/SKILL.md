@@ -192,6 +192,8 @@ Target, in `AGENTS.md` or `CLAUDE.md`, whichever the repository has (`AGENTS.md`
 
 A worktree or landing script of the repository's own is replaced only after step 2 listed what it does beyond `devkit worktree add`, `devkit worktree remove`, and `devkit land`, and the maintainer agreed; commands it runs in a new or removed worktree map to `setup` and `teardown` in `devkit.toml` (`docs/reference/worktree.md`).
 
+**On a devkit upgrade**, if the repository keeps a `devkit land` wrapper, run “Test a land wrapper” in `docs/reference/land.md` against the upgraded installation. Require a passing preview before landing and include its output in step 4.
+
 **After commit** (or immediately if area 6 needs no commit), run `<pm> exec devkit worktree add --base HEAD` from the setup checkout. Verify that `<repository>-wtN` starts at the setup commit and has its dependencies installed, if any. If `--base` is unavailable, use plain `worktree add` when `HEAD` matches `main`; otherwise defer the check until landing.
 
 Remove only the worktree this check created, from the main checkout with `<pm> exec devkit worktree remove <N>`. If `main` lacks the setup commit, leave cleanup open until it contains that commit. Report the path, number and remaining command; never use `--force` for this check.

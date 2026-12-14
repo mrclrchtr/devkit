@@ -210,6 +210,53 @@ devkit land --expect 2 --each "pnpm typecheck" -- pnpm verify
 devkit land -- "bun run lint && bun run test"
 ```
 
+## Test a land wrapper
+
+Run the real wrapper against the installed devkit in your tooling contract
+suite, including on dependency-only updates. For example, run
+`sh test/land-wrapper.sh` from the project root and fail the suite on a
+nonzero exit. Adapt the runtime, script path and fixture files to your
+wrapper. The absolute path lets it resolve the project's dependencies
+while running Git in the fixture.
+
+Here `--check probe` is a wrapper option that selects a harmless package
+script. The wrapper must pass its usual devkit options and `--dry-run`
+**before** the check separator `--` and propagate the CLI's output and exit
+status. Use only `--dry-run`: `--plan` can rebase and run hooks.
+
+```sh
+set -eu
+wrapper="$PWD/scripts/land.mjs"
+vars=$(git rev-parse --local-env-vars)
+unset $vars
+export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
+root=$(mktemp -d "${TMPDIR:-/tmp}/land.XXXXXXXX")
+root=$(cd "$root" && pwd)
+trap 'rm -rf "$root"' EXIT
+cd "$root"
+git init -q -b main repo
+git -C repo config user.name "Wrapper test"
+git -C repo config user.email test@example.invalid
+printf '%s\n' '{"scripts":{"probe":"touch checked"}}' >repo/package.json
+git -C repo add package.json
+git -C repo commit -qm "chore: initialize fixture"
+git -C repo worktree add -q -b repo-wt1 ../repo-wt1
+cd repo-wt1
+echo change >README.md
+git add README.md
+git commit -qm "docs: update readme"
+
+node "$wrapper" --dry-run --check probe >../preview || { cat ../preview; exit 1; }
+cat ../preview
+grep -qF 'Dry run complete' ../preview
+test ! -e checked
+```
+
+The completion line distinguishes a real preview from a wrapper that exits
+early. To verify the test once on v3, temporarily add `--allow-rebase` to
+the wrapper's devkit arguments **before** `--`. Expect a nonzero exit naming
+that option, then remove it and rerun. After `--` it belongs to the check.
+
 ## `devkit land stats`
 
 `devkit land stats [--days <n>]` summarizes attempts that finished in the
