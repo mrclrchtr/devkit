@@ -20,8 +20,8 @@ You are the editor: git-cliff writes a commit list, you turn it into notes the u
 3. Pick the unit. List each unit's commits since its latest tag:
 
    ```sh
-   git log --format='%h %s' "$(git describe --tags --abbrev=0 --match 'v[0-9]*')..HEAD" -- . ':(exclude)pkl'
-   tag=$(git describe --tags --abbrev=0 --match 'pkl-v[0-9]*' 2>/dev/null); git log --format='%h %s' ${tag:+"$tag"..}HEAD -- pkl
+   git log --format='%h %s%n%b' "$(git describe --tags --abbrev=0 --match 'v[0-9]*')..HEAD" -- . ':(exclude)pkl'
+   tag=$(git describe --tags --abbrev=0 --match 'pkl-v[0-9]*' 2>/dev/null); git log --format='%h %s%n%b' ${tag:+"$tag"..}HEAD -- pkl
    ```
 
    A unit is releasable when its list has a `feat`, `fix`, `perf`, or `revert` commit, or a breaking one (`!` or a `BREAKING CHANGE:` footer). A commit that changes both `pkl/` and other files counts for both. Release the unit the user named. When the user named none and both are releasable, release npm and offer pkl once npm is complete, starting again at step 1.1 for it; one Release Commit releases one unit. When neither is releasable, report that and stop.
@@ -72,17 +72,32 @@ Done when every commit in the unit's list from step 1.3 is covered by a bullet o
 
 ## 3. Review with the user
 
-Show the unit, the version, the commit range, the curated section in full, `git status --short`, and `git diff --stat` (a unit's first release creates its changelog untracked). Pushing publishes: to npm, or the Pkl package that every importing repository receives through Renovate. Apply requested edits and show the result again.
+Stage only the unit's files: `git add -- CHANGELOG.md package.json` for npm or `git add -- pkl/CHANGELOG.md` for pkl. Stop on unrelated changes, including staged or untracked files. Record `git rev-parse HEAD` and `git write-tree` as the review base and tree. Inspect `git diff <base> <tree>` and read the curated section from that snapshot (`git show <tree>:<changelog>`).
 
-Done when the user answered an explicit yes to the shown state.
+Show the unit, version, commit range, full curated section, `git status --short`, and `git diff --stat <base> <tree>`. Pushing publishes to npm or releases the Pkl package that importing repositories receive through Renovate. After requested edits, repeat this step.
+
+Done when the user explicitly approves this base and tree.
 
 ## 4. Commit and push
 
-1. Commit with hooks enabled and push in the same shell call, so the push starts only after the commit exists; add `--allow-empty` when a re-prepare left nothing to commit:
-   - npm: `git add -A && git commit -m "chore: release X.Y.Z" && git push origin main`
-   - pkl: `git add -A && git commit -m "chore(pkl): release X.Y.Z" && git push origin main`
-2. When the push is rejected because `origin/main` has new commits, `git fetch origin` and read them with `git log --format='%h %s' HEAD..origin/main`:
-   - None is releasable for the unit (step 1.3): `git rebase origin/main`, wait for the CI of the new base with `node bin/devkit.mjs github run watch --commit "$(git rev-parse origin/main)"`, and push again.
+1. In one shell call, substitute the recorded hashes (never recompute them for the assignments). Use `chore(pkl): release X.Y.Z` for pkl. Keep hooks enabled; add `--allow-empty` only for an empty re-prepare.
+
+   ```sh
+   base='<review base>'
+   tree='<review tree>'
+   test "$(git rev-parse HEAD)" = "$base" &&
+     test "$(git write-tree)" = "$tree" &&
+     git diff --quiet &&
+     git commit -m "chore: release X.Y.Z" &&
+     release=$(git rev-parse HEAD) &&
+     test "$(git rev-parse "$release^")" = "$base" &&
+     test "$(git rev-parse "$release^{tree}")" = "$tree" &&
+     git push origin "$release:refs/heads/main"
+   ```
+
+   On a mismatch before commit, return to step 3. If the committed base or tree differs, show the actual commit and its diff as in step 3. Push that exact commit only after a fresh yes.
+2. When the push is rejected because `origin/main` has new commits, `git fetch origin` and read them with `git log --format='%h %s%n%b' HEAD..origin/main`:
+   - None is releasable for the unit (step 1.3): `git rebase origin/main`, wait for the CI of the new base with `node bin/devkit.mjs github run watch --commit "$(git rev-parse origin/main)"`, then show the rebased commit as in step 3. Push its exact SHA only after a fresh yes.
    - One is: keep the curated section from `git show HEAD:<changelog>`, drop the Release Commit with `git reset --keep origin/main`, and go back to step 1.4. Curate the saved notes plus the new commits, and show the result again in step 3.
 
 Done when `git rev-parse origin/main` prints the Release Commit and its subject is exactly the one above.
@@ -93,8 +108,19 @@ Done when `git rev-parse origin/main` prints the Release Commit and its subject 
 2. Success for **npm**: confirm `gh release view vX.Y.Z --json url`, then wait for npm, which can lag a few minutes:
 
    ```sh
-   until [ "$(npm view @mrclrchtr/devkit version --prefer-online)" = X.Y.Z ]; do sleep 30; done
+   for attempt in 1 2 3 4 5 6 7 8 9 10 11; do
+     version=$(npm view @mrclrchtr/devkit version --prefer-online --fetch-retries=0 --fetch-timeout=10000) || {
+       echo "npm registry query failed" >&2
+       exit 1
+     }
+     if [ "$version" = X.Y.Z ]; then echo "$version"; exit 0; fi
+     if [ "$attempt" != 11 ]; then sleep 30; fi
+   done
+   echo "npm confirmation timed out: expected X.Y.Z, latest was $version" >&2
+   exit 2
    ```
+
+   Give the shell call a 7-minute timeout. On error or timeout, report the confirmed GitHub release URL and the unconfirmed npm version separately, include the diagnostic and stop.
 
    Success for **pkl**: the `publish` job is skipped. Confirm the release is published and carries the four package files `devkit@X.Y.Z`, `devkit@X.Y.Z.sha256`, `devkit@X.Y.Z.zip`, and `devkit@X.Y.Z.zip.sha256`:
 
@@ -117,7 +143,7 @@ Done when `git rev-parse origin/main` prints the Release Commit and its subject 
    Report the release URL.
 3. Failure: from the excerpts the watch printed (`node bin/devkit.mjs github run failures <id>` prints them again), classify the failure as code or transient, and propose the matching row of the recovery table in `docs/release.md`. A pkl release left as a draft or without all four files is finished by `release_sha`; `publish_tag` takes only npm tags.
 
-Done when the run is green and the release is complete (npm: `gh release view vX.Y.Z` succeeds and `npm view @mrclrchtr/devkit version` prints X.Y.Z; pkl: `draft=false`, all four files listed, and the scratch `hk validate` printed `exit=0`), or when a recovery row is proposed to the user.
+Done when the run is green and the release is complete (npm: `gh release view vX.Y.Z` succeeds and `npm view @mrclrchtr/devkit version` prints X.Y.Z; pkl: `draft=false`, all four files listed, and the scratch `hk validate` printed `exit=0`), or when a recovery row or an unconfirmed npm result is reported to the user.
 
 ## Watching a run
 
