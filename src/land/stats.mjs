@@ -3,6 +3,7 @@ import { join } from "node:path";
 
 import { git } from "../git.mjs";
 import { plural } from "../text.mjs";
+import { isMetric } from "./metrics.mjs";
 
 export const USAGE = "Usage: devkit land stats [--days <n>]";
 const HISTORY = "devkit-land.jsonl";
@@ -126,5 +127,27 @@ export function landStats(argv, log = console.log) {
       .filter((row) => row.selection === selection)
       .flatMap((row) => row.checksMs);
     if (runs.length) log(summarize(`Check (${selection})`, runs));
+  }
+  const reports = entries.flatMap((row) =>
+    Array.isArray(row.metrics)
+      ? row.metrics.filter(isMetric).map((metric) => ({ row, metric }))
+      : [],
+  );
+  for (const [name, group] of Map.groupBy(reports, ({ metric }) => metric.name)) {
+    const executed = group.filter(({ metric }) => !metric.reused);
+    log(
+      summarize(
+        `${name} (reused ${group.length - executed.length}) executed`,
+        executed.map(({ metric }) => metric.durationMs),
+      ),
+    );
+    // A retry or repeated label must not count the same landing twice.
+    const attempts = new Set(group.map(({ row }) => row));
+    log(
+      summarize(
+        `Elapsed with ${name}`,
+        Array.from(attempts, (row) => row.elapsedMs),
+      ),
+    );
   }
 }

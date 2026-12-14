@@ -121,6 +121,63 @@ describe("devkit land stats", () => {
     assert.match(report.stdout, /Check \(override\): n=2/);
   });
 
+  it("accepts only safe check reports, separates reuse and removes the private file on failure", () => {
+    const { main, land } = fixture();
+    const result = land(
+      { env: { DEVKIT_LAND_METRICS_FILE: "inherited" } },
+      "--each",
+      'test -z "$DEVKIT_LAND_METRICS_FILE"',
+      "--",
+      process.execPath,
+      "-e",
+      `
+        const fs = require("node:fs");
+        const path = process.env.DEVKIT_LAND_METRICS_FILE;
+        console.log("metrics-path=" + path);
+        if (fs.statSync(path).mode & 0o077) process.exit(2);
+        const write = (fields) => fs.appendFileSync(path, JSON.stringify({
+          name: "test:unit.v2_linux-x", durationMs: 1200, reused: false, ...fields
+        }) + "\\n");
+        write({other: "secret"});
+        write({name: "unsafe command"});
+        write({name: "x".repeat(81)});
+        write({durationMs: -1});
+        write({durationMs: 0.1});
+        write({reused: "false"});
+        fs.appendFileSync(path, "broken\\n");
+        write({reused: true, durationMs: 9999});
+        write({name: "suite:full", durationMs: 1700});
+        process.exit(1);
+      `,
+    );
+    assertStatus(result, 1);
+    const path = result.stdout.match(/^metrics-path=(.+)$/m)?.[1];
+    assert.ok(path);
+    assert.equal(existsSync(path), false);
+    const raw = readFileSync(join(main, ".git", "devkit-land.jsonl"), "utf8");
+    assert.doesNotMatch(raw, /secret|unsafe|devkit-land-/);
+    assert.equal(JSON.parse(raw).metrics.length, 3);
+    const report = land("stats");
+    assertStatus(report, 0);
+    assert.match(report.stdout, /test:unit\.v2_linux-x \(reused 1\) executed: n=1, mean 1\.200s/);
+    assert.match(report.stdout, /Elapsed with test:unit\.v2_linux-x: n=1/);
+    assert.match(report.stdout, /Elapsed with suite:full: n=1/);
+  });
+
+  it("discards oversized reports without failing a successful check", () => {
+    const { main, land, feature, head } = fixture();
+    const result = land(
+      "--",
+      'echo "metrics-path=$DEVKIT_LAND_METRICS_FILE"; head -c 262145 /dev/zero >> "$DEVKIT_LAND_METRICS_FILE"',
+    );
+    assertStatus(result, 0);
+    assert.match(result.stderr, /over 256 KiB/);
+    assert.equal(head(main), head(feature));
+    const path = result.stdout.match(/^metrics-path=(.+)$/m)?.[1];
+    assert.ok(path);
+    assert.equal(existsSync(path), false);
+  });
+
   it("limits the window by completion time and ignores damaged records", () => {
     const { main, land, head } = fixture();
     const before = head(main);

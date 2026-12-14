@@ -232,6 +232,29 @@ can leave missing data; recording failures only warn. Stats skips malformed
 records with a warning. History stays local until you remove the file;
 it never decides whether a check runs.
 
+### Reporting individual checks
+
+Only the final check command receives `DEVKIT_LAND_METRICS_FILE`, the absolute
+path of a private temporary file shared across retries of that land. Reporting
+is optional: if the variable is set, append one JSON object per line before
+the check exits. Ignore write errors; metrics must never decide the check result.
+
+```json
+{"name":"tests:unit","durationMs":1250,"reused":false}
+{"name":"lint","durationMs":0,"reused":true}
+```
+
+Use non-sensitive labels, never commands or secrets. Names must match
+`^[A-Za-z0-9:._-]{1,80}$`, durations are nonnegative safe integers in
+milliseconds, and `reused` is a boolean. Devkit ignores invalid lines and
+extra fields. Keep reports below 256 KiB per land. Devkit discards larger
+reports and removes the temporary file on completion, including failure.
+
+Stats shows reuse counts and timings of executed checks per name. It also
+shows the elapsed time of whole land attempts reporting that name, once
+per attempt even for repeated names. Report a summary label such as
+`verify:full` to compare modes. Groups can overlap; do not sum them.
+
 ## Reusing service checks after a rebase
 
 Pass the repository's full retry command to `devkit land` with

@@ -84,6 +84,7 @@ import {
   MainMovedError,
 } from "./fast-forward.mjs";
 import { acquireLandLock } from "./lock.mjs";
+import { collectMetrics, openMetrics } from "./metrics.mjs";
 import { undoneBaseCommits } from "./revert-guard.mjs";
 import { recordLand } from "./stats.mjs";
 import { runStep, stopReason } from "./step.mjs";
@@ -402,12 +403,15 @@ export function failureSummary(output, pattern) {
 // Streams the check's output and keeps its end, so the error can repeat what
 // failed. The pipes hide the terminal from the check, so a terminal run keeps
 // its colors through FORCE_COLOR.
-async function runCheck(check, failurePattern, timeout) {
+async function runCheck(check, failurePattern, timeout, metrics) {
+  const env = { ...process.env };
+  if (process.stdout.isTTY) env.FORCE_COLOR = "1";
+  if (metrics) env.DEVKIT_LAND_METRICS_FILE = metrics.path;
   const result = await runStep(check[0], check.slice(1), {
     shell: check.length === 1,
     timeoutMs: timeout * 60_000,
     stdin: "inherit",
-    env: process.stdout.isTTY ? { ...process.env, FORCE_COLOR: "1" } : process.env,
+    env,
     echo: true,
   });
   if (result.error) {
@@ -511,7 +515,7 @@ async function rebaseCheckAndFastForward(options, log, attemptStats) {
     attemptStats.outcome = "check";
     const started = performance.now();
     try {
-      await runCheck(check, failurePattern, timeout).catch(checkFailure);
+      await runCheck(check, failurePattern, timeout, options.metrics).catch(checkFailure);
     } finally {
       attemptStats.checksMs.push(Math.round(performance.now() - started));
     }
@@ -833,14 +837,17 @@ async function runLand(options, log, common, stats) {
     stats.lockMs = Math.round(performance.now() - waiting);
   }
   let issues;
+  let metrics;
   try {
+    if (!options.plan) metrics = openMetrics(common);
     issues = await rebaseCheckAndFastForward(
-      { ...options, base, check, each, failurePattern, timeout, branch, target, allow },
+      { ...options, base, check, each, failurePattern, timeout, branch, target, allow, metrics },
       log,
       stats,
     );
   } finally {
     release();
+    if (metrics) stats.metrics = collectMetrics(metrics);
   }
   if (issues === null) {
     log(`✓ Plan complete. Check skipped; ${MAIN} not fast-forwarded.`);

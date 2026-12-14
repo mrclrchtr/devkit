@@ -151,6 +151,8 @@ const USAGE = [
 const HELP = ["--help", "-h"];
 
 const argv = process.argv.slice(2);
+// A nested land must not pass the outer check's file to its hooks or checks.
+if (argv[0] === "land") delete process.env.DEVKIT_LAND_METRICS_FILE;
 try {
   if (argv.length === 0 || HELP.includes(argv[0])) {
     console.log(USAGE);
