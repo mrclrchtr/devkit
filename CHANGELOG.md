@@ -1,5 +1,22 @@
 # Changelog
 
+## [3.0.0](https://github.com/mrclrchtr/devkit/compare/v2.0.0...v3.0.0) (2026-12-14)
+
+`devkit land` now rebases automatically, expects one commit by default, and reports landing times and outcomes across local worktrees.
+
+**Hook Baseline:** `pkl-v2.3.2` at release time. [Check for newer releases](https://github.com/mrclrchtr/devkit/blob/main/pkl/CHANGELOG.md).
+
+### ⚠ BREAKING CHANGES
+
+- Remove `--allow-rebase` from wrappers and CI. `devkit land` now rebases onto local `main` and retries if new commits prevent a fast-forward. Even `--plan` can rewrite your branch. Use `--dry-run` for a read-only preview.
+- Run checks that a rebase could invalidate inside `devkit land`. If a prior check or review depends on the exact base, pass `--no-rebase`. This requires an up-to-date branch, stops if `main` moves, and cannot be combined with `--each` or `land.each`.
+- For multiple commits, pass `--expect <n>` to `devkit land`, including with `--plan`. Both now expect one commit unless you specify a count. `--dry-run` still previews any number by default.
+
+### `devkit land stats`
+
+- See where landing takes time and why attempts fail across local worktrees. The report covers the last 14 days by default, including lock wait times and final check durations. Use `--days <n>` to change the window.
+- To see timings and reuse counts for individual checks, have your final check command append one JSON object per check to `DEVKIT_LAND_METRICS_FILE`. [Reporting format](https://github.com/mrclrchtr/devkit/blob/v3.0.0/docs/reference/land.md#reporting-individual-checks).
+
 ## [2.0.0](https://github.com/mrclrchtr/devkit/compare/v1.7.0...v2.0.0) (2026-12-13)
 
 Devkit now protects checks run before landing, previews landings and releases, and reports worktree and CI results as JSON.
