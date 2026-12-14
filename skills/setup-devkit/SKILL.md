@@ -159,7 +159,10 @@ Run hk through `mise exec --`. Before the area 4 commit:
 4. No step in `steps` reads only the index, except the baseline's `gitleaks`: a passing run does not show a step that checked nothing.
 5. `hk check --all` passes.
 6. `mise run hooks` installs the Git hooks including pre-push (look for active registrations with `git hook list <event>`, or executable hook files on older Git).
-7. Test the installed hook with `git hook run commit-msg -- <file>` using a temporary message file. Verify that commitlint rejects `ci!: test` and accepts `feat: test`, then delete the file. A missing hook or execution error is not a rejection.
+7. Use a temporary message file for both probes. Require a nonzero exit and the named diagnostic for each rejection: a repository hook can fail before commitlint runs.
+   - **Baseline rule:** `<pm> exec devkit commit-msg <file>` rejects `ci!: test` with `breaking-type-enum`.
+   - **Installed hook:** `git hook run commit-msg -- <file>` rejects `not a conventional commit` with commitlint's `type-empty` diagnostic and accepts `feat: test`.
+   Delete the file even if a probe fails.
 8. When available, `<pm> exec devkit doctor` exits 0. Report warnings separately; resolve an `lsof` warning before removing a worktree in area 6.
 
 **After commit** (or immediately if area 4 needs no commit), run both range checks. If `HEAD` has no parent, retry after the next commit; report both as open if there is still no parent at the end of setup.
