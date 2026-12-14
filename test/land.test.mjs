@@ -92,6 +92,76 @@ function fixture({ repository = "main", worktree = "feature", branch = "feature"
   return { main, feature, git, commit, land, landAsync, head };
 }
 
+describe("devkit land stats", () => {
+  it("shares only real attempts across worktrees without retaining commands or output", () => {
+    const { main, land } = fixture();
+    const history = join(main, ".git", "devkit-land.jsonl");
+    for (const mode of ["--plan", "--dry-run"]) assertStatus(land(mode, "--", "true"), 0);
+    assert.match(land("stats").stdout, /last 14 days: 0/);
+    assert.equal(existsSync(history), false);
+
+    assertStatus(land("--", "echo sensitive; exit 1"), 1);
+    assertStatus(land("--", "true"), 0);
+    const raw = readFileSync(history, "utf8");
+    assert.doesNotMatch(raw, /sensitive|exit 1|echo/);
+    const rows = raw
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line));
+    assert.deepEqual(
+      rows.map((row) => row.worktree),
+      ["feature", "feature"],
+    );
+    const report = devkit(main, isolatedEnv(), "land", "stats", "--days", "14");
+    assertStatus(report, 0);
+    assert.match(report.stdout, /last 14 days: 2/);
+    assert.match(report.stdout, /Worktree "feature": n=2/);
+    assert.match(report.stdout, /failed: check: n=1/);
+    assert.match(report.stdout, /landed: n=1/);
+    assert.match(report.stdout, /Check \(override\): n=2/);
+  });
+
+  it("limits the window by completion time and ignores damaged records", () => {
+    const { main, land, head } = fixture();
+    const before = head(main);
+    const history = join(main, ".git", "devkit-land.jsonl");
+    const rows = [1, 2, 4, 9, 100].map((n) =>
+      JSON.stringify({
+        finished: Date.now() - n * 86_400_000,
+        outcome: "landed",
+        mainMoved: false,
+        elapsedMs: n * 1000,
+        lockMs: 0,
+        selection: "configured",
+        checksMs: [n * 500],
+      }),
+    );
+    const raw = [...rows, "broken"].join("\n");
+    writeFileSync(history, raw);
+    const report = land("stats", "--days", "10");
+    assertStatus(report, 0);
+    assert.match(report.stdout, /Elapsed: n=4, mean 4.000s, median 3.000s, p90 9.000s/);
+    assert.match(report.stdout, /Check \(configured\): n=4, mean 2.000s/);
+    assert.match(report.stderr, /Skipped 1 invalid/);
+    assertStatus(land("stats", "--days", "0"), 1);
+    assert.equal(readFileSync(history, "utf8"), raw);
+    assert.equal(head(main), before);
+  });
+
+  it("warns without changing a landing when history is unavailable", () => {
+    const { main, feature, land, head } = fixture();
+    mkdirSync(join(main, ".git", "devkit-land.jsonl"));
+    const result = land("--", "true");
+    assertStatus(result, 0);
+    assert.match(result.stderr, /Cannot append/);
+    assert.equal(head(main), head(feature));
+    const report = land("stats");
+    assertStatus(report, 1);
+    assert.match(report.stderr, /Cannot read/);
+    assert.equal(head(main), head(feature));
+  });
+});
+
 describe("devkit land", () => {
   it("lands checked commits by fast-forwarding main in its worktree", () => {
     const { main, feature, commit, land, head, git } = fixture();
@@ -237,6 +307,10 @@ describe("devkit land", () => {
     );
     assert.equal(head(main), head(feature));
     assert.equal(git(main, "log", "--format=%s", "-2"), "feat: change a.txt\nfeat: b");
+    const report = land("stats");
+    assert.match(report.stdout, /Main moved during 1 attempt/);
+    assert.match(report.stdout, /landed: n=1/);
+    assert.match(report.stdout, /Check \(override\): n=2/);
   });
 
   it("stops when main still moves after the last retry and names the commits that arrived", () => {
@@ -304,6 +378,13 @@ describe("devkit land", () => {
     assert.ok(result.stderr.includes(base));
     assert.ok(result.stderr.includes(head(other)));
     assert.equal(head(main), head(other));
+    const rows = readFileSync(join(main, ".git", "devkit-land.jsonl"), "utf8")
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line));
+    const refused = rows.find((row) => row.outcome === "main-moved");
+    assert.ok(refused.lockMs >= 400);
+    assert.deepEqual(refused.checksMs, []);
     assert.equal(head(feature), tip);
     assert.equal(existsSync(join(feature, "ran")), false);
   });

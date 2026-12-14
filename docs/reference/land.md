@@ -210,6 +210,28 @@ devkit land --expect 2 --each "pnpm typecheck" -- pnpm verify
 devkit land -- "bun run lint && bun run test"
 ```
 
+## `devkit land stats`
+
+`devkit land stats [--days <n>]` summarizes attempts that finished in the
+last `n` × 24 hours (positive integer, default 14) across all local worktrees.
+The report shows elapsed time overall, by worktree and by outcome, Land Lock acquisition
+time for attempts that reached it, and final check duration by selection
+(`configured` for `land.check`, `override` for a command after `--`).
+Times are in seconds, with sample count, mean, median and nearest-rank p90.
+Failures name the stage or reason. A branch already behind at startup is
+distinct from a detected move of `main` during an attempt. A retry inside
+one land counts as another check run, not another attempt. Separate
+invocations are never linked. Only the check knows which steps it reused;
+devkit does not infer that from timings or output.
+
+After argument parsing, each real land records one line on completion in
+`devkit-land.jsonl` in the Git common directory, including the worktree
+directory name when available, not commands, output or full paths.
+Plans and dry runs never write history. A killed process or failed write
+can leave missing data; recording failures only warn. Stats skips malformed
+records with a warning. History stays local until you remove the file;
+it never decides whether a check runs.
+
 ## Reusing service checks after a rebase
 
 Pass the repository's full retry command to `devkit land` with

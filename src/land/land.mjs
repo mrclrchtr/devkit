@@ -76,9 +76,16 @@ import { indent, plural, tail } from "../text.mjs";
 import { worktreeBranch } from "../worktree/worktree.mjs";
 import { blockedCommand, closeCommand, closedIssues, issueName } from "./closing-refs.mjs";
 import { dirtyLines, statusEntries } from "./dirty.mjs";
-import { assertMain, assertMergeReady, currentMain, fastForward } from "./fast-forward.mjs";
+import {
+  assertMain,
+  assertMergeReady,
+  currentMain,
+  fastForward,
+  MainMovedError,
+} from "./fast-forward.mjs";
 import { acquireLandLock } from "./lock.mjs";
 import { undoneBaseCommits } from "./revert-guard.mjs";
+import { recordLand } from "./stats.mjs";
 import { runStep, stopReason } from "./step.mjs";
 
 const MAIN = "main";
@@ -438,7 +445,7 @@ function fastForwardError(target, checked, merge) {
  * while `main` moved during the check and retries are left. Returns the issues
  * the landed messages close, or null for a plan.
  */
-async function rebaseCheckAndFastForward(options, log) {
+async function rebaseCheckAndFastForward(options, log, attemptStats) {
   const { check, each, allowUndo, failurePattern, retries, timeout, branch, target, allow } =
     options;
   // A retry rebases again; name each small reverted commit only once.
@@ -459,6 +466,7 @@ async function rebaseCheckAndFastForward(options, log) {
   }
   for (let attempt = 0; ; attempt++) {
     if (base) assertMain(base);
+    attemptStats.outcome = "rebase";
     if (!base) {
       const incoming = git(["rev-list", "--count", `HEAD..${MAIN}`]);
       assertKeptUntouched(allow);
@@ -468,6 +476,7 @@ async function rebaseCheckAndFastForward(options, log) {
       await rebase(each, timeout, Number(git(["rev-list", "--count", `${MAIN}..HEAD`])));
     }
 
+    attemptStats.outcome = "revert-guard";
     if (!allowUndo) {
       const undone = undoneBaseCommits(MAIN);
       if (undone.refused.length > 0) {
@@ -491,6 +500,7 @@ async function rebaseCheckAndFastForward(options, log) {
       }
     }
 
+    attemptStats.outcome = "pre-commit";
     await runPreCommit(timeout, log).catch(checkFailure);
     assertClean("after the pre-commit steps", allow);
     if (base) assertMain(base);
@@ -498,7 +508,14 @@ async function rebaseCheckAndFastForward(options, log) {
 
     const checked = git(["rev-parse", "HEAD"]);
     log(`→ check: ${check.join(" ")}`);
-    await runCheck(check, failurePattern, timeout).catch(checkFailure);
+    attemptStats.outcome = "check";
+    const started = performance.now();
+    try {
+      await runCheck(check, failurePattern, timeout).catch(checkFailure);
+    } finally {
+      attemptStats.checksMs.push(Math.round(performance.now() - started));
+    }
+    attemptStats.outcome = "post-check";
     if (base) assertMain(base);
     if (git(["rev-parse", "HEAD"]) !== checked) {
       throw new Error(`HEAD moved during the check; ${MAIN} unchanged. Run land again.`);
@@ -516,6 +533,7 @@ async function rebaseCheckAndFastForward(options, log) {
         `${target} no longer has ${MAIN} checked out; ${MAIN} unchanged. Restore the checkout and run land again.`,
       );
     }
+    attemptStats.outcome = "fast-forward";
     log(`→ fast-forward ${MAIN} in ${target}`);
     if (base && runGit(["merge-base", "--is-ancestor", base, checked]).status !== 0) {
       throw new Error(
@@ -525,10 +543,15 @@ async function rebaseCheckAndFastForward(options, log) {
     const merge = base
       ? await fastForward(target, base, checked, log)
       : runGit(["-C", target, "merge", "--ff-only", checked]);
-    if (merge.status === 0) return closedIssues(messages.split("\0"));
+    if (merge.status === 0) {
+      attemptStats.outcome = "landed";
+      return closedIssues(messages.split("\0"));
+    }
     if (base || runGit(["merge-base", "--is-ancestor", MAIN, checked]).status === 0) {
       throw fastForwardError(target, checked, merge);
     }
+    attemptStats.mainMoved = true;
+    attemptStats.outcome = "main-moved";
     const arrived = git(["log", "--oneline", "--reverse", `${checked}..${MAIN}`]);
     const moved = `${MAIN} moved during the check; these commits arrived:\n${indent(arrived)}`;
     if (attempt === retries) {
@@ -647,8 +670,7 @@ const real = (path) => (existsSync(path) ? realpathSync(path) : path);
  * files of another folder, often a linked worktree that is gone by now. Only a
  * Git directory `<dir>/.git` is checked, whose checkout is `<dir>`.
  */
-function sharedConfigDamage() {
-  const common = git(["rev-parse", "--path-format=absolute", "--git-common-dir"]);
+function sharedConfigDamage(common) {
   if (basename(common) !== ".git") return [];
   const checkout = dirname(common);
   const config = join(common, "config");
@@ -687,7 +709,30 @@ function checkCommits(log) {
 }
 
 export async function land(argv, log = console.log) {
+  const started = performance.now();
   const options = parse(argv);
+  const common = git(["rev-parse", "--path-format=absolute", "--git-common-dir"]);
+  const stats = {
+    outcome: "preflight",
+    mainMoved: false,
+    selection: options.check ? "override" : "configured",
+    checksMs: [],
+    lockMs: null,
+  };
+  try {
+    await runLand(options, log, common, stats);
+  } catch (error) {
+    if (error instanceof MainMovedError || error.cause instanceof MainMovedError) {
+      stats.mainMoved = true;
+      stats.outcome = "main-moved";
+    }
+    throw error;
+  } finally {
+    if (!options.plan && !options.dryRun) recordLand(common, stats, started);
+  }
+}
+
+async function runLand(options, log, common, stats) {
   const defaults = loadConfig().land;
   const check = options.check ?? [defaults.check];
   if (!check[0]?.trim()) {
@@ -707,7 +752,7 @@ export async function land(argv, log = console.log) {
       `Run land on a worktree branch other than ${MAIN}, not ${branch || "a detached HEAD"}.`,
     );
   }
-  const damage = sharedConfigDamage();
+  const damage = sharedConfigDamage(common);
   if (damage.length > 0) {
     throw new Error(
       [
@@ -717,6 +762,8 @@ export async function land(argv, log = console.log) {
     );
   }
   const base = options.noRebase ? currentMain() : undefined;
+  const worktree = git(["rev-parse", "--show-toplevel"]);
+  stats.worktree = basename(worktree);
   const target = worktreeOf(MAIN);
   if (!target) throw new Error(`No worktree has ${MAIN} checked out.`);
   const allow = defaults["allow-dirty"] ?? [];
@@ -741,6 +788,7 @@ export async function land(argv, log = console.log) {
   }
 
   if (base && runGit(["merge-base", "--is-ancestor", base, "HEAD"]).status !== 0) {
+    stats.outcome = "behind-main";
     throw new Error(
       `${branch} does not contain main at ${base}; main and this branch unchanged. Run git rebase main, rerun verification, then run land again.`,
     );
@@ -775,20 +823,21 @@ export async function land(argv, log = console.log) {
     return;
   }
 
-  const lockPath = join(
-    git(["rev-parse", "--path-format=absolute", "--git-common-dir"]),
-    "devkit-land.lock",
-  );
-  const release = await acquireLandLock(
-    lockPath,
-    { branch, worktree: git(["rev-parse", "--show-toplevel"]), timeout },
-    log,
-  );
+  const lockPath = join(common, "devkit-land.lock");
+  stats.outcome = "lock";
+  const waiting = performance.now();
+  let release;
+  try {
+    release = await acquireLandLock(lockPath, { branch, worktree, timeout }, log);
+  } finally {
+    stats.lockMs = Math.round(performance.now() - waiting);
+  }
   let issues;
   try {
     issues = await rebaseCheckAndFastForward(
       { ...options, base, check, each, failurePattern, timeout, branch, target, allow },
       log,
+      stats,
     );
   } finally {
     release();

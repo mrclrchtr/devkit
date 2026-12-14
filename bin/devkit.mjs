@@ -8,6 +8,7 @@ import { doctor, USAGE as DOCTOR_USAGE } from "../src/doctor.mjs";
 import { runFailures, USAGE as RUN_FAILURES_USAGE } from "../src/github/run-failures.mjs";
 import { runWatch, USAGE as RUN_WATCH_USAGE } from "../src/github/run-watch.mjs";
 import { land, USAGE as LAND_USAGE } from "../src/land/land.mjs";
+import { landStats, USAGE as STATS_USAGE } from "../src/land/stats.mjs";
 import { releaseCreate, USAGE as CREATE_USAGE } from "../src/release/create.mjs";
 import { releasePlanCommand, USAGE as PLAN_USAGE } from "../src/release/plan.mjs";
 import { releasePrepare, USAGE as PREPARE_USAGE } from "../src/release/prepare.mjs";
@@ -59,6 +60,11 @@ const COMMANDS = {
     behindMain,
     BEHIND_USAGE,
     "Compare with local main. --fail exits 1 when behind; --json includes overlapping files.",
+  ],
+  "land stats": [
+    landStats,
+    STATS_USAGE,
+    "Summarize local land attempts across worktrees over the last N days (default 14).",
   ],
   land: [
     land,

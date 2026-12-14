@@ -14,10 +14,12 @@ export function currentMain() {
   return ref.stdout.trim();
 }
 
+export class MainMovedError extends Error {}
+
 export function assertMain(expected) {
   const actual = currentMain();
   if (actual !== expected) {
-    throw new Error(
+    throw new MainMovedError(
       `main moved: expected ${expected}, found ${actual}. Nothing landed. Run git rebase main, rerun verification, then run land again.`,
     );
   }
