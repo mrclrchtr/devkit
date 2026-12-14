@@ -8,7 +8,7 @@
  */
 import { spawnSync } from "node:child_process";
 import { linkSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { setTimeout as sleep } from "node:timers/promises";
+import timers from "node:timers/promises";
 
 const POLL_MS = 500;
 const REPORT_MS = 60_000;
@@ -80,6 +80,10 @@ function tryCreate(path, holder) {
   }
 }
 
+function sameHolder(previous, current) {
+  return previous?.pid === current.pid && previous.since === current.since;
+}
+
 /**
  * Remove the lock of the dead `stale` holder. Renaming first claims the file
  * atomically, so a waiter that saw the same dead holder cannot delete the lock
@@ -94,7 +98,7 @@ function removeStale(path, stale) {
     throw error;
   }
   const found = readHolder(claimed, path);
-  if (found?.pid === stale.pid && found.since === stale.since) {
+  if (sameHolder(found, stale)) {
     rmSync(claimed, { force: true });
     return;
   }
@@ -136,15 +140,18 @@ export async function acquireLandLock(path, { branch, worktree, timeout }, log) 
       continue;
     }
     const waited = Date.now() - started;
-    if (current.pid !== waitedFor || waited - reported >= REPORT_MS) {
-      const minutes = Math.round(waited / 60_000);
+    const minutes = Math.round(waited / 60_000);
+    if (!sameHolder(waitedFor, current)) {
       log(
         `→ wait for ${describe(current)}${minutes > 0 ? ` (waiting ${minutes} min)` : ""}; lock: ${path}`,
       );
-      waitedFor = current.pid;
+      waitedFor = current;
+      reported = waited;
+    } else if (waited - reported >= REPORT_MS) {
+      log(`Waiting: ${minutes} min`);
       reported = waited;
     }
-    await sleep(POLL_MS);
+    await timers.setTimeout(POLL_MS);
   }
   return () => {
     // Remove only the own lock: a waiter may have taken over meanwhile. A lock

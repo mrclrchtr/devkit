@@ -96,8 +96,10 @@ All checks must pass before land updates `main`.
   the checks; the error names the paths. Changes to other paths stay and do
   not block.
 - **Land Lock.** One land per repository runs from the rebase to the
-  fast-forward; another land waits, printing which branch, worktree, and
-  process holds the lock, again every minute. The lock is the file
+  fast-forward. A waiting land prints the branch, worktree, and process
+  holding the lock when it starts waiting and whenever the holder changes.
+  While the holder stays the same, it prints only the total time spent
+  waiting each minute (for example, `Waiting: 8 min`). The lock is the file
   `devkit-land.lock` in the Git common directory
   (`git rev-parse --git-common-dir`), shared by all worktrees. Every land
   releases it when it ends, also when it fails. A land takes over the lock of a

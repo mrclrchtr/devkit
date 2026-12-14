@@ -14,6 +14,7 @@ import { describe, it } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 
 import { failureSummary } from "../src/land/land.mjs";
+import { acquireLandLock } from "../src/land/lock.mjs";
 import { assertStatus, bin, devkit, isolatedEnv, standIn, temporaryDirectory } from "./helpers.mjs";
 
 // Enough distinct lines for the revert guard to judge a commit.
@@ -612,6 +613,49 @@ describe("devkit land", () => {
       assert.equal(existsSync(join(main, "..", "merged")), false);
     });
   }
+
+  it("shortens repeated lock reports and keeps total wait time across holders", async (t) => {
+    const lock = join(temporaryDirectory("devkit-lock-"), "land.lock");
+    function hold(pid, branch, since) {
+      writeFileSync(lock, JSON.stringify({ pid, branch, worktree: `/${branch}`, since }));
+    }
+
+    hold(process.pid, "first");
+    const messages = [];
+    // Keep simulated lock times after the real process start reported by ps.
+    t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: Date.UTC(2099, 0, 1) });
+    const pending = acquireLandLock(lock, { branch: "mine", worktree: "/mine" }, (message) =>
+      messages.push(message),
+    );
+
+    async function advance(ms) {
+      t.mock.timers.tick(ms);
+      // Let the lock loop finish its poll and schedule the next one.
+      await new Promise((resolve) => setImmediate(resolve));
+    }
+
+    await advance(60_000);
+    await advance(60_000);
+    hold(process.ppid, "second");
+    await advance(500);
+    hold(process.ppid, "third", new Date().toISOString());
+    await advance(500);
+    await advance(60_000);
+    rmSync(lock);
+    t.mock.timers.tick(500);
+    const release = await pending;
+    release();
+
+    assert.equal(messages.length, 6, messages.join("\n"));
+    assert.match(messages[0], /→ wait for the land of first in \/first .*; lock: /);
+    assert.deepEqual(messages.slice(1, 3), ["Waiting: 1 min", "Waiting: 2 min"]);
+    assert.match(
+      messages[3],
+      /→ wait for the land of second in \/second .*\(waiting 2 min\); lock: /,
+    );
+    assert.match(messages[4], /→ wait for the land of third in \/third /);
+    assert.equal(messages[5], "Waiting: 3 min");
+  });
 
   it("waits for the land lock of a running land and releases its own", async () => {
     const { main, feature, landAsync, head } = fixture();
