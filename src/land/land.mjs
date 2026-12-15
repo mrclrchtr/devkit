@@ -452,6 +452,10 @@ function fastForwardError(target, checked, merge) {
 async function rebaseCheckAndFastForward(options, log, attemptStats) {
   const { check, each, allowUndo, failurePattern, retries, timeout, branch, target, allow } =
     options;
+  function begin(phase) {
+    attemptStats.outcome = phase;
+    options.phase(phase);
+  }
   // A retry rebases again; name each small reverted commit only once.
   const noticed = new Set();
   const { base } = options;
@@ -470,8 +474,8 @@ async function rebaseCheckAndFastForward(options, log, attemptStats) {
   }
   for (let attempt = 0; ; attempt++) {
     if (base) assertMain(base);
-    attemptStats.outcome = "rebase";
     if (!base) {
+      begin("rebase");
       const incoming = git(["rev-list", "--count", `HEAD..${MAIN}`]);
       assertKeptUntouched(allow);
       log(
@@ -480,8 +484,8 @@ async function rebaseCheckAndFastForward(options, log, attemptStats) {
       await rebase(each, timeout, Number(git(["rev-list", "--count", `${MAIN}..HEAD`])));
     }
 
-    attemptStats.outcome = "revert-guard";
     if (!allowUndo) {
+      begin("revert-guard");
       const undone = undoneBaseCommits(MAIN);
       if (undone.refused.length > 0) {
         throw new Error(
@@ -504,7 +508,7 @@ async function rebaseCheckAndFastForward(options, log, attemptStats) {
       }
     }
 
-    attemptStats.outcome = "pre-commit";
+    begin("pre-commit");
     await runPreCommit(timeout, log).catch(checkFailure);
     assertClean("after the pre-commit steps", allow);
     if (base) assertMain(base);
@@ -512,14 +516,14 @@ async function rebaseCheckAndFastForward(options, log, attemptStats) {
 
     const checked = git(["rev-parse", "HEAD"]);
     log(`→ check: ${check.join(" ")}`);
-    attemptStats.outcome = "check";
+    begin("check");
     const started = performance.now();
     try {
       await runCheck(check, failurePattern, timeout, options.metrics).catch(checkFailure);
     } finally {
       attemptStats.checksMs.push(Math.round(performance.now() - started));
     }
-    attemptStats.outcome = "post-check";
+    begin("post-check");
     if (base) assertMain(base);
     if (git(["rev-parse", "HEAD"]) !== checked) {
       throw new Error(`HEAD moved during the check; ${MAIN} unchanged. Run land again.`);
@@ -537,7 +541,7 @@ async function rebaseCheckAndFastForward(options, log, attemptStats) {
         `${target} no longer has ${MAIN} checked out; ${MAIN} unchanged. Restore the checkout and run land again.`,
       );
     }
-    attemptStats.outcome = "fast-forward";
+    begin("fast-forward");
     log(`→ fast-forward ${MAIN} in ${target}`);
     if (base && runGit(["merge-base", "--is-ancestor", base, checked]).status !== 0) {
       throw new Error(
@@ -732,7 +736,7 @@ export async function land(argv, log = console.log) {
     }
     throw error;
   } finally {
-    if (!options.plan && !options.dryRun) recordLand(common, stats, started);
+    if (!options.plan && !options.dryRun) log(recordLand(common, stats, started));
   }
 }
 
@@ -830,9 +834,9 @@ async function runLand(options, log, common, stats) {
   const lockPath = join(common, "devkit-land.lock");
   stats.outcome = "lock";
   const waiting = performance.now();
-  let release;
+  let lock;
   try {
-    release = await acquireLandLock(lockPath, { branch, worktree, timeout }, log);
+    lock = await acquireLandLock(lockPath, { branch, worktree, timeout }, log);
   } finally {
     stats.lockMs = Math.round(performance.now() - waiting);
   }
@@ -841,12 +845,24 @@ async function runLand(options, log, common, stats) {
   try {
     if (!options.plan) metrics = openMetrics(common);
     issues = await rebaseCheckAndFastForward(
-      { ...options, base, check, each, failurePattern, timeout, branch, target, allow, metrics },
+      {
+        ...options,
+        base,
+        check,
+        each,
+        failurePattern,
+        timeout,
+        branch,
+        target,
+        allow,
+        metrics,
+        phase: lock.phase,
+      },
       log,
       stats,
     );
   } finally {
-    release();
+    lock.release();
     if (metrics) stats.metrics = collectMetrics(metrics);
   }
   if (issues === null) {

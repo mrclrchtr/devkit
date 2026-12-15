@@ -8,6 +8,8 @@ import { isMetric } from "./metrics.mjs";
 export const USAGE = "Usage: devkit land stats [--days <n>]";
 const HISTORY = "devkit-land.jsonl";
 
+const seconds = (ms) => `${(ms / 1000).toFixed(3)}s`;
+
 export function recordLand(common, stats, started) {
   const entry = {
     ...stats,
@@ -22,6 +24,9 @@ export function recordLand(common, stats, started) {
       `! Cannot append ${HISTORY} (${error.code}); land result unchanged. Check Git common directory permissions and free space.`,
     );
   }
+  const { elapsedMs, lockMs, checksMs } = entry;
+  const check = checksMs.length ? seconds(checksMs.reduce((sum, ms) => sum + ms, 0)) : "not run";
+  return `Total: ${seconds(elapsedMs)} · Waiting: ${lockMs === null ? "not attempted" : seconds(lockMs)} · Execution: ${seconds(elapsedMs - (lockMs ?? 0))} · Check: ${check}`;
 }
 
 const duration = (value) => Number.isSafeInteger(value) && value >= 0;
@@ -80,7 +85,6 @@ function summarize(label, values) {
   const mean = values.reduce((a, b) => a + b, 0) / n;
   const median = (sorted[Math.floor((n - 1) / 2)] + sorted[Math.floor(n / 2)]) / 2;
   const p90 = sorted[Math.ceil(n * 0.9) - 1];
-  const seconds = (ms) => `${(ms / 1000).toFixed(3)}s`;
   return `${label}: n=${n}, mean ${seconds(mean)}, median ${seconds(median)}, p90 ${seconds(p90)}`;
 }
 

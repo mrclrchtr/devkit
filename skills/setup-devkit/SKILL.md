@@ -136,6 +136,7 @@ Moving an existing file onto it:
   ```
 
   If the version is unknown or the scan cannot run, report the gap and defer the hook migration. A real secret is removed and rotated. Release each false positive in `.gitleaks.toml` with `[extend] useDefault = true`: an `[[allowlists]]` entry with `targetRules` set to the rules it reports, or a `gitleaks:allow` comment on the line. Scope `paths` to the file or directory of the finding, not to a parent that also holds the repository's own files. An entry with `paths` and no `targetRules` turns off every rule for those files, including the `private-key` rule that `detect-private-key` applied. The scan reads the index: stage `.gitleaks.toml` before scanning again. Findings in the history need no release, since the baseline scans only new commits.
+- **Local check cache.** Survey each repository check for [hk result caching](https://hk.jdx.dev/configuration.html). Set `cache = true` for deterministic checks that can safely skip execution. For a check that reads only `{{files}}`, hk keys those files automatically. Otherwise set `cache_inputs` to repository-relative globs covering **all** inputs, including source, tests, fixtures, configuration, tool pins and lockfiles. These globs replace the file list and exclude ignored files. Keep independent checks separate. Leave checks uncached if they depend on untracked state such as a service, need to produce artifacts, or their inputs are uncertain. Report which steps reuse results and why the others run every time.
 - **Index-only steps.** A step that reads only the index (`git diff --cached`, a `--staged` flag, `git.staged_files`) checks nothing, or fails, in `hk check --all` and in `devkit land`'s range run, where nothing is staged. Ask the maintainer in step 2 which way it goes:
   - its tool runs on `{{files}}` in `steps`: every run checks the right files, but a commit checks their working-tree version, not the staged one. If the tool rejects unsupported files when named explicitly, as some formatters do, set `glob` to match only the file types it handles;
   - a script of the repository's own reads `HK_FROM_REF`: empty, it reads the index; set, it reads `git diff "$HK_FROM_REF...$HK_TO_REF"`, since hk selects the files from the merge base;
@@ -157,7 +158,7 @@ Run hk through `mise exec --`. Before the area 4 commit:
 2. `hk run pre-commit --all --plan` lists the repository's own steps and the baseline's, and none of the removed ones.
 3. With a change staged, `hk run pre-commit` passes.
 4. No step in `steps` reads only the index, except the baseline's `gitleaks`: a passing run does not show a step that checked nothing.
-5. `hk check --all` passes.
+5. `hk check --all` passes. For newly cached checks, repeat it unchanged and confirm hk reports `passed before, unchanged` for each one.
 6. `mise run hooks` installs the Git hooks including pre-push (look for active registrations with `git hook list <event>`, or executable hook files on older Git).
 7. Use a temporary message file for both probes. Require a nonzero exit and the named diagnostic for each rejection: a repository hook can fail before commitlint runs.
    - **Baseline rule:** `<pm> exec devkit commit-msg <file>` rejects `ci!: test` with `breaking-type-enum`.
@@ -203,7 +204,7 @@ Remove only the worktree this check created, from the main checkout with `<pm> e
 Target: one GitHub Actions job on every pull request and push to `main` runs the landing's checks, as in `docs/reference/ci.md`: checkout with `fetch-depth: 0`, mise, the frozen install (none without `package.json`), then
 
 - `mise exec -- <pm> exec devkit commits check --from "$FROM_SHA" --to "$TO_SHA"` (without `package.json`: `mise exec -- devkit commits check ...`), which runs the `commit-msg` hook on every message and the `pre-push` hook (the secret scan) over the range;
-- `mise exec -- hk check --all`.
+- `mise exec -- hk check --all` with `HK_CACHE: "0"` in that step's `env` so CI verifies the tree independently of local result caching.
 
 When `<pm> exec devkit commits check --help` lists `--strict`, add it to the range check for pull requests and pushes with full history. See `docs/reference/commits.md` for missing history and new branches.
 

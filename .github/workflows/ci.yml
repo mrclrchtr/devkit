@@ -94,6 +94,7 @@ jobs:
       # tests, and OpenTofu checks.
       - name: Run hk checks
         env:
+          HK_CACHE: "0"
           MISE_EXEC_AUTO_INSTALL: "false"
         run: mise exec -- hk check --all
       # hk runs zizmor offline. The online audits (impostor commits, vulnerable

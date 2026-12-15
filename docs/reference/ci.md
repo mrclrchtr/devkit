@@ -18,6 +18,8 @@ pull request and push to `main`, so they pass or fail as on a laptop
     TO_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
   run: mise exec -- pnpm exec devkit commits check --from "$FROM_SHA" --to "$TO_SHA"
 - name: Run hk checks
+  env:
+    HK_CACHE: "0"
   run: mise exec -- hk check --all
 ```
 
@@ -28,6 +30,7 @@ pull request and push to `main`, so they pass or fail as on a laptop
   `node_modules`, or, without it, from `PATH`, so a repository with
   `package.json` installs its dependencies first, as above, and runs the
   installed devkit.
+- **`HK_CACHE=0`** disables hk result reuse for this step so CI checks the tree independently of local cache keys.
 - **`hk check --all`** runs the checks that need only the files: the top-level
   `steps` and the repository's `check` hook. It is also the landing's check
   (`land.check = "mise exec -- hk check --all --quiet"`); a further check

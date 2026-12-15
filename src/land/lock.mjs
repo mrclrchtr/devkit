@@ -7,7 +7,17 @@
  * a conditional ref update also refuses moves to another ancestor.
  */
 import { spawnSync } from "node:child_process";
-import { linkSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { randomUUID } from "node:crypto";
+import {
+  linkSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { join } from "node:path";
 import timers from "node:timers/promises";
 
 const POLL_MS = 500;
@@ -122,38 +132,118 @@ function describe(holder) {
   return `the land of ${holder.branch} in ${holder.worktree} (${details.join(", ")})`;
 }
 
+// Status is advisory. Only the lock file decides who can land.
+function publish(directory, holder, phase) {
+  const path = join(directory, holder.id);
+  try {
+    mkdirSync(directory, { recursive: true, mode: 0o700 });
+    writeFileSync(path + ".tmp", JSON.stringify({ ...holder, phase, changed: Date.now() }), {
+      mode: 0o600,
+    });
+    renameSync(path + ".tmp", path);
+  } catch {
+    // Drop the previous phase rather than leaving it on display.
+    discard(path);
+    discard(path + ".tmp");
+  }
+}
+
+function discard(path) {
+  try {
+    rmSync(path, { force: true });
+  } catch {
+    // Readers also check process identity after an unclean exit.
+  }
+}
+
+function snapshot(directory, current, self) {
+  let phase = "";
+  let age = "";
+  const others = [];
+  try {
+    for (const id of readdirSync(directory)) {
+      if (id === self || !/^[a-f0-9-]{36}$/.test(id)) continue;
+      const path = join(directory, id);
+      try {
+        const entry = readHolder(path);
+        if (entry?.id !== id) continue;
+        if (id === current.id && sameHolder(entry, current)) {
+          if (entry.phase !== "waiting") {
+            phase = entry.phase;
+            age = ` (${Math.max(0, Math.floor((Date.now() - entry.changed) / 1000))}s)`;
+          }
+        } else if (!runs(entry)) {
+          discard(path);
+        } else if (entry.phase === "waiting") {
+          others.push(entry.worktree);
+        }
+      } catch {
+        // A missing or unreadable report must not affect acquisition.
+      }
+    }
+  } catch {
+    // Older versions have no status directory.
+  }
+  const peers = others.sort().join(", ") || "none";
+  return {
+    key: JSON.stringify([phase, peers]),
+    detail: `Phase: ${phase || "unknown"}${age}; also waiting: ${peers}`,
+  };
+}
+
 /**
  * Take the lock at `path`, waiting while a live process holds it; take over the
- * lock of a process that no longer runs. Returns the function that releases it.
+ * lock of a process that no longer runs. Returns the phase reporter and release function.
  */
 export async function acquireLandLock(path, { branch, worktree, timeout }, log) {
-  const holder = { pid: process.pid, branch, worktree, timeout, since: new Date().toISOString() };
+  const directory = path + ".status";
+  const holder = {
+    id: randomUUID(),
+    pid: process.pid,
+    branch,
+    worktree,
+    timeout,
+    since: new Date().toISOString(),
+  };
   const started = Date.now();
   let reported = 0;
   let waitedFor = null;
-  while (!tryCreate(path, holder)) {
-    const current = readHolder(path);
-    if (!current) continue;
-    if (!runs(current)) {
-      log(`→ take over the land lock of ${describe(current)}, which no longer runs`);
-      removeStale(path, current);
-      continue;
+  let lastStatus;
+  const phase = (name) => publish(directory, holder, name);
+  const clear = () => discard(join(directory, holder.id));
+  try {
+    while (!tryCreate(path, holder)) {
+      const current = readHolder(path);
+      if (!current) continue;
+      if (!runs(current)) {
+        log(`→ take over the land lock of ${describe(current)}, which no longer runs`);
+        removeStale(path, current);
+        continue;
+      }
+      if (!waitedFor) phase("waiting");
+      const status = snapshot(directory, current, holder.id);
+      const waited = Date.now() - started;
+      const minutes = Math.floor(waited / 60_000);
+      if (!sameHolder(waitedFor, current)) {
+        log(
+          `→ wait for ${describe(current)}${minutes > 0 ? ` (waiting ${minutes} min)` : ""}; lock: ${path}\n  ${status.detail}`,
+        );
+        waitedFor = current;
+        reported = waited;
+      } else if (status.key !== lastStatus || waited - reported >= REPORT_MS) {
+        log(`Waiting: ${Math.floor(waited / 1000)}s; ${status.detail}`);
+        reported = waited;
+      }
+      lastStatus = status.key;
+      await timers.setTimeout(POLL_MS);
     }
-    const waited = Date.now() - started;
-    const minutes = Math.round(waited / 60_000);
-    if (!sameHolder(waitedFor, current)) {
-      log(
-        `→ wait for ${describe(current)}${minutes > 0 ? ` (waiting ${minutes} min)` : ""}; lock: ${path}`,
-      );
-      waitedFor = current;
-      reported = waited;
-    } else if (waited - reported >= REPORT_MS) {
-      log(`Waiting: ${minutes} min`);
-      reported = waited;
-    }
-    await timers.setTimeout(POLL_MS);
+  } catch (error) {
+    clear();
+    throw error;
   }
-  return () => {
+  phase("acquired");
+  function release() {
+    clear();
     // Remove only the own lock: a waiter may have taken over meanwhile. A lock
     // that became unreadable stays, so its error does not hide the land's own.
     try {
@@ -161,5 +251,6 @@ export async function acquireLandLock(path, { branch, worktree, timeout }, log) 
     } catch {
       // The next land reports the unreadable lock.
     }
-  };
+  }
+  return { phase, release };
 }

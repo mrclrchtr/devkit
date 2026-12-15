@@ -130,6 +130,8 @@ failing step still prints its diagnostics, the fix hint, and the path of
     TO_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
   run: mise exec -- pnpm exec devkit commits check --from "$FROM_SHA" --to "$TO_SHA"
 - name: Run hk checks
+  env:
+    HK_CACHE: "0"
   run: mise exec -- hk check --all
 ```
 

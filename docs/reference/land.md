@@ -98,8 +98,12 @@ All checks must pass before land updates `main`.
 - **Land Lock.** One land per repository runs from the rebase to the
   fast-forward. A waiting land prints the branch, worktree, and process
   holding the lock when it starts waiting and whenever the holder changes.
-  While the holder stays the same, it prints only the total time spent
-  waiting each minute (for example, `Waiting: 8 min`). The lock is the file
+  It samples the holder's phase and the other waiting worktrees every half
+  second, reporting changes and a reminder each minute. Short phases may not
+  appear. The list is not a queue: any waiter can acquire the lock next.
+  Reports in `devkit-land.lock.status/` are optional; missing reports (including
+  older clients) can leave the phase unknown or a waiter unlisted. Land ignores
+  reports from dead processes. Only the lock decides who can proceed. It is the file
   `devkit-land.lock` in the Git common directory
   (`git rev-parse --git-common-dir`), shared by all worktrees. Every land
   releases it when it ends, also when it fails. A land takes over the lock of a
@@ -258,6 +262,24 @@ The completion line distinguishes a real preview from a wrapper that exits
 early. To verify the test once on v3, temporarily add `--allow-rebase` to
 the wrapper's devkit arguments **before** `--`. Expect a nonzero exit naming
 that option, then remove it and rerun. After `--` it belongs to the check.
+
+## Waiting and execution time
+
+At the end of a real attempt, including a failure, land reports total time,
+time acquiring the Land Lock and execution (total minus wait). Check time
+includes all attempts at the final check and is part of execution, not extra.
+Preflight and cleanup also count as execution, not time holding the lock.
+
+Land already checks commit messages and runs pre-push before waiting. It does
+not run the final check speculatively: an arbitrary command can have side
+effects, and a clean rebase says nothing about unchanged test inputs. In one
+Octalog run ([#92](https://github.com/mrclrchtr/devkit/issues/92)), 545.5 of
+646.1 seconds were waiting and 88.3 seconds were the final check. Warming a
+cache could save at most those 88.3 seconds under the lock, not the preceding
+wait. A full miss could cost another 88.3 seconds of work per waiter at the
+same speed, competing with the holder. Even a hit on the install step alone
+would save at most 23 ms there. Prefer reusing results inside the configured
+check after it validates its inputs on the final tree.
 
 ## `devkit land stats`
 

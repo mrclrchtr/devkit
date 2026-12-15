@@ -614,7 +614,7 @@ describe("devkit land", () => {
     });
   }
 
-  it("shortens repeated lock reports and keeps total wait time across holders", async (t) => {
+  it("refreshes lock reports and keeps total wait time across holders", async (t) => {
     const lock = join(temporaryDirectory("devkit-lock-"), "land.lock");
     function hold(pid, branch, since) {
       writeFileSync(lock, JSON.stringify({ pid, branch, worktree: `/${branch}`, since }));
@@ -643,18 +643,71 @@ describe("devkit land", () => {
     await advance(60_000);
     rmSync(lock);
     t.mock.timers.tick(500);
-    const release = await pending;
+    const { release } = await pending;
     release();
 
     assert.equal(messages.length, 6, messages.join("\n"));
     assert.match(messages[0], /→ wait for the land of first in \/first .*; lock: /);
-    assert.deepEqual(messages.slice(1, 3), ["Waiting: 1 min", "Waiting: 2 min"]);
+    assert.match(messages[1], /^Waiting: 60s;/);
+    assert.match(messages[2], /^Waiting: 120s;/);
     assert.match(
       messages[3],
       /→ wait for the land of second in \/second .*\(waiting 2 min\); lock: /,
     );
     assert.match(messages[4], /→ wait for the land of third in \/third /);
-    assert.equal(messages[5], "Waiting: 3 min");
+    assert.match(messages[5], /^Waiting: 181s;/);
+  });
+
+  it("shows phase and waiter changes and hands off after a failed check", async () => {
+    const { main, git, commit, landAsync, head } = fixture();
+    const start = (branch) => {
+      const cwd = join(main, "..", branch);
+      git(main, "worktree", "add", "-q", "-b", branch, cwd);
+      commit(cwd, branch, branch);
+      return landAsync({ cwd }, "--", "true");
+    };
+    const holder = landAsync(
+      "--timeout",
+      "0.5",
+      "--each",
+      "while ! test -f ../rebased; do sleep 0.1; done",
+      "--",
+      "while ! test -f ../finish; do sleep 0.1; done; exit 1",
+    );
+    await holder.output(/→ rebase/);
+    const next = start("next");
+    try {
+      await next.output(/Phase: rebase/);
+      const peer = start("peer");
+      try {
+        await next.output(/also waiting: .*\/peer/);
+      } finally {
+        peer.kill("SIGKILL");
+        await peer.done;
+      }
+      writeFileSync(join(main, "..", "rebased"), "");
+      await next.output(/Phase: check .*also waiting: none/);
+    } finally {
+      writeFileSync(join(main, "..", "rebased"), "");
+      writeFileSync(join(main, "..", "finish"), "");
+    }
+    const failed = await holder.done;
+    assertStatus(failed, 1);
+    assert.match(failed.stdout, /Total: .* · Waiting: .* · Execution: .* · Check: [\d.]+s/);
+    const result = await next.done;
+    assertStatus(result, 0);
+    assert.equal(head(main), head(join(main, "..", "next")));
+    const row = JSON.parse(
+      readFileSync(join(main, ".git", "devkit-land.jsonl"), "utf8")
+        .trim()
+        .split("\n")
+        .at(-1),
+    );
+    assert.ok(
+      result.stdout.includes(
+        `Waiting: ${(row.lockMs / 1000).toFixed(3)}s · Execution: ${((row.elapsedMs - row.lockMs) / 1000).toFixed(3)}s`,
+      ),
+    );
   });
 
   it("waits for the land lock of a running land and releases its own", async () => {
@@ -821,7 +874,7 @@ describe("devkit land", () => {
     assert.equal(head(main), head(feature));
     assert.match(
       result.stdout,
-      /→ landed commits close #8, other\/lib#9; close them now:\n {2}gh issue close 8 && gh issue edit 8 --remove-label claimed\n {2}gh issue close 9 -R other\/lib && gh issue edit 9 -R other\/lib --remove-label claimed\n→ list the open issues they block; .+ once the user agrees:\n {2}gh issue view 8 --json blocking --jq '[^\n]+'\n {2}gh issue view 9 -R other\/lib --json blocking --jq '[^\n]+'\n$/,
+      /→ landed commits close #8, other\/lib#9; close them now:\n {2}gh issue close 8 && gh issue edit 8 --remove-label claimed\n {2}gh issue close 9 -R other\/lib && gh issue edit 9 -R other\/lib --remove-label claimed\n→ list the open issues they block; .+ once the user agrees:\n {2}gh issue view 8 --json blocking --jq '[^\n]+'\n {2}gh issue view 9 -R other\/lib --json blocking --jq '[^\n]+'\nTotal: /,
     );
   });
 
