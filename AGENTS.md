@@ -2,6 +2,7 @@
 
 - Work in a numbered worktree (`node bin/devkit.mjs worktree add`). In an existing one, run `git merge --ff-only main` before reading code, so analysis sees the current `main`.
 - When writing tests, see [Tests](CODING_STANDARDS.md#tests) for fixture and regression requirements.
+- Before changing `pkl/`, see [Comments and documents](CODING_STANDARDS.md#comments-and-documents) for the Hook Baseline version rule.
 - For documentation-only changes, validate the changed files directly (`node bin/devkit.mjs docs links <files...>` for Markdown). Run the validators' own tests only when changing the validators.
 - For other changes, commit first and rebase onto local `main` if it has advanced. Then, before review (or landing if no review is required), run only the affected tests with `node --test test/<file>.test.mjs`. For changes involving runtime behavior, process spawning, or module loading, also run `bun test test/<file>.test.mjs`.
 - Before landing a branch that changes `src/`, `test/`, `hk.pkl`, `bin/`, `pkl/`, `skills/`, or `package.json`, run the [code-review skill](.agents/skills/code-review/SKILL.md) on the branch against `main`; it reads `CODING_STANDARDS.md`.

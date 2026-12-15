@@ -141,7 +141,7 @@ steps = (devkit.steps) {
   // that imports pkl/hk.pkl as a repository would: devkit's own hooks replace
   // the baseline's commitlint step.
   ["hook-baseline-tests"] {
-    glob = List("pkl/**")
+    glob = List("hk.pkl", "pkl/**")
     check = #"""
       set -eu
       dir=$(mktemp -d)
@@ -187,6 +187,28 @@ steps = (devkit.steps) {
       commit added
       rejects_new run pre-commit --check --from-ref HEAD~2 --to-ref HEAD
       rejects_new check --from-ref HEAD~2
+
+      # Step tests cannot tell whether hk displays the warning or blocks the commit.
+      expect_output() {
+        grep -F "$1" output || {
+          echo "Expected pre-commit output to contain: $1" >&2
+          cat output >&2
+          exit 1
+        }
+      }
+      git switch -q -c feature HEAD~1
+      echo clean > example.txt
+      git add example.txt
+      hk run pre-commit --quiet >output 2>&1 || { cat output >&2; exit 1; }
+      expect_output 'main-behind does not block this commit'
+
+      printf 'trailing space \n' > example.txt
+      git add example.txt
+      if hk run pre-commit --quiet >output 2>&1; then
+        echo "Expected trailing whitespace to block the commit" >&2
+        exit 1
+      fi
+      expect_output 'trailing-whitespace'
       """#
     stomp = true
   }
