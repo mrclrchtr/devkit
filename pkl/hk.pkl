@@ -150,7 +150,10 @@ local mainBehind: Config.Step = new {
     behind=$(git rev-list --count HEAD..refs/heads/main 2>/dev/null) || exit 0
     [ "$behind" -eq 0 ] && exit 0
     if [ "$behind" -eq 1 ]; then commits="1 commit"; else commits="$behind commits"; fi
-    echo "! Local main has $commits that this branch lacks; rebase onto it (git rebase main) before you verify further:" >&2
+    echo "! WARNING: main-behind does not block this commit." >&2
+    echo "  If the commit fails, diagnose the failing check separately." >&2
+    echo "  Sync with main on the branch that integrates this change." >&2
+    echo "  Local main has $commits that this branch lacks:" >&2
     git log --format='  %h %s' -10 HEAD..refs/heads/main >&2
     [ "$behind" -gt 10 ] && echo "  … and $((behind - 10)) more" >&2
     echo "  Run devkit worktree behind for the files they share with this branch." >&2
@@ -165,7 +168,12 @@ local mainBehind: Config.Step = new {
       before = "git init -q -b main && \(commitEmpty) first && git switch -q -c feature && git switch -q main && \(commitEmpty) new-rule && git switch -q feature"
       expect {
         code = 1
-        stderr = "! Local main has 1 commit that this branch lacks"
+        stderr = """
+          ! WARNING: main-behind does not block this commit.
+            If the commit fails, diagnose the failing check separately.
+            Sync with main on the branch that integrates this change.
+            Local main has 1 commit that this branch lacks:
+          """
       }
     }
     ["shortens the list after ten subjects"] {

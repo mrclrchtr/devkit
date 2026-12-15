@@ -14,7 +14,11 @@ the Pkl module `pkl/hk.pkl`, released as the Pkl package `devkit` with the
   with the branch. It never blocks the commit:
   it fails with `allow_failure = true`, because hk shows a failed step's
   output even with `--quiet`, so the step shows as `✗ main-behind – ERROR`
-  while the hook passes. Without a local `main`, as in CI, it stays silent.
+  even when the hook passes. From Hook Baseline 2.3.3 on, the warning says
+  explicitly that it does not block the commit. If the commit fails, diagnose
+  the failing check separately. Sync with `main` on the branch that integrates
+  the change.
+  Without a local `main`, as in CI, the step stays silent.
 - **Steps.** `check-merge-conflict`, `check-added-large-files`,
   `trailing-whitespace`, and gitleaks on the staged files. hk runs the
   top-level `steps` in the `pre-commit`, `fix`, and `check` hooks.
