@@ -18,8 +18,9 @@ const block = Array.from({ length: 10 }, (_, index) => `export const a${index} =
 const add = (lines) => lines.map((line) => `+${line}`);
 const del = (lines) => lines.map((line) => `-${line}`);
 
-/** The counts of a commit that only added lines. */
-const onlyAdded = (lines, undone) => ({
+/** The expected result for a commit that only added lines in one file. */
+const onlyAdded = (lines, undone, file = "src/a.ts") => ({
+  files: [file],
   added: { lines, undone },
   deleted: { lines: 0, undone: 0 },
 });
@@ -108,7 +109,10 @@ describe("revert guard", () => {
       patch("src/b.ts", del(block)),
       patch("src/c.ts", add(block)),
     ].join("\n");
-    assert.deepEqual(undoneLines([first, second], branch), [onlyAdded(10, 5), onlyAdded(10, 5)]);
+    assert.deepEqual(undoneLines([first, second], branch), [
+      onlyAdded(10, 5),
+      onlyAdded(10, 5, "src/b.ts"),
+    ]);
   });
 
   it("flags a stale squash over a commit that rewrote lines an earlier commit added", () => {

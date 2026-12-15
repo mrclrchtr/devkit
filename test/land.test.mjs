@@ -1310,6 +1310,74 @@ describe("devkit land", () => {
     assert.equal(head(main), head(feature));
   });
 
+  it("lists only files contributing to a partial reversal after moves", () => {
+    const { main, feature, git, commit, land, head } = fixture();
+    writeFileSync(join(main, "first.txt"), `${lines}\n`);
+    writeFileSync(join(main, "second.txt"), "another line\n");
+    writeFileSync(join(main, "moved.txt"), "moved line\n");
+    git(main, "add", ".");
+    commit(main, "kept.txt", "kept line\n", "feat: add examples");
+    const mainBefore = head(main);
+    git(feature, "rebase", "-q", "main");
+    git(feature, "rm", "first.txt", "second.txt");
+    git(feature, "mv", "moved.txt", "elsewhere.txt");
+    git(feature, "commit", "-q", "--amend", "--no-edit");
+
+    const refused = land("--", "true");
+
+    assertStatus(refused, 1);
+    assert.ok(refused.stderr.includes(`${mainBefore.slice(0, 9)} feat: add examples`));
+    assert.match(
+      refused.stderr,
+      /13\/15 countable lines reversed\n {4}first\.txt\n {4}second\.txt\n/,
+    );
+    assert.doesNotMatch(refused.stderr, /(?:kept|moved|elsewhere)\.txt/);
+    assert.equal(head(main), mainBefore);
+  });
+
+  it("explains a one-sided refusal and limits its file list", () => {
+    const { main, feature, git, commit, land, head } = fixture();
+    commit(main, "old.txt", `${lines}\n`);
+    git(main, "rm", "old.txt");
+    for (let i = 10; i < 32; i++) writeFileSync(join(main, `${i}.txt`), `example ${i}\n`);
+    git(main, "add", ".");
+    git(main, "commit", "-qm", "feat: replace examples");
+    const mainBefore = head(main);
+    git(feature, "rebase", "-q", "main");
+    git(feature, "rm", "[123]?.txt");
+    git(feature, "commit", "-q", "--amend", "--no-edit");
+
+    const refused = land("--", "true");
+
+    assertStatus(refused, 1);
+    assert.match(
+      refused.stderr,
+      /22\/34 countable lines reversed\n {4}22\/22 added lines reversed/,
+    );
+    assert.match(refused.stderr, /29\.txt\n {4}… and 2 more/);
+    assert.doesNotMatch(refused.stderr, /(?:30|31|old)\.txt/);
+    assert.equal(head(main), mainBefore);
+  });
+
+  it("explains a refusal triggered only by restored deletions", () => {
+    const { main, feature, git, commit, land, head } = fixture();
+    commit(main, "old.txt", `${lines}\n`);
+    git(main, "rm", "old.txt");
+    commit(main, "new.txt", "one\ntwo\nthree\nfour\n", "feat: replace old examples");
+    const mainBefore = head(main);
+    git(feature, "rebase", "-q", "main");
+    commit(feature, "old.txt", `${lines}\n`);
+
+    const refused = land("--expect", "2", "--", "true");
+
+    assertStatus(refused, 1);
+    assert.match(
+      refused.stderr,
+      /12\/16 countable lines reversed\n {4}12\/12 deleted lines reversed/,
+    );
+    assert.equal(head(main), mainBefore);
+  });
+
   it("refuses a branch amended onto a moved main that brings back a file main deleted", () => {
     const { main, feature, git, commit, land, head } = fixture();
     commit(main, "old.txt", `${lines}\n`);

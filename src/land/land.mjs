@@ -94,6 +94,7 @@ import { runStep, stopReason } from "./step.mjs";
 const MAIN = "main";
 const DEFAULT_TIMEOUT_MINUTES = 15;
 const SUMMARY_LINES = 20;
+const MAX_REVERSED_FILES = 20;
 
 export const USAGE =
   'Usage: devkit land [--plan | --dry-run] [--expect <n>] [--no-rebase] [--each "<command>"] [--allow-undo] [--failure-pattern <regex>] [--retries <n>] [--timeout <min>] [-- <check command...>]';
@@ -455,6 +456,18 @@ async function runCheck({ check, failurePattern, timeout, metrics }, context) {
 /** A "<sha> <subject>" line with the SHA shortened to nine characters. */
 const short = (entry) => `${entry.slice(0, 9)}${entry.slice(40)}`;
 
+function refusalLines({ entry, files, total, side }) {
+  // Shared moves can give a commit a fractional count. Round only for display.
+  const count = ({ undone, lines, name = "countable" }) =>
+    `    ${Number(undone.toFixed(2))}/${lines} ${name} lines reversed`;
+  const output = [`  ${short(entry)}`, count(total)];
+  if (side) output.push(count(side));
+  for (const file of files.slice(0, MAX_REVERSED_FILES)) output.push(`    ${file}`);
+  if (files.length > MAX_REVERSED_FILES)
+    output.push(`    … and ${files.length - MAX_REVERSED_FILES} more`);
+  return output;
+}
+
 /** The error of a failed fast-forward onto a `main` that did not move. */
 function fastForwardError(target, checked, merge) {
   const blocking = blockingChanges(target, MAIN, checked);
@@ -514,7 +527,7 @@ async function rebaseCheckAndFastForward(options, log, attemptStats) {
         throw new Error(
           [
             `The branch reverts most of these commits on ${MAIN}; ${MAIN} unchanged:`,
-            ...undone.refused.map((entry) => `  ${short(entry)}`),
+            ...undone.refused.flatMap(refusalLines),
             `A squash or amend onto a ${MAIN} that moved carries their reverse. Rebuild the branch on git merge-base HEAD ${MAIN} and land again; if the revert is intended, add --allow-undo.`,
           ].join("\n"),
         );

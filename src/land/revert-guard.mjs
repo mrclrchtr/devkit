@@ -92,8 +92,8 @@ function changedLines(patch) {
 
 /**
  * For each commit and each side, the lines it added and the lines it deleted,
- * how many there are and how many of them the branch reverses. All arguments are unified diffs; the commits are main's, the branch
- * diff runs from main to HEAD.
+ * how many there are and how many the branch reverses, plus the files with
+ * reversals after moves. The unified diffs are main's commits and main to HEAD.
  */
 export function undoneLines(commitPatches, branchPatch) {
   const branch = changedLines(branchPatch);
@@ -139,14 +139,17 @@ export function undoneLines(commitPatches, branchPatch) {
 
   const total = (byFile) => [...perText(byFile).values()].reduce((sum, count) => sum + count, 0);
   return commits.map((commit, index) => {
+    const files = new Set();
     const [added, deleted] = directions.map(({ commitSide, hits }, side) => {
       let undone = 0;
-      eachLine(hits[index], (_, text, hit) => {
-        undone += hit * kept[side](text);
+      eachLine(hits[index], (file, text, hit) => {
+        const contribution = hit * kept[side](text);
+        undone += contribution;
+        if (contribution > 0) files.add(file);
       });
       return { lines: total(commit[commitSide]), undone };
     });
-    return { added, deleted };
+    return { added, deleted, files: [...files].sort() };
   });
 }
 
@@ -160,12 +163,17 @@ function undoes({ lines, undone }) {
  * recent commit introduced, and their deletion would otherwise hide the revert
  * of the lines the commit added.
  */
-export function undoesCommit({ added, deleted }) {
-  return (
-    undoes(added) ||
-    undoes(deleted) ||
-    undoes({ lines: added.lines + deleted.lines, undone: added.undone + deleted.undone })
-  );
+export function undoesCommit(result) {
+  return refusal(result) !== null;
+}
+
+// Name the decisive side only when the total alone would not block the landing.
+function refusal({ added, deleted }) {
+  const total = { lines: added.lines + deleted.lines, undone: added.undone + deleted.undone };
+  if (undoes(total)) return { total };
+  if (undoes(added)) return { total, side: { name: "added", ...added } };
+  if (undoes(deleted)) return { total, side: { name: "deleted", ...deleted } };
+  return null;
 }
 
 /**
@@ -180,23 +188,7 @@ export function fullyUndoesSmallCommit(result) {
   return lines > 0 && added.undone + deleted.undone >= lines - ROUNDING && !undoesCommit(result);
 }
 
-/** The files in which a unified diff changes countable lines. */
-function changedFiles(patch) {
-  const files = new Set();
-  for (const side of Object.values(changedLines(patch))) {
-    eachLine(side, (file, _, count) => {
-      if (count > 0) files.add(file);
-    });
-  }
-  return [...files].sort();
-}
-
-/**
- * Recent commits on `base` that HEAD would revert. `refused` lists the
- * "<sha> <subject>" lines of those the guard refuses; `noticed` holds, as
- * `{ entry, files }`, that line and the files of the countable lines of each
- * small commit HEAD reverses completely.
- */
+/** Recent reversals with their contributing files and, for refusals, the counts. */
 export function undoneBaseCommits(base) {
   const branchPatch = git(["diff", ...DIFF_OPTIONS, base, "HEAD"]);
   if (branchPatch === "") return { refused: [], noticed: [] };
@@ -207,12 +199,13 @@ export function undoneBaseCommits(base) {
     git(["show", "--format=", ...DIFF_OPTIONS, entry.slice(0, entry.indexOf(" "))]),
   );
   const results = undoneLines(patches, branchPatch);
-  return {
-    refused: entries.filter((_, index) => undoesCommit(results[index])),
-    noticed: entries.flatMap((entry, index) =>
-      fullyUndoesSmallCommit(results[index])
-        ? [{ entry, files: changedFiles(patches[index]) }]
-        : [],
-    ),
-  };
+  const refused = [];
+  const noticed = [];
+  for (const [index, result] of results.entries()) {
+    const entry = entries[index];
+    const reason = refusal(result);
+    if (reason) refused.push({ entry, files: result.files, ...reason });
+    else if (fullyUndoesSmallCommit(result)) noticed.push({ entry, files: result.files });
+  }
+  return { refused, noticed };
 }
