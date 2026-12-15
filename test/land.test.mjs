@@ -803,7 +803,7 @@ describe("devkit land", () => {
     assertStatus(result, 1);
     assert.match(
       result.stderr,
-      /Rebase onto main aborted; main and this branch unchanged\. Cause: `sleep 300` after \w+ feat: change a\.txt was stopped: it did not finish within 0\.03 min per commit\. Find what hangs/,
+      /`sleep 300` after \w+ feat: change a\.txt was stopped: it did not finish within 0\.03 min per commit\.\nRebase onto main aborted; main and this branch unchanged\. No rebase is pending\. Find what hangs/,
     );
     assert.equal(head(main), mainBefore);
     assert.equal(head(feature), featureBefore);
@@ -1226,6 +1226,7 @@ describe("devkit land", () => {
     assertStatus(result, 1);
     assert.match(result.stderr, /Rebase onto main aborted/);
     assert.match(result.stderr, /conflicts in:\n {2}a\.txt/);
+    assert.match(result.stderr, /Rebase onto main by hand, resolve them, and run land again\.\s*$/);
     assert.equal(head(feature), before);
     assert.equal(git(feature, "status", "--porcelain"), "");
   });
@@ -1235,11 +1236,18 @@ describe("devkit land", () => {
     commit(feature, "bad.txt", "bad\n");
     commit(feature, "c.txt", "c\n");
     const mainBefore = head(main);
+    const featureBefore = head(feature);
+    const each = "test ! -f bad.txt || { printf '%1200s\\n' noise; echo 'bad file'; exit 1; }";
 
-    const failed = land("--expect", "3", "--each", "test ! -f bad.txt", "--", "true");
+    const failed = land("--expect", "3", "--each", each, "--", "true");
 
     assertStatus(failed, 1);
-    assert.match(failed.stderr, /`test ! -f bad\.txt` failed after \w+ feat: change bad\.txt/);
+    assert.match(failed.stderr, /noise\nbad file/);
+    assert.match(
+      failed.stderr.slice(-950),
+      /failed after \w+ feat: change bad\.txt\.\nRebase onto main aborted; main and this branch unchanged\. No rebase is pending\. Fix the failing check and run land again\.\s*$/,
+    );
+    assert.equal(head(feature), featureBefore);
     assert.equal(head(main), mainBefore);
     assert.equal(git(feature, "status", "--porcelain"), "");
 
@@ -1247,6 +1255,23 @@ describe("devkit land", () => {
 
     assert.equal(landed.status, 0, landed.stderr);
     assert.equal(head(main), head(feature));
+  });
+
+  it("keeps the check failure when git cannot abort the rebase", () => {
+    const { main, feature, git, land, head } = fixture();
+    const mainBefore = head(main);
+    const before = head(feature);
+    const each = 'touch "$(git rev-parse --git-path index.lock)"; echo broken; exit 1';
+
+    const result = land("--each", each, "--", "true");
+
+    assertStatus(result, 1);
+    assert.match(result.stderr, /\nbroken\n/);
+    assert.match(result.stderr, /git rebase --abort failed:/);
+    assert.match(result.stderr, /Could not abort the rebase; main unchanged\. Run git status/);
+    assert.doesNotMatch(result.stderr, /No rebase is pending/);
+    assert.equal(head(main), mainBefore);
+    assert.equal(git(feature, "rev-parse", "feature"), before);
   });
 
   it("runs --each without the repository variables git exports in a linked worktree", () => {

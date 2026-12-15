@@ -384,14 +384,33 @@ async function rebase(each, timeout, commits, onto) {
   }
   const conflicts = git(["diff", "--name-only", "--diff-filter=U"]);
   const stoppedAt = git(["log", "-1", "--format=%h %s"]);
-  git(["rebase", "--abort"]);
-  const cause = stopped
-    ? `${each ? `\`${each}\` after ${stoppedAt}` : "the rebase"} was stopped: ${stopped}. ${result.timedOut ? TIMEOUT_ADVICE : "Run land again."}\n${tail(output, 40)}`
-    : conflicts
-      ? `conflicts in:\n${indent(conflicts)}\nRebase onto ${MAIN} by hand, resolve them, and run land again.`
-      : `\`${each}\` failed after ${stoppedAt}:\n${tail(output, 40)}`;
+  let cause;
+  let advice;
+  if (stopped) {
+    cause = `${each ? `\`${each}\` after ${stoppedAt}` : "The rebase"} was stopped: ${stopped}.`;
+    advice = result.timedOut ? TIMEOUT_ADVICE : "Run land again.";
+  } else if (conflicts) {
+    cause = `Rebase conflicts in:\n${indent(conflicts)}`;
+    advice = `Rebase onto ${MAIN} by hand, resolve them, and run land again.`;
+  } else if (each) {
+    cause = `\`${each}\` failed after ${stoppedAt}.`;
+    advice = "Fix the failing check and run land again.";
+  } else {
+    cause = `Rebase onto ${MAIN} failed.`;
+    advice = "Fix the cause and run land again.";
+  }
+  // Git's advice to continue is stale after an abort. End with the actual state.
+  const failure = `${tail(output, 40)}\n${cause}`;
+  try {
+    git(["rebase", "--abort"]);
+  } catch (error) {
+    throw new Error(
+      `${failure}\n${tail(error.message, 40)}\nCould not abort the rebase; ${MAIN} unchanged. Run git status before retrying land.`,
+      { cause: error },
+    );
+  }
   throw new Error(
-    `Rebase onto ${MAIN} aborted; ${MAIN} and this branch unchanged. Cause: ${cause}`,
+    `${failure}\nRebase onto ${MAIN} aborted; ${MAIN} and this branch unchanged. No rebase is pending. ${advice}`,
   );
 }
 
