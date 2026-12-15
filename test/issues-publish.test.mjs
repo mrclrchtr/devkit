@@ -1,0 +1,200 @@
+import assert from "node:assert/strict";
+import { existsSync, rmSync } from "node:fs";
+import { join } from "node:path";
+import { it } from "node:test";
+
+import {
+  assertStatus,
+  devkit,
+  isolatedEnv,
+  pushedRepository,
+  standIn,
+  temporaryDirectory,
+} from "./helpers.mjs";
+
+const setup = { key: "setup", title: "Setup", labels: ["ready"] };
+const child = { key: "build", title: "Build", blockedBy: ["setup"] };
+
+function fixture(issues = [child, setup]) {
+  const root = temporaryDirectory("publish-");
+  const env = { ...isolatedEnv(root), GITHUB_REPOSITORY: "owner/project" };
+  const { repo, write, read } = pushedRepository(root, env);
+  write("batch.json", JSON.stringify({ parent: 42, issues }));
+  for (const { key } of issues) write(`${key}.md`, `## ${key}`);
+  standIn(root, "gh", ['exec node fake.cjs "$@"']);
+  write(
+    "fake.cjs",
+    `
+const fs = require('node:fs');
+const [, , cmd, path, flag] = process.argv;
+const base = 'repos/owner/project/issues';
+const url = 'https://api.github.com/' + base + '/';
+const item = number => ({number,id:100+number,url:url+number,html_url:'https://github.com/owner/project/issues/'+number});
+const db = fs.existsSync('db') ? JSON.parse(fs.readFileSync('db')) : [item(42)];
+const respond = data => console.log(JSON.stringify(data));
+const [, n, action] = path.slice(base.length).split('/');
+const issue = db.find(x=>x.number===+n);
+if (cmd !== 'api') throw Error(cmd);
+if (flag === '--method') {
+  const data = JSON.parse(fs.readFileSync(0));
+  if (path === base) {
+    db.push({...item(42+db.length), ...data, labels:data.labels.map(name=>({name})), blockers:[]});
+  } else if (action === 'sub_issues' && issue.number === 42) {
+    if (fs.existsSync('fail-link')) process.exit(1);
+    if (!fs.existsSync('skip')) db.find(x=>x.id===data.sub_issue_id).parent_issue_url=issue.url;
+  } else if (action === 'dependencies') {
+    issue.blockers.push(db.find(x=>x.id===data.issue_id).number);
+  } else throw Error(path);
+  fs.writeFileSync('db',JSON.stringify(db));
+  if (path === base && fs.existsSync('lost')) { console.error('timeout'); process.exit(1); }
+  respond(db.at(-1));
+} else if (path === 'repos/owner/project/labels') respond([[{name:'ready'}]]);
+else if (action === 'dependencies') respond([[],issue.blockers.map(n=>item(fs.existsSync('wrong')?99:n))]);
+else respond(issue);
+`,
+  );
+  const run = (...args) => devkit(repo, env, "github", "issues", "publish", ...args);
+  return {
+    run,
+    remove: (name) => rmSync(join(repo, name)),
+    publish: (...args) => run("batch.json", ...args),
+    write,
+    read,
+    db: () => JSON.parse(read("db")),
+    exists: (name) => existsSync(join(repo, name)),
+  };
+}
+
+it("prints the schema and plans one prerequisite and four independent dependents before publishing", () => {
+  const keys = ["a", "b", "c", "d"];
+  const f = fixture([...keys.map((key) => ({ ...child, key })), setup]);
+  assert.match(JSON.parse(f.run("--schema").stdout).description, /<key>.md/);
+  const dry = f.publish("--dry-run");
+  assertStatus(dry, 0);
+  assert.deepEqual(JSON.parse(dry.stdout).issues, [
+    { key: "setup", blockedBy: [] },
+    ...keys.map((key) => ({ key, blockedBy: ["setup"] })),
+  ]);
+  assert.ok(!f.exists("db") && !f.exists("batch.state.json"));
+  const result = f.publish();
+  assertStatus(result, 0);
+  assert.equal(JSON.parse(result.stdout).d, "https://github.com/owner/project/issues/47");
+  const [parent, first, ...rest] = f.db();
+  assert.deepEqual(first.labels, [{ name: "ready" }]);
+  for (const issue of [first, ...rest]) assert.equal(issue.parent_issue_url, parent.url);
+  assert.deepEqual(
+    rest.map((item) => item.blockers),
+    [[43], [43], [43], [43]],
+  );
+});
+
+for (const [issues, pattern] of [
+  [[{ ...setup, body: "inline" }], /additional properties: body/],
+  [[setup, setup], /Duplicate/],
+  [[child], /unknown blocker/],
+  [[child, { ...setup, blockedBy: ["build"] }], /cycle/],
+  [[{ ...setup, labels: ["missing"] }], /Unknown labels/],
+])
+  it(`rejects ${pattern} before writing`, () => {
+    const f = fixture(issues);
+    const result = f.publish();
+    assertStatus(result, 1);
+    assert.match(result.stderr, pattern);
+    assert.ok(!f.exists("db") && !f.exists("batch.state.json"));
+  });
+
+it("requires every nonempty body even in a dry run", () => {
+  const f = fixture();
+  f.remove("build.md");
+  assert.match(f.publish("--dry-run").stderr, /build.md/);
+  f.write("build.md", " ");
+  assert.match(f.publish().stderr, /Empty body/);
+  assert.ok(!f.exists("db") && !f.exists("batch.state.json"));
+});
+
+function refused(f, args, pattern) {
+  const snapshot = () =>
+    ["db", "batch.state.json", "batch.state.json.lock"].map((path) =>
+      f.exists(path) ? f.read(path) : null,
+    );
+  const before = snapshot();
+  const result = f.publish(...args);
+  assertStatus(result, 1);
+  assert.match(result.stderr, pattern);
+  assert.deepEqual(snapshot(), before);
+}
+
+it("keeps local and remote state on argument, parent, lock and state errors", () => {
+  const f = fixture();
+  for (const args of [["--schema"], ["--bogus"], ["--dry-run", "--resume"]])
+    refused(f, args, /--help/);
+  refused(f, ["--resume"], /ENOENT/);
+  f.write("batch.state.json", "{");
+  refused(f, ["--resume"], /restore the state/);
+  f.write("batch.state.json", "{}");
+  refused(f, ["--resume"], /Invalid state/);
+  f.write("batch.state.json.lock", "123 holder");
+  refused(f, [], /Cannot acquire/);
+  f.write("db", JSON.stringify([{ number: 42, pull_request: {} }]));
+  refused(f, [], /Not an issue/);
+});
+
+it("refuses a conflicting existing child without changing its links or state", () => {
+  const f = fixture([setup]);
+  assertStatus(f.publish(), 0);
+  const [parent, issue] = f.db();
+  for (const [changes, pattern] of [
+    [{ title: "changed" }, /Unexpected issue/],
+    [{ labels: [] }, /Missing labels/],
+    [{ parent_issue_url: "elsewhere" }, /Unexpected parent/],
+  ]) {
+    f.write("db", JSON.stringify([parent, { ...issue, ...changes }]));
+    refused(f, ["--resume"], pattern);
+  }
+  const state = JSON.parse(f.read("batch.state.json"));
+  f.write("batch.state.json", JSON.stringify({ ...state, numbers: { setup: 42 } }));
+  refused(f, ["--resume"], /Invalid issue mapping/);
+});
+
+it("verifies the parent even after a successful link response", () => {
+  const f = fixture([setup]);
+  f.write("skip", "");
+  assert.match(f.publish().stderr, /Missing links/);
+  refused(f, ["--resume"], /Missing links/);
+});
+
+it("detects a different blocker even with the right count", () => {
+  const f = fixture();
+  f.write("wrong", "");
+  assert.match(f.publish().stderr, /Unexpected blockers: .*99; expected .*43/);
+  assert.equal(f.db().length, 3);
+});
+
+it("resumes after creation before linking, but refuses changed Markdown or a fresh run", () => {
+  const f = fixture([setup]);
+  f.write("fail-link", "");
+  assert.match(f.publish().stderr, /Pending: setup/);
+  const before = f.db();
+  assert.equal(before.length, 2);
+  refused(f, [], /exists; use --resume/);
+  f.write("setup.md", "changed");
+  assert.match(f.publish("--resume").stderr, /Restore the original/);
+  assert.deepEqual(f.db(), before);
+  f.write("setup.md", "## setup");
+  f.remove("fail-link");
+  assertStatus(f.publish("--resume"), 0);
+  assert.equal(f.db().length, 2);
+  assert.equal(f.db()[1].parent_issue_url, f.db()[0].url);
+});
+
+it("does not retry an uncertain create until the operator supplies the mapping", () => {
+  const f = fixture([setup]);
+  f.write("lost", "");
+  assertStatus(f.publish(), 1);
+  refused(f, ["--resume"], /Creation of setup uncertain/);
+  assert.equal(f.db().length, 2);
+  const state = JSON.parse(f.read("batch.state.json"));
+  f.write("batch.state.json", JSON.stringify({ ...state, creating: null, numbers: { setup: 43 } }));
+  assertStatus(f.publish("--resume"), 0);
+  assert.equal(f.db().length, 2);
+});

@@ -102,6 +102,11 @@ Examples:
     DOCS_LINKS_USAGE,
     "Check Markdown links and repository paths in the given files or the repository.",
   ],
+  "github issues publish": [
+    async (args) => (await import("../src/github/issues-publish.mjs")).publish(args),
+    "Usage: devkit github issues publish <batch.json> [--dry-run | --resume] | --schema",
+    'Publish sub-issues in dependency order. Print the JSON Schema with --schema.\nExample: {"parent":42,"issues":[{"key":"setup","title":"Setup"}]}\nPut each body in <key>.md beside the batch (here setup.md).',
+  ],
   "github run failures": [
     runFailures,
     RUN_FAILURES_USAGE,

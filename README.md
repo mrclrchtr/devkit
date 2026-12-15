@@ -199,6 +199,7 @@ pnpm exec devkit worktree remove <N>
 | [`devkit commit-msg <file>`](docs/reference/commits.md#devkit-commit-msg) | Check one commit message; the `commit-msg` hook runs it. |
 | [`devkit commits check`](docs/reference/commits.md#devkit-commits-check) | Check the commits of a range against the repository's hooks, as CI does. |
 | [`devkit docs links`](docs/reference/docs-links.md) | Check the links and repository paths in Markdown files. |
+| [`devkit github issues publish`](docs/reference/github.md#devkit-github-issues-publish) | Publish and verify a batch of sub-issues with dependencies. |
 | [`devkit github run watch`](docs/reference/github.md#devkit-github-run-watch) | Wait for a GitHub Actions run and print its result in one line. |
 | [`devkit github run failures`](docs/reference/github.md#devkit-github-run-failures) | Print the failure excerpts of a failed run. |
 | [`devkit release prepare`](docs/reference/release.md#devkit-release-prepare) | Prepare a release in the working tree: version, draft notes, manifests. |

@@ -1,4 +1,47 @@
-# `devkit github run`
+# GitHub commands
+
+## `devkit github issues publish`
+
+Publish approved tickets under one existing issue in the current repository
+(`GITHUB_REPOSITORY` when set, otherwise `gh repo view`). Requires authenticated
+`gh` with issue write access. Check the target with a dry run first.
+
+```sh
+devkit github issues publish --schema
+devkit github issues publish batch.json --dry-run
+devkit github issues publish batch.json
+devkit github issues publish batch.json --resume
+```
+
+`--schema` prints the JSON Schema used to validate the batch. Example:
+
+```json
+{
+  "parent": 42,
+  "issues": [
+    { "key": "setup", "title": "Prepare the workspace", "labels": ["enhancement"] },
+    { "key": "build", "title": "Build the app", "blockedBy": ["setup"] }
+  ]
+}
+```
+
+Put each nonempty Markdown body in `<key>.md` beside the JSON file (here
+`setup.md` and `build.md`). Use unique lowercase alphanumeric keys with optional
+internal hyphens. Blockers must be local keys and cannot form cycles.
+`--dry-run` validates the files, parent and label names and prints the ordered
+plan with blockers without writing. Publishing prints a JSON map of keys to
+URLs after checking each parent, requested labels and exact blocker set.
+
+Keep the batch and its generated `batch.state.json` together outside version
+control. After a failure, fix access or conflicting links and use `--resume`
+with the same inputs. It rechecks existing issues and adds only missing links.
+If `creating` is set, the create request may have succeeded. Check GitHub
+before proceeding. If created, add the key and numeric issue number to
+`numbers` (e.g. `{"setup":43}`); only omit it if confirmed not created.
+Then set `creating` to `null`. Never delete the state to retry. After a crash,
+check the PID in `batch.state.json.lock`. Remove the lock file and any leftover
+`batch.state.json.<uuid>.tmp` files only after confirming no publisher is running
+and checking for newly created issues.
 
 ## `devkit github run failures`
 
