@@ -13,6 +13,7 @@ import { join } from "node:path";
 import { describe, it } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 
+import { processSummary } from "../src/land/host-snapshot.mjs";
 import { failureSummary } from "../src/land/land.mjs";
 import { acquireLandLock } from "../src/land/lock.mjs";
 import {
@@ -766,7 +767,17 @@ describe("devkit land", () => {
     const mainBefore = head(main);
     const featureBefore = head(feature);
 
-    const result = land("--timeout", "0.03", "--", `sleep 300 & echo $! > ${pidFile}; wait`);
+    const tools = temporaryDirectory("devkit-ps-");
+    standIn(tools, "ps", ["echo private-probe >&2", "exit 1"]);
+    const result = land(
+      { env: isolatedEnv(tools) },
+      "--timeout",
+      "0.03",
+      "--",
+      `sleep 300 & echo $! > ${pidFile}; wait`,
+    );
+    assert.match(result.stderr, /Host snapshot .*context only/);
+    assert.doesNotMatch(result.stderr, /private-probe/);
 
     assertStatus(result, 1);
     assert.match(
@@ -1190,6 +1201,39 @@ describe("devkit land", () => {
       /! These breaking commits count for several Release Units, .*\n {2}\w+ feat!: change both units \(npm, pkl\)/,
     );
     assert.equal(head(main), head(feature));
+  });
+
+  it("groups busy processes without disclosing paths or arguments on check failure", () => {
+    const { main, land, head } = fixture();
+    const before = head(main);
+    const tools = temporaryDirectory("devkit-ps-");
+    standIn(tools, "ps", [
+      'test "$*" = "-A -o pcpu= -o ucomm=" || exit 1',
+      "echo 'private diagnostic' >&2",
+      "echo '80 node\n50 busy\n50 busy\n1 vitest\n0 vitest'",
+      "echo '99 /private/tool\n90 node --private\n70 TOKEN=private'",
+    ]);
+    const result = land({ env: isolatedEnv(tools) }, "--", "echo original; exit 7");
+    assertStatus(result, 1);
+    assert.match(result.stderr, /Check failed \(exit 7\); main unchanged\.\n {2}original/);
+    assert.match(result.stderr, /Top CPU groups: busy ×2, node ×1, vitest ×2/);
+    assert.match(result.stderr, /Test runner names: vitest ×2/);
+    assert.doesNotMatch(result.stderr, /private diagnostic|private\/tool|--private|TOKEN=/);
+    assert.equal(head(main), before);
+  });
+
+  it("keeps the check failure and releases the lock when ps hangs", () => {
+    const { main, land, head } = fixture();
+    const before = head(main);
+    const tools = temporaryDirectory("devkit-ps-");
+    standIn(tools, "ps", ['test "$1" = -A || exit 1', "echo '80 partial'", "exec sleep 5"]);
+    const result = land({ env: isolatedEnv(tools) }, "--", "exit 7");
+    assertStatus(result, 1);
+    assert.match(result.stderr, /Check failed \(exit 7\); main unchanged/);
+    assert.match(result.stderr, /Available parallelism: \d+/);
+    assert.doesNotMatch(result.stderr, /partial/);
+    assert.equal(head(main), before);
+    assert.equal(existsSync(join(main, ".git", "devkit-land.lock")), false);
   });
 
   it("takes each and failure-pattern from devkit.toml unless the command line sets them", () => {
@@ -1622,6 +1666,15 @@ describe("devkit land", () => {
       assert.equal(exists(repo, "feature-x"), true);
     });
   });
+});
+
+it("ranks five groups by combined CPU and still names less busy test runners", () => {
+  const rows =
+    " 80.0 node\n45.5 busy\n45 busy\n30 git\n20 make\n10 bun\n5 sixth\n1 vitest\n0 vitest";
+  assert.deepEqual(processSummary(rows), [
+    "Top CPU groups: busy ×2, node ×1, git ×1, make ×1, bun ×1",
+    "Test runner names: vitest ×2",
+  ]);
 });
 
 describe("failureSummary", () => {

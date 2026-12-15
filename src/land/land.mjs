@@ -84,6 +84,7 @@ import {
   fastForward,
   MainMovedError,
 } from "./fast-forward.mjs";
+import { hostSnapshot } from "./host-snapshot.mjs";
 import { acquireLandLock } from "./lock.mjs";
 import { collectMetrics, openMetrics } from "./metrics.mjs";
 import { undoneBaseCommits } from "./revert-guard.mjs";
@@ -405,8 +406,8 @@ export function failureSummary(output, pattern) {
     .slice(-SUMMARY_LINES);
 }
 
-function checkDiagnosis(args, { checked, mainBase, cwd }) {
-  const lines = [`Checked HEAD: ${checked}`, `Main base: ${mainBase}`];
+function checkDiagnosis(args, { checked, mainBase, cwd }, snapshot) {
+  const lines = [`Checked HEAD: ${checked}`, `Main base: ${mainBase}`, ...snapshot];
   // A diagnostic must not replace the original failure if Git cannot start.
   const directory = runGit(["rev-parse", "--sq-quote", cwd]);
   const command = runGit(["rev-parse", "--sq-quote", ...args]);
@@ -444,7 +445,9 @@ async function runCheck({ check, failurePattern, timeout, metrics }, context) {
       : stopped
         ? `Check stopped: ${stopped}; ${MAIN} unchanged. ${result.timedOut ? TIMEOUT_ADVICE : "Run land again."}`
         : `Check failed (exit ${result.status ?? result.signal}); ${MAIN} unchanged.`;
-    const diagnosis = checkDiagnosis(shell ? ["/bin/sh", "-c", check[0]] : check, context);
+    const snapshot = result.error || result.interrupted ? [] : hostSnapshot();
+    const args = shell ? ["/bin/sh", "-c", check[0]] : check;
+    const diagnosis = checkDiagnosis(args, context, snapshot);
     throw new Error([headline, ...summary, ...diagnosis].join("\n  "));
   }
 }

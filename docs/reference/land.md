@@ -160,6 +160,12 @@ All checks must pass before land updates `main`.
   `--failure-pattern`. It names the checked HEAD and its main base and gives
   a command to rerun just the check in its original directory. The command
   requires the same HEAD but does not restore local files or the environment.
+  After a failure or timeout, land also reports available
+  parallelism and recent load where supported. On macOS and Linux it uses `ps`
+  to list up to five process names ranked by combined CPU usage and up to five
+  recognizable test runner names, with counts, without command arguments.
+  This snapshot is context, not proof of what caused the failure. A runner
+  listed only as `node`, for example, cannot be identified as a test runner.
   land runs the check on every landing and keeps no
   results, because only the check knows what it reads besides the tree (env
   files, local services, tool versions). To skip work that already passed on
