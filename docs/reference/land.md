@@ -78,12 +78,18 @@ All checks must pass before land updates `main`.
   only, so list only files that no check reads.
   land refuses a landing whose rebase would change one of them, that is when
   the branch or `main` changes the same path, and names it.
-- **`--expect <n>`** requires exactly `n` commits ahead of `main` before
-  rebasing. The default is one, except that `--dry-run` previews any number
-  unless given an explicit count. Review the list before increasing the
-  count. On a mismatch land names
-  the commits whose patch `main` already has under other hashes, as when `main`
-  was rewritten after they landed, and suggests `git rebase main` to drop them.
+- **`--expect <n>`** defaults to one, except that `--dry-run` previews any
+  number unless given an explicit count. If more commits than expected are
+  ahead of `main`, land can discount copies left by a rewrite of `main`.
+  It lists predicted skips separately from the `n` intended commits. This
+  requires automatic rebase, a linear branch and a unique match on `main`
+  for each skip marked by `git log --cherry-mark`. Land compares paths,
+  modes and full before-and-after blob IDs, so even whitespace matters.
+  After each such rebase, including retries, land verifies the count and
+  ordered changes against the original selection before pre-commit and the
+  check. If they differ, inspect the rebased branch and original tip before
+  retrying. For ambiguous matches, rebase and verify manually instead of
+  increasing the count.
 - **Commits.** Each message runs through the repository's `commit-msg` hook,
   and the commits of `main..HEAD` through its hk `pre-push` hook, as in
   [`devkit commits check`](commits.md#devkit-commits-check), so commits made with
@@ -182,7 +188,8 @@ All checks must pass before land updates `main`.
   worktree that has `main` checked out. Immediately before merging, land stops
   if that checkout switched branches or detached HEAD. If local changes in
   its checkout appear during the check and block the merge, the error
-  names the paths. With `--no-rebase`, land uses `git update-ref --stdin` to lock
+  names the paths. With `--no-rebase` or predicted skips, land uses
+  `git update-ref --stdin` to lock
   `main` at its recorded commit before `git read-tree -u -m` updates the index
   and checkout. If Git cannot confirm the update, inspect the checkout and
   ref before retrying: files may already have changed. A failed `post-merge`
@@ -190,6 +197,7 @@ All checks must pass before land updates `main`.
   By default land uses `git merge --ff-only`. Repositories
   requiring `merge.verifySignatures` must use that mode with all checks inside
   land, since the guarded update cannot enforce Git's signature policy.
+  In those repositories, rebase manually to remove copies before landing.
 - **`--retries <n>`** (default 1, ignored with `--no-rebase`): when a move of `main` prevents a fast-forward, for
   example by a `git pull` in its checkout, land prints the commits that arrived
   and starts again at the rebase, so the checks pass on the new `main` before it
@@ -356,7 +364,7 @@ For example, a repository can limit reuse to an upstream change to `hk.pkl`:
    For a linear branch that did not touch `hk.pkl`, compare the ordered
    per-commit changes before and after the rebase, including paths, file
    modes and full blob IDs (`git diff-tree -r --raw --no-abbrev --no-renames -z`
-   with each parent and commit). `--expect` checks only the commit count.
+   with each parent and commit). `--expect` alone does not prove unchanged inputs.
 3. Rerun the affected checks, including the checks defined by `hk.pkl`.
    Reuse a service result only if all its inputs and prerequisites are
    demonstrably unchanged. Report the changed paths and why each step ran

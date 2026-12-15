@@ -73,7 +73,7 @@ const COMMANDS = {
 
   --dry-run          Preview without rebasing or running checks.
   --plan             Really rebase unless --no-rebase is set. Run hooks but skip the final check and fast-forward.
-  --expect <n>       Require n commits before rebasing (default 1, unrestricted in --dry-run).
+  --expect <n>       Expect n intended commits (default 1, unrestricted in --dry-run).
   --each <command>   Run a command after each rebased commit.
   --no-rebase        Require current main and stop if it moves. Incompatible with --each.
   --allow-undo       Permit intentional reversals of recent main commits.

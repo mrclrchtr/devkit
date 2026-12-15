@@ -15,8 +15,8 @@
  * Before it looks for `main`'s worktree it refuses a shared Git config with
  * `core.bare = true` or a `core.worktree` that is not the checkout of the Git
  * directory, and names the repair.
- * Before the rebase it lists the commits to land, stops on `--expect <n>`
- * mismatches and names the commits `main` already has under other hashes,
+ * Before the rebase it lists the commits to land, reconciles `--expect <n>`
+ * mismatches only for verified copies of commits on `main`,
  * runs the repository's own `commit-msg` hook on every message (commits made
  * with `--no-verify` skipped it), and runs its hk `pre-push` hook over the
  * commits, where the Hook Baseline scans them for secrets. It also
@@ -77,6 +77,7 @@ import { indent, plural, tail } from "../text.mjs";
 import { worktreeBranch } from "../worktree/worktree.mjs";
 import { blockedCommand, closeCommand, closedIssues, issueName } from "./closing-refs.mjs";
 import { dirtyLines, statusEntries } from "./dirty.mjs";
+import { reconcile, verifyReplay } from "./expected.mjs";
 import {
   assertMain,
   assertMergeReady,
@@ -350,7 +351,7 @@ function repositoryVariables() {
  * `--each` runs once per commit, so the rebase may take the time limit once per
  * commit.
  */
-async function rebase(each, timeout, commits) {
+async function rebase(each, timeout, commits, onto) {
   // In a linked worktree `git rebase --exec` exports GIT_DIR, which sends the git
   // calls of the command, such as a test's `git init` of a fixture, to this
   // repository. The command runs in the worktree root, so git finds this
@@ -360,7 +361,7 @@ async function rebase(each, timeout, commits) {
   // The worktree is clean but for local-only files. --autostash sets their
   // changes aside in a commit of its own, not on the stash stack that all
   // worktrees share, and applies them again after the rebase and its abort.
-  const result = await runStep("git", ["rebase", "--autostash", MAIN, ...exec], {
+  const result = await runStep("git", ["rebase", "--autostash", onto, ...exec], {
     timeoutMs: limit * 60_000,
   });
   if (result.error) {
@@ -497,13 +498,15 @@ async function rebaseCheckAndFastForward(options, log, attemptStats) {
   }
   // A retry rebases again; name each small reverted commit only once.
   const noticed = new Set();
-  const { base } = options;
+  const { base, expected } = options;
+  let tip = expected?.head;
   // A failed command can itself have moved main. Keep its failure details
   // without claiming that the base stayed put.
+  let guardedBase;
   function checkFailure(error) {
-    if (base) {
+    if (guardedBase) {
       try {
-        assertMain(base);
+        assertMain(guardedBase);
       } catch (moved) {
         const detail = error.message.replace(/main( and this branch)? unchanged/, "nothing landed");
         throw new Error(`${moved.message}\n${detail}`, { cause: moved });
@@ -513,6 +516,20 @@ async function rebaseCheckAndFastForward(options, log, attemptStats) {
   }
   for (let attempt = 0; ; attempt++) {
     if (base) assertMain(base);
+    guardedBase = base ?? (expected ? currentMain() : undefined);
+    if (expected) {
+      assertMergeReady(target);
+      if (runGit(["merge-base", "--is-ancestor", expected.base, guardedBase]).status !== 0) {
+        throw new MainMovedError(
+          "main was rewritten again. Nothing landed. Review the branch and run land again.",
+        );
+      }
+      if (git(["rev-parse", "HEAD"]) !== tip) {
+        throw new Error(
+          "HEAD moved before rebase; main unchanged. Review the branch and run land again.",
+        );
+      }
+    }
     if (!base) {
       begin("rebase");
       const incoming = git(["rev-list", "--count", `HEAD..${MAIN}`]);
@@ -520,7 +537,16 @@ async function rebaseCheckAndFastForward(options, log, attemptStats) {
       log(
         `→ rebase ${branch} onto ${MAIN} (${plural(Number(incoming), "new commit")} on ${MAIN})${each ? `, running \`${each}\` after each commit` : ""}`,
       );
-      await rebase(each, timeout, Number(git(["rev-list", "--count", `${MAIN}..HEAD`])));
+      await rebase(
+        each,
+        timeout,
+        Number(git(["rev-list", "--count", `${MAIN}..HEAD`])),
+        guardedBase ?? MAIN,
+      );
+      if (expected) {
+        tip = git(["rev-parse", "HEAD"]);
+        verifyReplay(guardedBase, tip, expected);
+      }
     }
 
     if (!allowUndo) {
@@ -551,10 +577,15 @@ async function rebaseCheckAndFastForward(options, log, attemptStats) {
     await runPreCommit(timeout, log).catch(checkFailure);
     assertClean("after the pre-commit steps", allow);
     if (base) assertMain(base);
+    const checked = git(["rev-parse", "HEAD"]);
+    if (expected && checked !== tip) {
+      throw new Error(
+        "HEAD moved during pre-commit; main unchanged. Review the branch and run land again.",
+      );
+    }
     if (options.plan) return null;
 
-    const checked = git(["rev-parse", "HEAD"]);
-    const mainBase = base ?? git(["merge-base", checked, "refs/heads/main"]);
+    const mainBase = guardedBase ?? git(["merge-base", checked, "refs/heads/main"]);
     log(`→ check: ${check.join(" ")}`);
     begin("check");
     const started = performance.now();
@@ -570,7 +601,13 @@ async function rebaseCheckAndFastForward(options, log, attemptStats) {
     }
     assertClean("after the check", allow);
     // Read before the fast-forward, which empties the range.
-    const messages = git(["log", "-z", "--reverse", "--format=%B", `${MAIN}..${checked}`]);
+    const messages = git([
+      "log",
+      "-z",
+      "--reverse",
+      "--format=%B",
+      `${guardedBase ?? MAIN}..${checked}`,
+    ]);
 
     // A check can switch the target to a different branch at the same commit.
     if (
@@ -588,14 +625,22 @@ async function rebaseCheckAndFastForward(options, log, attemptStats) {
         "Checked commit does not contain main; main unchanged. Run git rebase main and rerun verification.",
       );
     }
-    const merge = base
-      ? await fastForward(target, base, checked, log)
-      : runGit(["-C", target, "merge", "--ff-only", checked]);
-    if (merge.status === 0) {
+    let merge;
+    try {
+      merge = guardedBase
+        ? await fastForward(target, guardedBase, checked, log)
+        : runGit(["-C", target, "merge", "--ff-only", checked]);
+    } catch (error) {
+      if (!expected || !(error instanceof MainMovedError)) throw error;
+    }
+    if (merge?.status === 0) {
       attemptStats.outcome = "landed";
       return closedIssues(messages.split("\0"));
     }
-    if (base || runGit(["merge-base", "--is-ancestor", MAIN, checked]).status === 0) {
+    if (
+      merge &&
+      (guardedBase || runGit(["merge-base", "--is-ancestor", MAIN, checked]).status === 0)
+    ) {
       throw fastForwardError(target, checked, merge);
     }
     attemptStats.mainMoved = true;
@@ -609,38 +654,6 @@ async function rebaseCheckAndFastForward(options, log, attemptStats) {
     }
     log(`→ ${moved}\n→ retry ${attempt + 1} of ${retries}: rebase and check again`);
   }
-}
-
-/**
- * The error for an `--expect` mismatch. It names the branch's commits whose
- * patch `main` already has under another hash: when `main` was rewritten after
- * they landed (`git pull --rebase`), the branch still holds the old hashes.
- * `--cherry-mark` finds them as the rebase does, which drops them.
- */
-function expectMismatch(expect, count) {
-  const message = `Expected ${plural(expect, "commit")}, found ${count}; ${MAIN} unchanged.`;
-  const copies = git([
-    "log",
-    "--cherry-mark",
-    "--right-only",
-    "--reverse",
-    "--format=%m %h %s",
-    `${MAIN}...HEAD`,
-  ])
-    .split("\n")
-    .filter((line) => line.startsWith("= "))
-    .map((line) => line.slice(2));
-  if (copies.length === 0) {
-    return `${message}\nReview the listed commits. If all are intended, rerun with --expect ${count}.`;
-  }
-  const [verb, subject, object] =
-    copies.length === 1 ? ["is", "it", "it"] : ["are", "they", "them"];
-  return [
-    message,
-    `${copies.length} of them ${verb} already on ${MAIN} under other hashes, as when ${MAIN} was rewritten after ${subject} landed:`,
-    ...copies.map((copy) => `  ${copy}`),
-    `Run \`git rebase ${MAIN}\` to drop ${object}, which leaves ${plural(count - copies.length, "commit")}, then land again.`,
-  ].join("\n  ");
 }
 
 /**
@@ -822,7 +835,15 @@ async function runLand(options, log, common, stats) {
     );
   }
 
-  const commits = git(["log", "--oneline", "--reverse", `${base ?? MAIN}..HEAD`]);
+  const start = base ?? currentMain();
+  const head = git(["rev-parse", "HEAD"]);
+  const commits = git([
+    "log",
+    "--no-show-signature",
+    "--oneline",
+    "--reverse",
+    `${start}..${head}`,
+  ]);
   const count = commits ? commits.split("\n").length : 0;
   if (count === 0) throw new Error(`${branch} has no commits ahead of ${MAIN}.`);
   if (options.plan && !base) {
@@ -830,9 +851,22 @@ async function runLand(options, log, common, stats) {
   }
   if (dryRun || options.plan) log(`→ check (will not run): ${check.join(" ")}`);
   const action = dryRun ? "dry-run" : options.plan ? "plan" : "land";
-  log(`→ ${action} ${plural(count, "commit")}:\n${indent(commits)}`);
+  const listing = `→ ${action} ${plural(count, "commit")}:\n${indent(commits)}`;
+  let expected;
   if (expect !== undefined && count !== expect) {
-    throw new Error(expectMismatch(expect, count));
+    try {
+      expected = reconcile(start, head, expect, count, options.noRebase);
+    } catch (error) {
+      log(listing);
+      throw error;
+    }
+    const labels = (entries) => indent(entries.map(({ label }) => label).join("\n"));
+    log(
+      `→ rebase would skip ${plural(expected.skipped.length, "commit")} already on main:\n${labels(expected.skipped)}`,
+    );
+    log(`→ ${action} ${plural(expect, "commit")}:\n${labels(expected.intended)}`);
+  } else {
+    log(listing);
   }
 
   if (base && runGit(["merge-base", "--is-ancestor", base, "HEAD"]).status !== 0) {
@@ -849,6 +883,7 @@ async function runLand(options, log, common, stats) {
       );
     }
   }
+  if (expected) assertMergeReady(target);
   if (!dryRun) checkCommits(log);
 
   // Checked before the rebase, so neither it nor the checks run for a landing
@@ -887,6 +922,7 @@ async function runLand(options, log, common, stats) {
     issues = await rebaseCheckAndFastForward(
       {
         ...options,
+        expected,
         base,
         check,
         each,

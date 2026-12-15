@@ -904,24 +904,161 @@ describe("devkit land", () => {
     );
   });
 
-  it("names commits that main holds under other hashes on a wrong --expect", () => {
-    const { main, feature, git, commit, land, head } = fixture();
+  function rewrittenMain() {
+    const repo = fixture();
+    const { main, feature, git, commit } = repo;
     commit(feature, "b.txt", "b\n", "feat: add b");
-    // main gets both commits under new hashes, as after a landing and a rewrite.
     commit(main, "c.txt", "c\n");
     git(main, "cherry-pick", "feature~1", "feature");
     commit(feature, "d.txt", "d\n", "feat: add d");
-    const mainBefore = head(main);
-    const featureBefore = head(feature);
+    return repo;
+  }
+
+  it("previews two skips without moving refs and lands only the new patch", () => {
+    const { main, feature, git, land, head } = rewrittenMain();
+    const before = git(main, "show-ref");
+    const start = head(main);
+    const preview = land("--dry-run", "--expect", "1", "--", "false");
+    assertStatus(preview, 0);
+    assert.match(
+      preview.stdout,
+      /skip 2 commits already on main:\n {2}\w+ feat: change a.txt\n {2}\w+ feat: add b\n→ dry-run 1 commit:\n {2}\w+ feat: add d/,
+    );
+    assert.equal(git(main, "show-ref"), before);
 
     const result = land("--expect", "1", "--", "true");
+    assertStatus(result, 0);
+    assert.equal(head(main), head(feature));
+    assert.equal(git(main, "log", "--format=%s", `${start}..HEAD`), "feat: add d");
+  });
+
+  for (const reason of [
+    "no-rebase",
+    "extra commit",
+    "different patch",
+    "whitespace",
+    "duplicate",
+  ]) {
+    it(`refuses to reconcile a rewritten main: ${reason}`, () => {
+      const { main, feature, git, commit, land } = rewrittenMain();
+      if (reason === "extra commit") commit(feature, "extra", "extra");
+      if (reason === "different patch" || reason === "whitespace") {
+        git(main, "reset", "--hard", "HEAD^");
+        commit(main, "b.txt", reason === "whitespace" ? " b\n" : "different\n");
+      }
+      if (reason === "duplicate") {
+        git(main, "revert", "--no-edit", "HEAD");
+        git(main, "cherry-pick", "feature~1");
+      }
+      const before = git(main, "show-ref");
+      const result = land(
+        ...(reason === "no-rebase" ? ["--no-rebase"] : []),
+        "--expect",
+        "1",
+        "--",
+        "true",
+      );
+      assertStatus(result, 1);
+      assert.match(
+        result.stderr,
+        /Expected 1 commit, found \d; main unchanged.*under other hashes/s,
+      );
+      assert.equal(git(main, "show-ref"), before);
+    });
+  }
+
+  for (const each of [
+    "git reset --hard HEAD^",
+    "echo changed > d.txt && git commit -am changed --amend",
+  ]) {
+    it(`checks the replay before running checks after: ${each}`, () => {
+      const { main, feature, land, head } = rewrittenMain();
+      const before = head(main);
+      const result = land("--each", each, "--", "touch ran");
+      assertStatus(result, 1);
+      assert.match(result.stderr, /Rebase did not preserve/);
+      assert.equal(head(main), before);
+      assert.equal(existsSync(join(feature, "ran")), false);
+    });
+  }
+
+  for (const [hook, target, reason] of [
+    ["pre-push", "main", /main was rewritten again/],
+    ["pre-push", "feature", /HEAD moved before rebase/],
+    ["pre-commit", "feature", /HEAD moved during pre-commit/],
+  ]) {
+    it(`refuses a move of ${target} by ${hook} during reconciliation`, () => {
+      const { main, feature, commit, land, head, git } = rewrittenMain();
+      commit(feature, "hk.pkl", "// hooks\n");
+      const base = head(main);
+      const tip = head(feature);
+      const moved = git(main, "rev-parse", "HEAD^");
+      const tools = join(main, "..", "tools");
+      standIn(tools, "mise", [
+        `case "$*" in *${hook}*) git -C "${target === "main" ? main : feature}" reset --hard ${moved} ;; esac`,
+      ]);
+      const env = { PATH: `${tools}:${process.env.PATH}` };
+      const result = land({ env }, "--expect", "2", "--", "touch ran");
+      assertStatus(result, 1);
+      assert.match(result.stderr, reason);
+      assert.equal(head(main), target === "main" ? moved : base);
+      assert.equal(head(feature), target === "feature" ? moved : tip);
+      assert.equal(existsSync(join(feature, "ran")), false);
+    });
+  }
+
+  it("names the manual rebase needed for signature verification with predicted skips", () => {
+    const { main, git, land } = rewrittenMain();
+    git(main, "config", "merge.verifySignatures", "true");
+    const refs = git(main, "show-ref");
+    const result = land("--", "true");
     assertStatus(result, 1);
-    assert.match(
-      result.stderr,
-      /Expected 1 commit, found 3; main unchanged\.\n {2}2 of them are already on main under other hashes, as when main was rewritten after they landed:\n {4}[0-9a-f]+ feat: change a\.txt\n {4}[0-9a-f]+ feat: add b\n {2}Run `git rebase main` to drop them, which leaves 1 commit, then land again\./,
+    assert.match(result.stderr, /merge.verifySignatures.*Rebase manually/);
+    assert.equal(git(main, "show-ref"), refs);
+  });
+
+  it("reports a move by a failed check after skipping copies", () => {
+    const { main, git, land, head } = rewrittenMain();
+    const base = head(main);
+    const result = land("--", `git -C "${main}" commit --allow-empty -m 'feat: moved' && exit 7`);
+    assertStatus(result, 1);
+    assert.match(result.stderr, /main moved.*expected.*found/);
+    assert.match(result.stderr, /Check failed .*7/);
+    assert.doesNotMatch(result.stderr, /main unchanged/);
+    assert.equal(git(main, "rev-parse", "HEAD^"), base);
+    assert.notEqual(head(main), base);
+  });
+
+  it("checks the preserved patch again on an advanced main", () => {
+    const { main, feature, git, land, head } = rewrittenMain();
+    const result = land(
+      "--",
+      `git rev-parse HEAD >> ../checks && { test -f ../moved || { touch ../moved && git -C "${main}" commit --allow-empty -m 'feat: moved'; }; }`,
     );
-    assert.equal(head(main), mainBefore);
-    assert.equal(head(feature), featureBefore);
+    assertStatus(result, 0);
+    const checks = readFileSync(join(main, "..", "checks"), "utf8")
+      .trim()
+      .split("\n");
+    assert.equal(checks.length, 2);
+    assert.notEqual(checks[0], checks[1]);
+    assert.equal(checks[1], head(main));
+    assert.equal(head(feature), head(main));
+    assert.equal(git(main, "log", "--format=%s", "-2"), "feat: add d\nfeat: moved");
+  });
+
+  it("rejects a retry that loses the intended patch when main advances", () => {
+    const { main, git, land, head } = rewrittenMain();
+    const start = head(main);
+    const result = land(
+      "--",
+      `git -C "${main}" cherry-pick feature && git -C "${main}" rev-parse HEAD > ../advanced`,
+    );
+    assertStatus(result, 1);
+    assert.match(result.stdout, /retry 1 of 1/);
+    assert.match(result.stderr, /Rebase did not preserve/);
+    assert.notEqual(head(main), start);
+    assert.equal(head(main), readFileSync(join(main, "..", "advanced"), "utf8").trim());
+    assert.equal(git(main, "rev-list", "--count", `${start}..HEAD`), "1");
   });
 
   it("refuses an empty branch, a wrong --expect, and untracked files", () => {
