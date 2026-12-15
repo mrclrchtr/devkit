@@ -15,3 +15,27 @@ does not install tools, run hooks, or change the repository.
   check can contact GitHub; devkit does not print credentials.
 - Each tool probe has a ten-second timeout. Required checks that fail give
   exit 1; warnings alone give exit 0.
+
+## `devkit doctor --standard`
+
+Survey the repository instead of checking the local installation. Each row
+names its source: ✓ matches (including a newer pin to keep), ! deviates,
+– does not apply, ? needs manual verification. A completed survey exits 0
+even with deviations or unavailable sources. Failure to start the survey
+(for example, outside a Git worktree) exits 1.
+
+- Compare hk and gitleaks with `mise latest <tool> --minimum-release-age 7d`
+  (hk floor 2.15.0), devkit with npm's public `latest` tag, and the Hook
+  Baseline with the highest stable GitHub `pkl-vX.Y.Z` tag. The four lookups
+  have independent ten-second timeouts. mise may refresh its own cache.
+- Check the mise cooldown, exact devkit devDependency, pnpm or Bun cooldown
+  and devkit exception. For ranges, check the root resolution in pnpm, Bun
+  (text) or npm lockfiles. Without `package.json`, look for devkit in mise
+  and skip the package cooldown and install hooks.
+- Check the literal Hook Baseline import in `hk.pkl`, hook registrations
+  (including post-checkout, post-merge and post-rewrite with a manifest),
+  the Renovate preset in `.github/renovate.json` or `.jsonc`, and `land.check`.
+  This checks declarations, not the effects of Pkl code or preset overrides.
+
+The survey does not install tools, execute hooks or edit the repository.
+Review release notes and local customizations before changing a pin.

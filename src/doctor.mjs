@@ -6,7 +6,7 @@ import { loadConfig } from "./config.mjs";
 import { git, runGit, worktreeOf } from "./git.mjs";
 import { installCommand } from "./worktree/worktree.mjs";
 
-export const USAGE = "Usage: devkit doctor";
+export const USAGE = "Usage: devkit doctor [--standard]";
 
 export function hasActiveHook(listing) {
   return listing.split("\n").some((line) => line && !/^(?:event-)?disabled\t/.test(line));
@@ -16,7 +16,7 @@ function hookInstalled(hook) {
   const result = runGit(["hook", "list", hook]);
   if (result.status === 0) return hasActiveHook(result.stdout);
   // Git versions without hook list support only executable hook files.
-  if (result.status !== 129 && result.status !== 1) return false;
+  if (result.status !== 129 && result.status !== 1) return undefined;
   const file = git(["rev-parse", "--path-format=absolute", "--git-path", `hooks/${hook}`]);
   try {
     accessSync(file, constants.X_OK);
@@ -31,6 +31,10 @@ function available(program, ...args) {
 }
 
 export function doctor(argv, log = console.log) {
+  if (argv.length === 1 && argv[0] === "--standard") {
+    const root = git(["rev-parse", "--show-toplevel"]);
+    return import("./doctor/standard.mjs").then(({ survey }) => survey(root, hookInstalled, log));
+  }
   if (argv.length) throw new Error(USAGE);
   const root = git(["rev-parse", "--show-toplevel"]);
   let failures = 0;

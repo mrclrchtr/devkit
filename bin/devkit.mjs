@@ -33,7 +33,7 @@ const COMMANDS = {
   doctor: [
     doctor,
     DOCTOR_USAGE,
-    "Diagnose local tools, configuration, Git hooks and GitHub authentication.",
+    "Diagnose local tools, configuration, Git hooks and GitHub authentication.\n--standard surveys repository settings and versions instead.",
   ],
   status: [
     statusCommand,

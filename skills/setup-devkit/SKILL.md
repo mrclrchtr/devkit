@@ -17,7 +17,9 @@ devkit's reference has the details, one file per topic. The `docs/reference/` pa
 
 Start the survey only when `HEAD` contains the tip of `main` or there is no local `main` branch.
 
-For each area below, select the relevant keys or sections first (for example, just `[install]` in `bunfig.toml`). Use an available parser or read the range between section headings. Expand only to resolve a question, following references into scripts and shared configuration. If output is truncated, narrow the query and recover the missing evidence.
+If devkit is already installed, check its `doctor --help` without fetching or installing it. When it lists `--standard`, run `<pm> exec devkit doctor --standard` once. Reuse its version targets and findings for areas 1–6, keeping newer pins. Read the report even on exit 0: verify unavailable evidence (`?`) and fill gaps manually. If the command is absent or fails, survey manually as below. In either case, inspect custom behavior, release notes and migration impact yourself; hook registration alone does not prove what runs.
+
+For each remaining check, select the relevant keys or sections first (for example, just `[install]` in `bunfig.toml`). Use an available parser or read the range between section headings. Expand only to resolve a question, following references into scripts and shared configuration. If output is truncated, narrow the query and recover the missing evidence.
 
 Record each area's state: *matches*, *missing*, or the list of deviations. Record also the repository's start: no Git repository (then there are no tracked files to scan for area 4), a trunk named `main`, or another trunk name; whether `origin` is on GitHub; and whether `package.json` exists.
 
