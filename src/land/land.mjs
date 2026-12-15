@@ -35,7 +35,8 @@
  * The check defaults to land.check in devkit.toml. It runs as a shell command for a single argument
  * (`-- "a && b"`), as with `--each`; several arguments run as one program with
  * its arguments, without a shell. A failed check's error repeats the end of
- * its output, or with `--failure-pattern <regex>` only the matching lines.
+ * its output (up to 20 lines, filtered first with `--failure-pattern <regex>`)
+ * and shows how to diagnose the check at the verified revision.
  * The check runs on every landing; land keeps no results to skip it, because
  * only the check knows what it reads besides the tree, so reuse belongs in the
  * check (an hk step with `cache = true`, or a retry script).
@@ -91,6 +92,7 @@ import { runStep, stopReason } from "./step.mjs";
 
 const MAIN = "main";
 const DEFAULT_TIMEOUT_MINUTES = 15;
+const SUMMARY_LINES = 20;
 
 export const USAGE =
   'Usage: devkit land [--plan | --dry-run] [--expect <n>] [--no-rebase] [--each "<command>"] [--allow-undo] [--failure-pattern <regex>] [--retries <n>] [--timeout <min>] [-- <check command...>]';
@@ -396,35 +398,54 @@ async function rebase(each, timeout, commits) {
  */
 export function failureSummary(output, pattern) {
   const lines = output.split("\n").map((line) => line.trimEnd());
-  if (!pattern) return tail(lines.join("\n"), 20).split("\n").filter(Boolean);
-  return lines.map((line) => line.trim()).filter((line) => pattern.test(line));
+  if (!pattern) return tail(lines.join("\n"), SUMMARY_LINES).split("\n").filter(Boolean);
+  return lines
+    .map((line) => line.trim())
+    .filter((line) => pattern.test(line))
+    .slice(-SUMMARY_LINES);
+}
+
+function checkDiagnosis(args, { checked, mainBase, cwd }) {
+  const lines = [`Checked HEAD: ${checked}`, `Main base: ${mainBase}`];
+  // A diagnostic must not replace the original failure if Git cannot start.
+  const directory = runGit(["rev-parse", "--sq-quote", cwd]);
+  const command = runGit(["rev-parse", "--sq-quote", ...args]);
+  if (directory.status !== 0 || command.status !== 0) {
+    return [...lines, "Could not quote the command. Inspect the check output above."];
+  }
+  return [
+    ...lines,
+    "Diagnose only at this HEAD (local files and environment may differ):",
+    `(cd ${directory.stdout.trim()} || exit 1; test "$(git rev-parse HEAD)" = ${checked} || { echo 'HEAD differs; check not run.' >&2; exit 1; }; exec ${command.stdout.trim()})`,
+  ];
 }
 
 // Streams the check's output and keeps its end, so the error can repeat what
 // failed. The pipes hide the terminal from the check, so a terminal run keeps
 // its colors through FORCE_COLOR.
-async function runCheck(check, failurePattern, timeout, metrics) {
+async function runCheck({ check, failurePattern, timeout, metrics }, context) {
+  const shell = check.length === 1;
   const env = { ...process.env };
   if (process.stdout.isTTY) env.FORCE_COLOR = "1";
   if (metrics) env.DEVKIT_LAND_METRICS_FILE = metrics.path;
   const result = await runStep(check[0], check.slice(1), {
-    shell: check.length === 1,
+    shell,
     timeoutMs: timeout * 60_000,
     stdin: "inherit",
     env,
     echo: true,
   });
-  if (result.error) {
-    throw new Error(`Check could not start: ${result.error.message}; ${MAIN} unchanged.`);
-  }
   const stopped = stopReason(result, `${timeout} min`);
-  if (stopped || result.status !== 0) {
+  if (result.error || stopped || result.status !== 0) {
     // eslint-disable-next-line no-control-regex -- strips ANSI color codes.
     const summary = failureSummary(result.output.replace(/\x1b\[[0-9;]*m/g, ""), failurePattern);
-    const headline = stopped
-      ? `Check stopped: ${stopped}; ${MAIN} unchanged. ${result.timedOut ? TIMEOUT_ADVICE : "Run land again."}`
-      : `Check failed (exit ${result.status ?? result.signal}); ${MAIN} unchanged.`;
-    throw new Error([headline, ...summary].join("\n  "));
+    const headline = result.error
+      ? `Check could not start: ${result.error.message}; ${MAIN} unchanged.`
+      : stopped
+        ? `Check stopped: ${stopped}; ${MAIN} unchanged. ${result.timedOut ? TIMEOUT_ADVICE : "Run land again."}`
+        : `Check failed (exit ${result.status ?? result.signal}); ${MAIN} unchanged.`;
+    const diagnosis = checkDiagnosis(shell ? ["/bin/sh", "-c", check[0]] : check, context);
+    throw new Error([headline, ...summary, ...diagnosis].join("\n  "));
   }
 }
 
@@ -450,8 +471,7 @@ function fastForwardError(target, checked, merge) {
  * the landed messages close, or null for a plan.
  */
 async function rebaseCheckAndFastForward(options, log, attemptStats) {
-  const { check, each, allowUndo, failurePattern, retries, timeout, branch, target, allow } =
-    options;
+  const { check, each, allowUndo, retries, timeout, branch, target, allow } = options;
   function begin(phase) {
     attemptStats.outcome = phase;
     options.phase(phase);
@@ -515,11 +535,12 @@ async function rebaseCheckAndFastForward(options, log, attemptStats) {
     if (options.plan) return null;
 
     const checked = git(["rev-parse", "HEAD"]);
+    const mainBase = base ?? git(["merge-base", checked, "refs/heads/main"]);
     log(`→ check: ${check.join(" ")}`);
     begin("check");
     const started = performance.now();
     try {
-      await runCheck(check, failurePattern, timeout, options.metrics).catch(checkFailure);
+      await runCheck(options, { checked, mainBase, cwd: process.cwd() }).catch(checkFailure);
     } finally {
       attemptStats.checksMs.push(Math.round(performance.now() - started));
     }

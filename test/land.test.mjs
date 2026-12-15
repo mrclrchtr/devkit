@@ -15,7 +15,15 @@ import { setTimeout as sleep } from "node:timers/promises";
 
 import { failureSummary } from "../src/land/land.mjs";
 import { acquireLandLock } from "../src/land/lock.mjs";
-import { assertStatus, bin, devkit, isolatedEnv, standIn, temporaryDirectory } from "./helpers.mjs";
+import {
+  assertStatus,
+  bin,
+  COMMAND_OPTIONS,
+  devkit,
+  isolatedEnv,
+  standIn,
+  temporaryDirectory,
+} from "./helpers.mjs";
 
 // Enough distinct lines for the revert guard to judge a commit.
 const lines = Array.from({ length: 12 }, (_, index) => `line ${index}`).join("\n");
@@ -91,6 +99,12 @@ function fixture({ repository = "main", worktree = "feature", branch = "feature"
   };
   const head = (cwd) => git(cwd, "rev-parse", "HEAD");
   return { main, feature, git, commit, land, landAsync, head };
+}
+
+function diagnose(result, cwd) {
+  const command = result.stderr.trim().split("\n").at(-1);
+  assert.match(command, /^ {2}\(cd /);
+  return spawnSync("sh", ["-c", command], { cwd, env: isolatedEnv(), ...COMMAND_OPTIONS });
 }
 
 describe("devkit land stats", () => {
@@ -1203,7 +1217,10 @@ describe("devkit land", () => {
     );
 
     assertStatus(pattern, 1);
-    assert.match(pattern.stderr, /Check failed \(exit 1\); main unchanged\.\n {2}kept\n$/);
+    assert.match(
+      pattern.stderr,
+      /Check failed \(exit 1\); main unchanged\.\n {2}kept\n {2}Checked HEAD:/,
+    );
     assert.equal(head(main), mainBefore);
 
     const landed = land("--expect", "3", "--each", "true", "--", "true");
@@ -1398,6 +1415,29 @@ describe("devkit land", () => {
     assert.equal(head(main), base);
   });
 
+  it("diagnoses the rebased check with literal arguments only at the checked HEAD", () => {
+    const { main, feature, land, head, commit } = fixture({ worktree: "a user's worktree" });
+    const original = head(feature);
+    commit(main, "b.txt", "new base\n");
+    const base = head(main);
+    const arg = "it's literal: $HOME *";
+    const result = land("--", "sh", "-c", 'echo "$1"; cat a.txt; exit 7', "check", arg);
+    assertStatus(result, 1);
+    assert.equal(head(main), base);
+    const checked = head(feature);
+    assert.notEqual(checked, original);
+    assert.ok(result.stderr.includes(`Checked HEAD: ${checked}\n  Main base: ${base}`));
+    const replay = diagnose(result, main);
+    assertStatus(replay, 7);
+    assert.equal(replay.stdout, `${arg}\nfeature\n`);
+    commit(feature, "c.txt", "later\n");
+    const refused = diagnose(result, main);
+    assertStatus(refused, 1);
+    assert.equal(refused.stdout, "");
+    assert.match(refused.stderr, /HEAD differs; check not run/);
+    assert.equal(head(main), base);
+  });
+
   it("runs a single-argument check through the shell and reports a check that cannot start", () => {
     const { main, feature, land, head } = fixture();
     const mainBefore = head(main);
@@ -1414,6 +1454,9 @@ describe("devkit land", () => {
       failed.stderr,
       /Check failed \(exit 1\); main unchanged\.\n {2}first\n {2}verify: FAIL \(lint\)/,
     );
+    const replay = diagnose(failed, main);
+    assertStatus(replay, 1);
+    assert.equal(replay.stdout, "first\nverify: FAIL (lint)\n");
     assert.equal(head(main), mainBefore);
 
     const landed = land("--", "test -f a.txt && true");
@@ -1597,6 +1640,11 @@ describe("failureSummary", () => {
       "Full log: /repo/.cache/quiet-tests/scripts.log",
       "verify: FAIL (test:scripts)",
     ]);
+  });
+
+  it("limits the excerpt after filtering", () => {
+    const failures = Array.from({ length: 22 }, (_, i) => `FAIL ${i}`);
+    assert.deepEqual(failureSummary(failures.join("\npass\n"), /^FAIL/), failures.slice(2));
   });
 
   it("keeps the last 20 non-empty lines without a pattern", () => {

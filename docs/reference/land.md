@@ -156,8 +156,11 @@ All checks must pass before land updates `main`.
   override it. A bare `--` or a blank command is an error even with a default.
   A single argument runs through the shell (`-- "a && b"`); several
   arguments run as one program without a shell. Its output streams; on failure
-  the error repeats the last 20 lines, or only the lines matching
-  `--failure-pattern`. land runs the check on every landing and keeps no
+  the error repeats the last 20 lines, or the last 20 matching
+  `--failure-pattern`. It names the checked HEAD and its main base and gives
+  a command to rerun just the check in its original directory. The command
+  requires the same HEAD but does not restore local files or the environment.
+  land runs the check on every landing and keeps no
   results, because only the check knows what it reads besides the tree (env
   files, local services, tool versions). To skip work that already passed on
   the same files, name a check that reuses its own results: hk steps with
