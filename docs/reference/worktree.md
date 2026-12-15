@@ -19,7 +19,12 @@ devkit worktree behind [--fail] [--json]
   A detached HEAD has a null branch. A missing checkout has null counts and dirty state. Counts compare commits with local
   `main`; both are zero without it or before the first commit. Dirty
   includes staged, unstaged and untracked changes.
-- **`status`** reports just the current worktree. `--json` returns one
+- **`status`** reports just the current worktree. `clean` means there are no
+  uncommitted changes. Before reusing a worktree, check for commits that
+  local `main` lacks. If there are any, the text output shows their count,
+  the short hashes and subjects of the ten most recent commits, and how many
+  more remain. Run `git log --oneline main..HEAD` for the full list.
+  `--json` returns one
   object with the same fields plus `main` (full local SHA or null),
   `changes` (Git porcelain v1 entries with renames split into deletion and
   addition), `overlap` (as in `behind` below) and `landLock` (the recorded

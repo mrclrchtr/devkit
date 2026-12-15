@@ -120,6 +120,26 @@ describe("devkit worktree", () => {
     assert.equal(existsSync(join(main, ".installed")), false);
   });
 
+  it("shows unlanded commits in a clean worktree and counts those beyond the preview", () => {
+    const { main, root, env, devkit, commit, git } = fixture();
+    assertStatus(devkit(main, "add"), 0);
+    const path = join(root, "repo-wt1");
+    const fresh = runDevkit(path, env, "status");
+    assertStatus(fresh, 0);
+    assert.doesNotMatch(fresh.stdout, /Unlanded commits|Inspect all/);
+
+    for (let i = 1; i <= 12; i++) commit(path, `file-${i}`, "content");
+    const result = runDevkit(path, env, "status");
+    assertStatus(result, 0);
+    assert.ok(result.stdout.includes("12 ahead, 0 behind  clean"));
+    const short = git(path, "rev-parse", "--short", "HEAD");
+    assert.ok(result.stdout.includes(`Unlanded commits (12):\n  ${short} feat: change file-12`));
+    assert.equal(result.stdout.match(/feat: change file-/g)?.length, 10);
+    assert.ok(
+      result.stdout.includes("file-3\n  … and 2 more\n  Inspect all: git log --oneline main..HEAD"),
+    );
+  });
+
   it("lists local worktrees and reports changes, overlap and the shared land lock", () => {
     const { main, root, env, devkit, commit, git } = fixture();
     assertStatus(devkit(main, "add"), 0);
@@ -148,7 +168,10 @@ describe("devkit worktree", () => {
       overlap: [{ commit: sha, subject: "feat: change shared", files: ["shared"] }],
       landLock: holder,
     });
-    assert.match(runDevkit(path, env, "status").stdout, /Overlap: 1\n.*shared\nLand lock: .*123/);
+    const status = runDevkit(path, env, "status");
+    assertStatus(status, 0);
+    assert.match(status.stdout, /Unlanded commits \(1\):\n +\w+ feat: change ours\n +Inspect all/);
+    assert.match(status.stdout, /Overlap: 1\n.*shared\nLand lock: .*123/);
     assert.equal(readFileSync(lock, "utf8"), JSON.stringify(holder));
     writeFileSync(lock, "null");
     const invalid = runDevkit(path, env, "status", "--json");

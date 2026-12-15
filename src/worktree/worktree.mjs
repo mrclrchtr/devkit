@@ -44,8 +44,7 @@ export const STATUS_USAGE = "Usage: devkit status [--json]";
 export const REMOVE_USAGE = "Usage: devkit worktree remove <N> [--force]";
 export const BEHIND_USAGE = "Usage: devkit worktree behind [--fail] [--json]";
 
-// Enough subjects to show what moved, few enough to keep the warning short.
-const BEHIND_SUBJECTS = 10;
+const SUBJECT_LIMIT = 10;
 
 /** The number of a `-wtN` name, or null. */
 export function worktreeNumber(name) {
@@ -242,12 +241,12 @@ function resolveCommit(ref, options = {}) {
   return readGit(["rev-parse", "--verify", "--quiet", ref], options, true).trim() || null;
 }
 
-function distance(main, options = {}) {
+function compareWithMain(main, options = {}) {
   const head = resolveCommit("HEAD", options);
-  if (!main || !head) return { ahead: 0, behind: 0 };
+  if (!main || !head) return { head, ahead: 0, behind: 0 };
   const counts = readGit(["rev-list", "--left-right", "--count", `${head}...${main}`], options);
   const [ahead, behind] = counts.trim().split(/\s+/).map(Number);
-  return { ahead, behind };
+  return { head, ahead, behind };
 }
 
 /** The missing commits that change files this branch also changes. */
@@ -282,7 +281,7 @@ export function behindMain(argv, log = console.log) {
     BEHIND_USAGE,
   );
   const main = resolveCommit(`refs/heads/${MAIN}`);
-  const { behind } = distance(main);
+  const { behind } = compareWithMain(main);
   const { commits, overlap } = collectBehind(main, behind);
   if (values.fail && behind > 0) process.exitCode = 1;
   if (values.json) {
@@ -296,7 +295,7 @@ export function behindMain(argv, log = console.log) {
     .map((entry) => ({ ...entry, files: [] }));
   // Every overlapping commit, even beyond the limit: each one is a reason to rebase now.
   const shown = [...overlap, ...rest]
-    .slice(0, Math.max(BEHIND_SUBJECTS, overlap.length))
+    .slice(0, Math.max(SUBJECT_LIMIT, overlap.length))
     .map(({ short, subject, files }) =>
       [`  ${short} ${subject}`, ...files.map((file) => `      ${file}`)].join("\n"),
     );
@@ -322,8 +321,9 @@ function inspectWorktree(worktree, main, env) {
       options,
     ),
   );
-  const summary = { ...worktree, ...distance(main, options), dirty: changes.length > 0 };
-  return { summary, changes };
+  const { head, ahead, behind } = compareWithMain(main, options);
+  const summary = { ...worktree, ahead, behind, dirty: changes.length > 0 };
+  return { summary, changes, head };
 }
 
 function describeWorktree({ path, branch, ahead, behind, dirty }) {
@@ -358,7 +358,7 @@ export function statusCommand(argv, log = console.log) {
   const path = git(["rev-parse", "--show-toplevel"]);
   const branch = git(["branch", "--show-current"]) || null;
   const main = resolveCommit(`refs/heads/${MAIN}`);
-  const { summary, changes } = inspectWorktree({ path, branch }, main, process.env);
+  const { summary, changes, head } = inspectWorktree({ path, branch }, main, process.env);
   const { overlap } = collectBehind(main, summary.behind);
   const landLock = landLockHolder();
   if (values.json) {
@@ -373,6 +373,18 @@ export function statusCommand(argv, log = console.log) {
   }
   log(describeWorktree(summary));
   log(`main: ${main ?? "missing"}`);
+  if (summary.ahead > 0) {
+    const commits = readGit([
+      "log",
+      `--max-count=${SUBJECT_LIMIT}`,
+      "--format=  %h %s",
+      `${main}..${head}`,
+    ]);
+    log(`Unlanded commits (${summary.ahead}):`);
+    log(commits.trimEnd());
+    if (summary.ahead > SUBJECT_LIMIT) log(`  … and ${summary.ahead - SUBJECT_LIMIT} more`);
+    log(`  Inspect all: git log --oneline ${MAIN}..HEAD`);
+  }
   for (const change of changes) log(change);
   log(`Overlap: ${overlap.length || "none"}`);
   for (const { short, subject, files } of overlap)
