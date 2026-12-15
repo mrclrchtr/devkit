@@ -13,7 +13,7 @@ import { join } from "node:path";
 import { describe, it } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 
-import { processSummary } from "../src/land/host-snapshot.mjs";
+import { loadSampler, processSummary } from "../src/land/host-snapshot.mjs";
 import { failureSummary } from "../src/land/land.mjs";
 import { acquireLandLock } from "../src/land/lock.mjs";
 import {
@@ -777,6 +777,7 @@ describe("devkit land", () => {
       `sleep 300 & echo $! > ${pidFile}; wait`,
     );
     assert.match(result.stderr, /Host snapshot .*context only/);
+    assert.match(result.stderr, /start [\d.]+ \/ sampled peak [\d.]+ \/ end [\d.]+/);
     assert.doesNotMatch(result.stderr, /private-probe/);
 
     assertStatus(result, 1);
@@ -1734,6 +1735,21 @@ describe("devkit land", () => {
       assert.equal(exists(repo, "feature-x"), true);
     });
   });
+});
+
+it("keeps a sampled peak after load drops, even across a missed sample", () => {
+  const values = [12.3, 78.4, null, 50.8];
+  const load = loadSampler(() => {
+    const value = values.shift();
+    if (value == null) throw new Error("unavailable");
+    return [value, 42, 28];
+  });
+  load.sample();
+  load.sample();
+  assert.deepEqual(load.summary(), [
+    "Load average (1m): start 12.3 / sampled peak 78.4 / end 50.8",
+    "Load average (5m/15m): 42.0 / 28.0",
+  ]);
 });
 
 it("ranks five groups by combined CPU and still names less busy test runners", () => {

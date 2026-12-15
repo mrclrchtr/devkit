@@ -39,15 +39,38 @@ export function processSummary(output) {
   return lines;
 }
 
+/** Keep only the initial and highest one-minute load for this check. */
+export function loadSampler(read = loadavg) {
+  let peak = 0;
+  function sample() {
+    try {
+      const load = read();
+      peak = Math.max(peak, load[0]);
+      return load;
+    } catch {
+      // A missed sample must not interrupt a running check.
+      return null;
+    }
+  }
+  const start = sample()?.[0];
+  function summary() {
+    const end = sample();
+    if (!end) return [];
+    const initial = start?.toFixed(1) ?? "unavailable";
+    return [
+      `Load average (1m): start ${initial} / sampled peak ${peak.toFixed(1)} / end ${end[0].toFixed(1)}`,
+      `Load average (5m/15m): ${end[1].toFixed(1)} / ${end[2].toFixed(1)}`,
+    ];
+  }
+  return { sample, summary };
+}
+
 /** Diagnostics must never replace a failed check or expose a tool's error output. */
-export function hostSnapshot() {
+export function hostSnapshot(load) {
   const lines = ["Host snapshot (context only, not proof of cause):"];
   try {
     lines.push(`Available parallelism: ${availableParallelism()}`);
-    if (process.platform !== "win32") {
-      const load = loadavg().map((value) => value.toFixed(1));
-      lines.push(`Load average (1m/5m/15m): ${load.join(" / ")}`);
-    }
+    if (load) lines.push(...load.summary());
     if (process.platform === "linux" || process.platform === "darwin") {
       lines.push(...processSummary(readProcesses()));
     }

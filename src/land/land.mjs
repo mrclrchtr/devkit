@@ -84,7 +84,7 @@ import {
   fastForward,
   MainMovedError,
 } from "./fast-forward.mjs";
-import { hostSnapshot } from "./host-snapshot.mjs";
+import { hostSnapshot, loadSampler } from "./host-snapshot.mjs";
 import { acquireLandLock } from "./lock.mjs";
 import { collectMetrics, openMetrics } from "./metrics.mjs";
 import { undoneBaseCommits } from "./revert-guard.mjs";
@@ -430,13 +430,16 @@ async function runCheck({ check, failurePattern, timeout, metrics }, context) {
   const env = { ...process.env };
   if (process.stdout.isTTY) env.FORCE_COLOR = "1";
   if (metrics) env.DEVKIT_LAND_METRICS_FILE = metrics.path;
+  // Windows reports zeroes rather than a load average.
+  const load = process.platform === "win32" ? null : loadSampler();
+  const timer = load ? setInterval(load.sample, 5_000).unref() : undefined;
   const result = await runStep(check[0], check.slice(1), {
     shell,
     timeoutMs: timeout * 60_000,
     stdin: "inherit",
     env,
     echo: true,
-  });
+  }).finally(() => clearInterval(timer));
   const stopped = stopReason(result, `${timeout} min`);
   if (result.error || stopped || result.status !== 0) {
     // eslint-disable-next-line no-control-regex -- strips ANSI color codes.
@@ -446,7 +449,7 @@ async function runCheck({ check, failurePattern, timeout, metrics }, context) {
       : stopped
         ? `Check stopped: ${stopped}; ${MAIN} unchanged. ${result.timedOut ? TIMEOUT_ADVICE : "Run land again."}`
         : `Check failed (exit ${result.status ?? result.signal}); ${MAIN} unchanged.`;
-    const snapshot = result.error || result.interrupted ? [] : hostSnapshot();
+    const snapshot = result.error || result.interrupted ? [] : hostSnapshot(load);
     const args = shell ? ["/bin/sh", "-c", check[0]] : check;
     const diagnosis = checkDiagnosis(args, context, snapshot);
     throw new Error([headline, ...summary, ...diagnosis].join("\n  "));

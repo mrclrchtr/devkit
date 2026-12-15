@@ -161,7 +161,10 @@ All checks must pass before land updates `main`.
   a command to rerun just the check in its original directory. The command
   requires the same HEAD but does not restore local files or the environment.
   After a failure or timeout, land also reports available
-  parallelism and recent load where supported. On macOS and Linux it uses `ps`
+  parallelism and recent load where supported. It samples the one-minute load
+  average at check start, every five seconds and at failure, reporting the
+  start, highest sampled and final values. Short spikes can go unobserved.
+  Only on failure or timeout, on macOS and Linux, it uses `ps`
   to list up to five process names ranked by combined CPU usage and up to five
   recognizable test runner names, with counts, without command arguments.
   This snapshot is context, not proof of what caused the failure. A runner
