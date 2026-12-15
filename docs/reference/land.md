@@ -135,7 +135,8 @@ All checks must pass before land updates `main`.
   (`git rev-parse --local-env-vars`, except the config overrides `GIT_CONFIG_PARAMETERS` and
   `GIT_CONFIG_COUNT`) that `git rebase --exec`
   exports in a linked worktree, so a test that runs `git` in a fixture
-  repository does not reach this one.
+  repository does not reach this one. If the check reads installed packages,
+  see [Dependency-sensitive per-commit checks](#dependency-sensitive-per-commit-checks).
 - **Revert guard.** A branch built on a `main` that moved (for example squashed
   with `git reset --soft main` or amended onto it) carries the reverse of
   `main`'s new commits. If the branch reverses at least 80 % of the lines (at
@@ -235,6 +236,37 @@ devkit land --plan --expect 2 -- pnpm verify
 devkit land --expect 2 --each "pnpm typecheck" -- pnpm verify
 devkit land -- "bun run lint && bun run test"
 ```
+
+## Dependency-sensitive per-commit checks
+
+If a check reads installed packages, run the repository's frozen install
+command before the check **on every commit, including the first**. The Hook
+Baseline's checkout, merge and rewrite hooks do not install before each
+`--each` check. Even if the first commit leaves its parent's lockfile
+unchanged, `node_modules` may still contain a later commit's dependencies.
+
+For example, to check a tracked copy of files from a patched dependency:
+
+```sh
+devkit land --expect 2 --each 'pnpm install --frozen-lockfile && pnpm skills:check'
+```
+
+To make this the default, set `each` in the existing `[land]` table of
+`devkit.toml`:
+
+```toml
+[land]
+each = "pnpm install --frozen-lockfile && pnpm skills:check"
+```
+
+Use `&&` so a failed install skips the check. If either command fails, land
+reports the failing commit and aborts the rebase. Git restores the branch,
+but `node_modules` may still reflect an intermediate commit or a partial
+install. After an abort, rerun the frozen install in the restored worktree
+(`pnpm install --frozen-lockfile` in this example).
+
+For checks that do not need installed packages, pass just the check command.
+Land adds no install step to `--each`.
 
 ## Test a land wrapper
 
