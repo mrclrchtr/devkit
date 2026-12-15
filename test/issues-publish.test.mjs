@@ -26,31 +26,43 @@ function fixture(issues = [child, setup]) {
     "fake.cjs",
     `
 const fs = require('node:fs');
-const [, , cmd, path, flag] = process.argv;
+const assert = require('node:assert/strict');
+const [, , cmd, path, ...options] = process.argv;
 const base = 'repos/owner/project/issues';
 const url = 'https://api.github.com/' + base + '/';
 const item = number => ({number,id:100+number,url:url+number,html_url:'https://github.com/owner/project/issues/'+number});
 const db = fs.existsSync('db') ? JSON.parse(fs.readFileSync('db')) : [item(42)];
 const respond = data => console.log(JSON.stringify(data));
-const [, n, action] = path.slice(base.length).split('/');
-const issue = db.find(x=>x.number===+n);
-if (cmd !== 'api') throw Error(cmd);
-if (flag === '--method') {
+const issue = db.find(x => path === base + '/' + x.number);
+const blocked = db.find(x => path === base + '/' + x.number + '/dependencies/blocked_by');
+const labels = path === 'repos/owner/project/labels';
+assert.equal(cmd, 'api');
+if (options.includes('--method')) {
+  assert.deepEqual(options, ['--method', 'POST', '--input', '-']);
   const data = JSON.parse(fs.readFileSync(0));
   if (path === base) {
+    assert.deepEqual(Object.keys(data).sort(), ['body','labels','title']);
+    assert.ok(data.title && data.body && Array.isArray(data.labels));
     db.push({...item(42+db.length), ...data, labels:data.labels.map(name=>({name})), blockers:[]});
-  } else if (action === 'sub_issues' && issue.number === 42) {
+  } else if (path === base + '/42/sub_issues') {
+    assert.deepEqual(Object.keys(data), ['sub_issue_id']);
     if (fs.existsSync('fail-link')) process.exit(1);
-    if (!fs.existsSync('skip')) db.find(x=>x.id===data.sub_issue_id).parent_issue_url=issue.url;
-  } else if (action === 'dependencies') {
-    issue.blockers.push(db.find(x=>x.id===data.issue_id).number);
+    if (!fs.existsSync('skip')) db.find(x=>x.id===data.sub_issue_id).parent_issue_url=db[0].url;
+  } else if (blocked) {
+    assert.deepEqual(Object.keys(data), ['issue_id']);
+    blocked.blockers.push(db.find(x=>x.id===data.issue_id).number);
   } else throw Error(path);
   fs.writeFileSync('db',JSON.stringify(db));
   if (path === base && fs.existsSync('lost')) { console.error('timeout'); process.exit(1); }
   respond(db.at(-1));
-} else if (path === 'repos/owner/project/labels') respond([[{name:'ready'}]]);
-else if (action === 'dependencies') respond([[],issue.blockers.map(n=>item(fs.existsSync('wrong')?99:n))]);
-else respond(issue);
+} else if (labels || blocked) {
+  assert.deepEqual(options, ['--paginate', '--slurp']);
+  if (labels) respond([[{name:'ready'}]]);
+  else respond([[],blocked.blockers.map(n=>item(fs.existsSync('wrong')?99:n))]);
+} else if (issue) {
+  assert.deepEqual(options, []);
+  respond(issue);
+} else throw Error(path);
 `,
   );
   const run = (...args) => devkit(repo, env, "github", "issues", "publish", ...args);

@@ -198,6 +198,10 @@ Target, in `AGENTS.md` or `CLAUDE.md`, whichever the repository has (`AGENTS.md`
 - Land with `<pm> exec devkit land`. When its help lists `--no-rebase`, land rebases automatically: put all checks a rebase invalidates inside land or pass `--no-rebase` to preserve prior verification. Add `--expect <n>` for multiple intended commits (on older versions, always). Without `land.check`, append `-- "mise exec -- hk check --all --quiet"`. Put further checks in the `check` hook of `hk.pkl` so CI runs them too (area 7).
 - For a read-only preview, add `--dry-run` when supported. `--plan` can perform a real rebase.
 
+For GitHub Issues, when `<pm> exec devkit github issues publish --help` lists `--schema`, add the following guidance to the repository's issue tracker instructions (usually `docs/agents/issue-tracker.md`), or to the agent file above if there are none. Use the repository's actual command and make this batch workflow an exception to any `gh`-only rule. Preserve approval and target checks.
+
+> To publish multiple approved sub-issues under one existing parent, get the format with `<pm> exec devkit github issues publish --schema`. Check the target and dependencies with `<pm> exec devkit github issues publish batch.json --dry-run`, then publish without `--dry-run`. After a partial failure, keep the batch and state files and follow the [recovery instructions](https://github.com/mrclrchtr/devkit/blob/main/docs/reference/github.md#devkit-github-issues-publish) before using `--resume`.
+
 A worktree or landing script of the repository's own is replaced only after step 2 listed what it does beyond `devkit worktree add`, `devkit worktree remove`, and `devkit land`, and the maintainer agreed; commands it runs in a new or removed worktree map to `setup` and `teardown` in `devkit.toml` (`docs/reference/worktree.md`).
 
 **On a devkit upgrade**, if the repository keeps a `devkit land` wrapper, run “Test a land wrapper” in `docs/reference/land.md` against the upgraded installation. Require a passing preview before landing and include its output in step 4.

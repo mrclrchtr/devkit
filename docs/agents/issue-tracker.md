@@ -1,9 +1,10 @@
 # Issue tracker: GitHub
 
-Issues and specs for this repo live as GitHub issues. Use the `gh` CLI for all operations.
+Issues and specs for this repo live as GitHub issues. Use `gh` directly except when publishing a batch with devkit.
 
 ## Conventions
 
+- **Publish multiple approved sub-issues under one existing parent**: run `node bin/devkit.mjs github issues publish --schema` for the batch format. Check the target and dependencies with `node bin/devkit.mjs github issues publish batch.json --dry-run` before publishing. See [Publishing sub-issues](../reference/github.md#devkit-github-issues-publish) for publication and recovery.
 - **Create an issue**: `gh issue create --title "..." --body "..."`. Pass a multi-line body as `--body-file - <<'EOF'`, also to `gh issue comment`: a heredoc inside `--body "$(...)"` breaks on an apostrophe in the text under macOS's Bash 3.2.
 - **Read an issue**: `gh issue view <number> --json number,title,body,labels,comments`.
 - **List issues**: `gh issue list --state open --json number,title,body,labels,comments --jq '[.[] | {number, title, body, labels: [.labels[].name], comments: [.comments[].body]}]'` with appropriate `--label` and `--state` filters.
