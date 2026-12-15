@@ -2,7 +2,8 @@
 
 - Work in a numbered worktree (`node bin/devkit.mjs worktree add`). In an existing one, run `git merge --ff-only main` before reading code, so analysis sees the current `main`.
 - Before changing `src/`, `test/`, or `hk.pkl`, read `CODING_STANDARDS.md`; the review checks against it.
-- Before review (or landing if no review is required), run only the affected tests with `node --test test/<file>.test.mjs`. For changes involving runtime behavior, process spawning, or module loading, also run `bun test test/<file>.test.mjs`.
+- For documentation-only changes, validate the changed files directly (`node bin/devkit.mjs docs links <files...>` for Markdown). Run the validators' own tests only when changing the validators.
+- For other changes, before review (or landing if no review is required), run only the affected tests with `node --test test/<file>.test.mjs`. For changes involving runtime behavior, process spawning, or module loading, also run `bun test test/<file>.test.mjs`.
 - Before landing a branch that changes `src/`, `test/`, `hk.pkl`, `bin/`, `pkl/`, `skills/`, or `package.json`, run the [code-review skill](.agents/skills/code-review/SKILL.md) on the branch against `main`; it reads `CODING_STANDARDS.md`.
 - Land finished work yourself: `node bin/devkit.mjs land`. For multiple intended commits, add `--expect <n>`. Use `--no-rebase` if a rebase would invalidate prior verification or review. Start it once the commit has returned, not as a sibling tool call, which runs concurrently and sees a half-made commit. It runs the full check. When it fails, take the next step its error names, such as resolving a rebase conflict; stop and report a failed check or an error that names no next step.
 - Pushing `main` and releasing stay with the maintainer, who may delegate a release by invoking the `release` skill; see "Releasing" in `CONTRIBUTING.md`.
