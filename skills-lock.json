@@ -78,8 +78,8 @@
       "sourceType": "github"
     },
     "implement-spec": {
-      "commit": "67fc1d9ce9e3809c75a16e91517425bfa0627250",
-      "computedHash": "63386290feffc5fa1cfd0a3f9e38ba66aaedfbb65e5f3dcba84a9309617f9e67",
+      "commit": "46dcd1c54521e9353b1b314b57044772b4940a60",
+      "computedHash": "5f7c5b3b50672ab3c2d1824b3e28795783e5fbc8eb22ee189511a471a7fc3d76",
       "skillPath": "skills/engineering/implement-spec/SKILL.md",
       "source": "mrclrchtr/supi",
       "sourceType": "github"
