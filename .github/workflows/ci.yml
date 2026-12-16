@@ -89,7 +89,9 @@ jobs:
           FROM_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
           TO_SHA: ${{ github.event.pull_request.head.sha || steps.plan.outputs.sha }}
           MISE_EXEC_AUTO_INSTALL: "false"
-        run: mise exec -- node bin/devkit.mjs commits check --from "$FROM_SHA" --to "$TO_SHA"
+        run: >-
+          mise exec -- node bin/devkit.mjs commits check --from "$FROM_SHA" --to "$TO_SHA"
+          ${{ github.event_name != 'workflow_dispatch' && '--strict' || '' }}
       # The hk `check` hook: the pre-commit checks on every file, workflow lint,
       # tests, and OpenTofu checks.
       - name: Run hk checks
