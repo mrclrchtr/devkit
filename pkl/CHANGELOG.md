@@ -1,5 +1,13 @@
 # Changelog
 
+## [2.3.3](https://github.com/mrclrchtr/devkit/compare/pkl-v2.3.2...pkl-v2.3.3) (2026-12-16)
+
+The `main-behind` warning now makes clear that falling behind local `main` does not block a commit.
+
+### `pre-commit`
+
+- If a commit fails, the warning directs you to the failing check. It now recommends syncing the branch that integrates the change with `main` instead of telling you to rebase the current branch. ([#102](https://github.com/mrclrchtr/devkit/issues/102))
+
 ## [2.3.2](https://github.com/mrclrchtr/devkit/compare/pkl-v2.3.1...pkl-v2.3.2) (2026-12-13)
 
 Editing or renaming an existing large file no longer triggers the file size check.
