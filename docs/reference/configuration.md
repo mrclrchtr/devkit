@@ -16,6 +16,10 @@ each = "pnpm typecheck"
 failure-pattern = '^(verify: FAIL|Full log:)'
 # Labels the printed commands remove from the issues the landed commits close.
 remove-labels = ["claimed"]
+# Optional Land pilot: one literal repository-relative file and the names of
+# steps to report as possible omissions. Neither setting skips a check.
+shadow-path = "docs/benchmarks/local-checks.md"
+shadow-steps = ["test", "test-node22", "test-bun", "terraform"]
 # Default for --timeout: minutes each step of a land may run (default 15).
 timeout = 30
 

@@ -2,6 +2,9 @@
 check = "mise exec -- hk check --all --quiet"
 # Labels that the printed `gh issue close` commands remove.
 remove-labels = ["claimed"]
+# Measure report-only landings without changing the check.
+shadow-path = "docs/benchmarks/local-checks.md"
+shadow-steps = ["test", "test-node22", "test-bun", "terraform"]
 
 [release]
 # The Hook Baseline's Pkl package is the pkl Release Unit (pkl-v* tags).

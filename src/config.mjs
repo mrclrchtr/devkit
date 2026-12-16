@@ -17,6 +17,8 @@ export const SCHEMA = /** @type {const} */ ({
     each: "string",
     "failure-pattern": "string",
     "remove-labels": "strings",
+    "shadow-path": "string",
+    "shadow-steps": "strings",
     timeout: "minutes",
   },
   worktree: { setup: "strings", teardown: "strings" },

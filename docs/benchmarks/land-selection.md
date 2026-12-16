@@ -3,8 +3,9 @@
 **Keep the full check.** A report-only change is cheap to check in isolation,
 but a new reader can make the same selection unsafe without changing any
 path rule. This [#107](https://github.com/mrclrchtr/devkit/issues/107)
-pilot compares candidates offline. It does not change Land, standalone
-verification or [CI parity](../adr/0003-ci-runs-the-land-checks.md).
+pilot now reports path-only candidates in [Land](../reference/land.md#shadow-comparison)
+using `land.shadow-path` and `land.shadow-steps`. The stricter replay below
+remains offline. Neither changes the check, standalone verification or [CI parity](../adr/0003-ci-runs-the-land-checks.md).
 
 ## Observed opportunities
 

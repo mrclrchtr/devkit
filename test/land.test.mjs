@@ -365,6 +365,80 @@ describe("devkit land", () => {
     assert.equal(existsSync(join(main, ".git", "devkit-land.lock")), false);
   });
 
+  it("reports a shadow match without bypassing a failing check or matching mixed changes", () => {
+    const { main, feature, commit, git, land, head } = fixture();
+    commit(
+      main,
+      "devkit.toml",
+      '[land]\ncheck = "exit 7"\nshadow-path = "a.txt"\nshadow-steps = ["suite"]\n',
+    );
+    const before = head(main);
+    git(feature, "rebase", "main");
+    const result = land();
+    assertStatus(result, 1);
+    assert.match(result.stdout, /only "a.txt" changed; would omit \["suite"\]/);
+    assert.match(result.stdout, /→ check: exit 7/);
+    assert.equal(head(main), before);
+
+    commit(feature, "other.txt", "mixed");
+    const plan = land("--expect", "2", "--plan");
+    assertStatus(plan, 0);
+    assert.match(plan.stdout, /not a single regular file edit; no candidate/);
+    assert.equal(head(main), before);
+  });
+
+  it("rejects a deletion, a rename in either direction and a non-pilot edit in shadow mode", () => {
+    const { main, feature, commit, git, land, head } = fixture();
+    commit(main, "other.txt", "other");
+    commit(
+      main,
+      "devkit.toml",
+      '[land]\ncheck = "exit 7"\nshadow-path = "a.txt"\nshadow-steps = ["suite"]\n',
+    );
+    const before = head(main);
+    for (const change of [
+      ["rm", "a.txt"],
+      ["mv", "a.txt", "new.txt"],
+      ["mv", "-f", "other.txt", "a.txt"],
+      ["add", "--chmod=+x", "a.txt"],
+    ]) {
+      git(feature, "reset", "--hard", before);
+      if (change[0] === "add") chmodSync(join(feature, "a.txt"), 0o755);
+      git(feature, ...change);
+      git(feature, "commit", "-qm", "feat: change report");
+      const result = land();
+      assertStatus(result, 1);
+      assert.match(result.stdout, /not a single regular file edit; no candidate/);
+      assert.match(result.stdout, /→ check: exit 7/);
+      assert.equal(head(main), before);
+    }
+    git(feature, "reset", "--hard", before);
+    commit(feature, "other.txt", "changed");
+    const plan = land("--plan");
+    assertStatus(plan, 0);
+    assert.match(plan.stdout, /outside pilot; no candidate/);
+    assert.equal(head(main), before);
+  });
+
+  it("compares the new base and tip again on retry", () => {
+    const { main, feature, commit, git, land, head } = fixture();
+    const move = `test -e ${main}/b.txt || { echo b > ${main}/b.txt && git -C ${main} add b.txt && git -C ${main} commit -q --no-verify -m 'feat: b'; }`;
+    commit(
+      main,
+      "devkit.toml",
+      `[land]\ncheck = "${move}"\nshadow-path = "a.txt"\nshadow-steps = ["suite"]\n`,
+    );
+    git(feature, "rebase", "main");
+    const first = head(main).slice(0, 8);
+    const result = land();
+    assertStatus(result, 0);
+    const second = git(main, "rev-parse", "HEAD^").slice(0, 8);
+    const reports = result.stdout.split("\n").filter((line) => line.includes("→ shadow"));
+    assert.equal(reports.length, 2);
+    assert.ok(reports[0].includes(first + ".."));
+    assert.ok(reports[1].includes(second + ".." + head(main).slice(0, 8)));
+  });
+
   it("rebases and checks again when main moves during the check, then lands", () => {
     const { main, feature, git, land, head } = fixture();
     const marker = join(main, "..", "moved");

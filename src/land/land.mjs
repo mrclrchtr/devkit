@@ -504,6 +504,49 @@ function fastForwardError(target, checked, merge) {
   );
 }
 
+// Only measure opportunities. A matching path cannot prove that the omitted
+// steps have no new readers on main, so never return a command to execute.
+function shadowComparison(checked, policy) {
+  try {
+    const base = currentMain();
+    const range = `${base.slice(0, 8)}..${checked.slice(0, 8)}`;
+    if (runGit(["merge-base", "--is-ancestor", base, checked]).status !== 0) {
+      return `${range}: main moved; no candidate`;
+    }
+    const diff = runGit([
+      "diff",
+      "--raw",
+      "-z",
+      "--no-renames",
+      "--no-relative",
+      "--no-ext-diff",
+      "--ignore-submodules=none",
+      base,
+      checked,
+      "--",
+    ]);
+    if (diff.status !== 0 || diff.error) return `${range}: diff unavailable; no candidate`;
+    // A rename becomes two records. Require exactly one ordinary modification.
+    const fields = diff.stdout.split("\0", 4);
+    const [record, path] = fields;
+    if (
+      fields.length !== 3 ||
+      fields[2] !== "" ||
+      !/^:100644 100644 [a-f0-9]+ [a-f0-9]+ M$/.test(record)
+    ) {
+      return `${range}: not a single regular file edit; no candidate`;
+    }
+    const steps = policy["shadow-steps"];
+    if (path === CONFIG_FILE) return `${range}: configuration changed; no candidate`;
+    if (path !== policy["shadow-path"]) {
+      return `${range}: outside pilot; no candidate`;
+    }
+    return `${range}: only ${JSON.stringify(path)} changed; would omit ${JSON.stringify(steps)}`;
+  } catch (error) {
+    return `main..${checked.slice(0, 8)}: comparison failed; no candidate. Check Git: ${error.message.split("\n")[0].slice(0, 160)}`;
+  }
+}
+
 /**
  * Rebase onto `main`, check the result, and fast-forward `main` to it; repeat
  * while `main` moved during the check and retries are left. Returns the issues
@@ -602,6 +645,8 @@ async function rebaseCheckAndFastForward(options, log, attemptStats) {
         "HEAD moved during pre-commit; main unchanged. Review the branch and run land again.",
       );
     }
+    if (options.shadow)
+      log(`→ shadow (check unchanged): ${shadowComparison(checked, options.shadow)}`);
     if (options.plan) return null;
 
     const mainBase = guardedBase ?? git(["merge-base", checked, "refs/heads/main"]);
@@ -941,6 +986,10 @@ async function runLand(options, log, common, stats) {
     issues = await rebaseCheckAndFastForward(
       {
         ...options,
+        shadow:
+          !options.check && defaults["shadow-path"] && defaults["shadow-steps"]?.length
+            ? defaults
+            : undefined,
         expected,
         base,
         check,

@@ -7,6 +7,23 @@ commits that passed the checks in their final form.
 devkit land [--plan | --dry-run] [--expect <n>] [--no-rebase] [--each "<command>"] [--allow-undo] [--failure-pattern <regex>] [--retries <n>] [--timeout <min>] [-- <check command...>]
 ```
 
+### Shadow comparison
+
+Set both `land.shadow-path` and a non-empty `land.shadow-steps` list in
+[configuration](configuration.md) to measure a possible shortcut. After
+pre-commit on each attempt, including a retry or `--plan`, Land reports
+the base and tip and names the steps that a path-only rule would omit.
+Only a content edit to that one regular, non-executable file qualifies.
+Mixed changes, renames, additions, deletions, edits to `devkit.toml` and
+uncertain comparisons do not qualify. Like the configured check, the pilot
+settings come from the start of the invocation, even on a retry. The names are labels, not commands or verified coverage.
+A new reader on the base can invalidate the shortcut even on a match.
+
+The check and its failure behavior never change. An override after `--`
+and `--dry-run` do not participate. Remove the settings to stop reporting.
+
+### Land flow
+
 ```mermaid
 flowchart TD
   A["Undamaged shared Git config; clean worktree on a branch other than main"] --> B["List commits; require current main with --no-rebase; check --expect"]
