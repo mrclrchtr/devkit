@@ -40,6 +40,43 @@ In a disposable clone at `494edfa`, with hk caching disabled:
    the Node test fails. The new reader was already in the base, so looking
    for test changes in the landing alone misses it.
 
+## Probe for readers in the four proposed omissions
+
+A new reader need not mention the report by name. To find a hard dependency
+on its contents, make the file unreadable while keeping its directory entry.
+Run this from the root of a **disposable clone** with dependencies installed,
+the pinned tools on `PATH` and a passing full check as a control. Use an
+unprivileged account. The probe temporarily changes permissions, not Git
+contents. Discard the clone afterwards.
+
+```bash
+(
+  set -eu
+  report=docs/benchmarks/local-checks.md
+  test -f "$report" && test ! -L "$report" && test -r "$report" || exit 1
+  trap 'chmod u+r "$report"' EXIT
+  chmod u-r "$report"
+  node -e '
+    try { require("node:fs").readFileSync(process.argv[1]); process.exitCode = 1 }
+    catch (error) { if (error.code !== "EACCES") throw error }
+  ' "$report"
+  HK_CACHE=0 hk check --all --quiet -S test -S test-node22 -S test-bun -S terraform
+)
+```
+
+At `f0102f5`, the four steps passed in 116.7 seconds with hk 2.16.0.
+Disabling the hk cache forces execution and avoids confusing the cache's
+own whole-tree reads with the commands' reads. The link checker deliberately
+reads Markdown, so it belongs in the control, not this probe.
+
+A Node read using a path assembled at runtime and a read in a Bun child
+both failed with `EACCES`. But a reader that caught that error returned its
+default, and `git show HEAD:docs/benchmarks/local-checks.md` still returned
+the title. A pass cannot rule out either dependency. A failure needs a
+control too: on macOS, denying reads with `sandbox-exec` instead caused a
+Land Lock test to time out even in isolation. That test passed with file
+permissions alone. **Neither probe renews the reviewed comparison point.**
+
 ## Replay a candidate without skipping checks
 
 Run this Bash probe from the repository root with two committed revisions.
