@@ -1,5 +1,35 @@
 # Changelog
 
+## [3.1.0](https://github.com/mrclrchtr/devkit/compare/v3.0.0...v3.1.0) (2026-12-16)
+
+This release makes Land easier to troubleshoot, coordinates local checks across projects, and adds tools for repository audits and GitHub sub-issues.
+
+**Hook Baseline:** `pkl-v2.3.2` at release time. [Check for newer releases](https://github.com/mrclrchtr/devkit/blob/main/pkl/CHANGELOG.md).
+
+### `devkit land`
+
+- See who holds the lock, which worktrees are waiting, and how long each phase took. Repeated wait messages are shorter. ([#92](https://github.com/mrclrchtr/devkit/issues/92), [#93](https://github.com/mrclrchtr/devkit/issues/93))
+- After a failed or timed-out check, see the checked revisions, a guarded diagnostic command, and available host metrics including starting and peak load. ([#96](https://github.com/mrclrchtr/devkit/issues/96), [#99](https://github.com/mrclrchtr/devkit/issues/99))
+- After a rewrite of `main`, `--expect` can discount verified copies of commits already on `main`. If a rebase fails, Land reports the actual Git state and how to recover. ([#101](https://github.com/mrclrchtr/devkit/issues/101), [#104](https://github.com/mrclrchtr/devkit/issues/104))
+- When Land refuses a change that would undo recent work on `main`, it shows the affected files and reversed line counts. ([#88](https://github.com/mrclrchtr/devkit/issues/88))
+- Set `land.shadow-path` and `land.shadow-steps` to see which steps a single-file rule would omit. Land still runs the full check. ([#107](https://github.com/mrclrchtr/devkit/issues/107))
+
+### `devkit capacity`
+
+- Use `run` to queue selected local check phases across worktrees and projects with Pitchfork, `status` to inspect the live budget, and `stats` to compare timings and resource use. Upgrade devkit before adding capacity settings to `devkit.toml`. ([#94](https://github.com/mrclrchtr/devkit/issues/94))
+
+### `devkit github issues publish`
+
+- Preview a batch of sub-issues with `--dry-run`, publish and verify their links and dependencies, or resume an interrupted batch with `--resume`. ([#106](https://github.com/mrclrchtr/devkit/issues/106))
+
+### `devkit doctor` and setup
+
+- Use `devkit doctor --standard` to compare repository versions and settings with the standard. The setup skill uses the same report. A completed survey exits successfully even when settings differ or a source is unavailable. ([#89](https://github.com/mrclrchtr/devkit/issues/89), [#90](https://github.com/mrclrchtr/devkit/issues/90))
+
+### `devkit status`
+
+- Before reusing a worktree, see up to ten commits not yet on `main` and the command to list them all. ([#95](https://github.com/mrclrchtr/devkit/issues/95))
+
 ## [3.0.0](https://github.com/mrclrchtr/devkit/compare/v2.0.0...v3.0.0) (2026-12-14)
 
 `devkit land` now rebases automatically, expects one commit by default, and reports landing times and outcomes across local worktrees.
