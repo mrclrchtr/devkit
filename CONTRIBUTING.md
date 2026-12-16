@@ -14,6 +14,15 @@ node --test                    # or: bun test
 hk check --all                 # all CI checks except the commit check and the online workflow audit
 ```
 
+For local full checks, put a Pitchfork build with [foreground reservations](https://github.com/jdx/pitchfork/commit/027692308f84a9385d4e5b11c1872c827ba60b60)
+on `PATH`. The 2.39.0 release predates that commit, so use a local build
+until a release includes it. [Configure a positive Pitchfork CPU
+budget](docs/reference/capacity.md#opt-in) and verify it with
+`node bin/devkit.mjs capacity status`. Each uncached Node, Node 22 or Bun
+suite requests 14 units, so a budget of 14 admits one suite at a time
+across worktrees. This controls starts, not CPU use. CI and direct test
+commands run without a reservation.
+
 `hk check --all` skips the tests and the `terraform` step when they passed
 before on the same files of the worktree (hk's `cache = true`); run
 `HK_CACHE=0 hk check --all` to run them anyway.

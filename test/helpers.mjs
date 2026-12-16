@@ -44,7 +44,8 @@ export function temporaryDirectory(prefix) {
 /**
  * An environment without the user's Git configuration, Git variables, and the
  * GitHub Actions variables of a CI runner, with `tools`, when given, first in
- * PATH for stand-in scripts. A test that needs a GITHUB_* variable sets it itself.
+ * PATH for stand-in scripts. Fixture repositories also start outside the suite's
+ * capacity reservation so they can exercise Land and admission independently.
  * A one-off Git probe in a shell sets the same:
  * `GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1`, so the user's commit signing
  * and hooks stay out of it.
@@ -52,7 +53,7 @@ export function temporaryDirectory(prefix) {
 export function isolatedEnv(tools) {
   return {
     ...Object.fromEntries(
-      Object.entries(process.env).filter(([key]) => !/^(GIT|GITHUB)_/.test(key)),
+      Object.entries(process.env).filter(([key]) => !/^(GIT|GITHUB|DEVKIT_CAPACITY)_/.test(key)),
     ),
     GIT_CONFIG_NOSYSTEM: "1",
     GIT_CONFIG_GLOBAL: "/dev/null",

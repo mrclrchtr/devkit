@@ -231,6 +231,11 @@ local ciLikeEnv = new Mapping<String, String> {
 // every tracked and untracked, not ignored file of the worktree.
 local testInputs = List("**/*")
 
+// Decide at execution time, after hk checks its cache. The test environment
+// simulates GITHUB_ACTIONS locally, so use the runner's CI flag instead.
+local function suite(phase: String, command: String): String =
+  "if [ \"$CI\" = true ]; then \(command); else node bin/devkit.mjs capacity run \(phase) -- \(command); fi"
+
 // --no-progress keeps bun's log readable without a TTY.
 hooks = (devkit.hooks("bun install --frozen-lockfile --no-progress")) {
   // The staged Markdown files, so a broken path fails the commit, not only
@@ -267,7 +272,7 @@ hooks = (devkit.hooks("bun install --frozen-lockfile --no-progress")) {
     stage = false
     steps {
       ["test"] {
-        check = "bun run --silent test"
+        check = suite("test", "bun run --silent test")
         env = ciLikeEnv
         stomp = true
         cache = true
@@ -276,14 +281,14 @@ hooks = (devkit.hooks("bun install --frozen-lockfile --no-progress")) {
       // The oldest Node.js version in package.json engines, and Bun, which the README
       // supports: the canary from mise.toml until a stable release has `bun lint`.
       ["test-node22"] {
-        check = "mise exec node@22.12.0 -- node --test"
+        check = suite("test-node22", "mise exec node@22.12.0 -- node --test")
         env = ciLikeEnv
         stomp = true
         cache = true
         cache_inputs = testInputs
       }
       ["test-bun"] {
-        check = "bun test"
+        check = suite("test-bun", "bun test")
         env = ciLikeEnv
         stomp = true
         cache = true
