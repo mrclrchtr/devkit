@@ -1818,6 +1818,33 @@ describe("devkit land", () => {
     assert.equal(head(main), base);
   });
 
+  it("keeps the failed hk step, file and first diagnostic together in a short log tail", () => {
+    const { main, feature, land, head, commit } = fixture();
+    const base = head(main);
+    const path = "node_modules/.pnpm-task-run-state-v1/start.lock";
+    const message = "No such file or directory (os error 2)";
+    commit(
+      feature,
+      "hk-error.log",
+      [
+        "biome stderr (failed):",
+        `${path} fs/io ${"━".repeat(80)}`,
+        "",
+        `  × ${message}`,
+        "",
+        "configuration",
+        "  × Biome exited because the configuration resulted in errors.",
+        "hk ERROR " + "see the full log ".repeat(80),
+      ].join("\n"),
+    );
+    const result = land("--expect", "2", "--", "cat hk-error.log >&2; exit 1");
+    assertStatus(result, 1);
+    assert.equal(head(main), base);
+    const end = result.stderr.slice(-1200);
+    assert.ok(end.includes(`biome: ${path} fs/io — × ${message}`), end);
+    assertStatus(diagnose(result, main), 1);
+  });
+
   it("diagnoses the rebased check with literal arguments only at the checked HEAD", () => {
     const { main, feature, land, head, commit } = fixture({ worktree: "a user's worktree" });
     const original = head(feature);

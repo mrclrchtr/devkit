@@ -449,8 +449,25 @@ export function failureSummary(output, pattern) {
     .slice(-SUMMARY_LINES);
 }
 
-function checkDiagnosis(args, { checked, mainBase, cwd }, snapshot) {
-  const lines = [`Checked HEAD: ${checked}`, `Main base: ${mainBase}`, ...snapshot];
+// Keep hk's first failed step visible near the replay command even when
+// the log tail is mostly follow-up errors, log paths and host metrics.
+function hkFailure(lines) {
+  const index = lines.findIndex((line) => /^\S+ (?:stdout|stderr) \(failed\):$/.test(line));
+  if (index < 0) return [];
+  const step = lines[index].split(" ")[0];
+  const details = [];
+  for (const line of lines.slice(index + 1)) {
+    if (/^\S+ (?:stdout|stderr)(?: \(failed\))?:$|^hk ERROR/.test(line)) break;
+    const text = line.split("━━", 1)[0].trim();
+    if (text) details.push(text.length > 160 ? `${text.slice(0, 159)}…` : text);
+    if (details.length === 2) break;
+  }
+  if (!details.length) return [];
+  return [`${step.slice(0, 80)}: ${details.join(" — ")}`];
+}
+
+function checkDiagnosis(args, { checked, mainBase, cwd }, contextLines) {
+  const lines = [`Checked HEAD: ${checked}`, `Main base: ${mainBase}`, ...contextLines];
   // A diagnostic must not replace the original failure if Git cannot start.
   const directory = runGit(["rev-parse", "--sq-quote", cwd]);
   const command = runGit(["rev-parse", "--sq-quote", ...args]);
@@ -506,7 +523,10 @@ async function runCheck({ check, failurePattern, timeout, metrics }, context, lo
         : `Check failed (exit ${result.status ?? result.signal}); ${MAIN} unchanged.`;
     const snapshot = result.error || result.interrupted ? [] : hostSnapshot(load);
     const args = shell ? ["/bin/sh", "-c", check[0]] : check;
-    const diagnosis = checkDiagnosis(args, context, snapshot);
+    const diagnosis = checkDiagnosis(args, context, [
+      ...snapshot,
+      ...(failurePattern ? [] : hkFailure(summary)),
+    ]);
     throw new Error([headline, ...summary, ...diagnosis].join("\n  "));
   }
 }

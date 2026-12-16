@@ -181,7 +181,9 @@ All checks must pass before land updates `main`.
   A single argument runs through the shell (`-- "a && b"`); several
   arguments run as one program without a shell. Its output streams; on failure
   the error repeats the last 20 lines, or the last 20 matching
-  `--failure-pattern`. It names the checked HEAD and its main base and gives
+  `--failure-pattern`. Without a pattern, if the tail includes an hk failure
+  header, Land repeats the step and up to two diagnostic lines in a compact
+  note near the replay command. It names the checked HEAD and its main base and gives
   a command to rerun just the check in its original directory. The command
   requires the same HEAD but does not restore local files or the environment.
   After a failure or timeout, land also reports available
