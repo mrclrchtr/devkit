@@ -12,11 +12,12 @@ support locking an entire verification workflow. For example, running lint
 alongside the app tests returned the lint result much earlier and slightly
 reduced the time to finish both checks.
 
-This is a benchmark report, not a change to the default worker count or a
-decision to adopt a scheduler. The [Pitchfork discussion](https://github.com/jdx/pitchfork/discussions/1258)
-explores one possible integration. No scheduler was used in these trials.
+The app and Storybook comparisons ran without a scheduler. A separate
+[Pitchfork pilot](#pitchfork-pilot) tested whether a standalone app suite
+and a land check could share one slot. Neither the worker defaults nor the
+repository workflows changed.
 
-## What the experiment measured
+## What the original 101 commands measured
 
 The question was how to handle two callers ready to run checks at the same
 time. Two times matter: when the first caller can continue, and when both
@@ -165,9 +166,94 @@ around the expensive phase, independently of the Git land lock. Leave lint
 outside that slot. For mixed suites, decide whether earlier feedback or
 shorter total time matters more before imposing an exclusive rule.
 
-The pilot did not reproduce a timeout, test cancellation or crash recovery,
-or exercise nested reservations. It did not cover browsers, containerized
-services, other hosts or more than two simultaneous callers. A follow-up
-should measure queue time separately from execution time and compare the
-predicted demand of each task with its observed behavior under contention
-before adopting adaptive reservations.
+## 4. App tests alongside Storybook in Podman
+
+In two separate worktrees at Octalog `079a6e0f4`, we ran `bun run test:app`
+with the default 16 workers and `bun run test:storybook` with its automatic
+browser count. We used the same host and quiet-start criteria as before.
+Each row is one successful pair, in run order. The sequential runs started
+the app suite first. Storybook time excludes any wait for the app suite.
+
+The Podman VM had 14 CPUs and 14.5 GiB RAM. Five Supabase stacks were running
+before a host restart and none afterwards. Storybook sizes its browser pool
+from free VM memory. We kept the dependency cache and did not combine the
+two sets of observations or attribute the difference solely to the stacks.
+Only the summaries of the pre-restart runs survived, not the raw samples.
+
+| Stacks | Browser runs | Execution | App (s) | Storybook (s) | Both done (s) | Peak container memory (GiB) |
+| ---: | ---: | --- | ---: | ---: | ---: | ---: |
+| 5 | 2 | Parallel | 26.82 | 76.08 | 76.08 | 2.96 |
+| 5 | 2 | Sequential | 23.74 | 56.79 | 80.53 | 2.87 |
+| 5 | 2 | Sequential | 23.08 | 55.69 | 78.77 | 2.93 |
+| 5 | 2 | Parallel | 27.96 | 79.42 | 79.42 | 2.80 |
+| 0 | 7 | Sequential | 19.58 | 30.40 | 49.98 | 8.80 |
+| 0 | 6 | Parallel | 21.88 | 40.81 | 40.81 | 7.40 |
+| 0 | 6 | Sequential | 18.37 | 25.70 | 44.08 | 7.56 |
+| 0 | 6 | Parallel | 21.19 | 40.66 | 40.66 | 7.50 |
+
+With two browser runs the pair times overlapped. With six, parallel starts
+saved about three seconds overall but delayed the app result by about three
+seconds. There was no matching parallel trial with seven browser runs.
+These observations do not justify putting Storybook behind the app slot.
+
+We sampled the sum of `memory.current` for the active Storybook containers
+in the VM every 500 ms. This includes cache and is not host RSS. An initial
+cold-cache Storybook run outside the table took 75.96 s, peaked at 3.50 GiB
+and left as little as 0.95 GiB of VM `MemAvailable`. We did not risk two
+concurrent Storybook suites or run database resets. The stacks were
+background load, not a database or E2E benchmark.
+
+## Where to try coordination in Octalog
+
+[Octalog #1291](https://github.com/mrclrchtr/octalog-next/issues/1291) needs
+one reservation per actual app suite, not one per invocation of `land` or
+`verify`. At Octalog `079a6e0f4`, `scripts/dev/worktree.ts` asks devkit to
+run `land-check` after rebasing. That check can select `verify:ai` or a full
+verification. `scripts/test/verify.ts` plans retries before it runs a step.
+A retry that reuses every result should never join the queue.
+
+`test:app` calls `scripts/test/run.mjs` directly. `test:app:ai` reaches it
+through `scripts/test/run-quiet.ts`. For a full, non-watch app suite, try
+reserving in `run.mjs` after selecting work but before taking the checkout
+lock and starting the suite timer. Keep the load guard and existing deadlines.
+Do not reserve again in the parent, individual workers or a nested Storybook
+command.
+
+## Pitchfork pilot
+
+We tested a debug build with the same source tree as the merge of
+[Pitchfork #1269](https://github.com/jdx/pitchfork/pull/1269). An isolated
+supervisor had a budget of 14 CPU units. Each caller requested all 14 via
+`pitchfork exec --cpu 14 -- …`. This modeled one slot, not a CPU limit or
+an estimate of how many cores the tests need.
+
+In a disposable clone, one worktree ran `bun run test:app` standalone. The
+other ran `devkit land --no-rebase` on an empty commit with the same app
+suite as its explicit check. Both suites passed (5,376 tests each). Times
+below are seconds from the first invocation. A small wrapper recorded each
+request and child start. Exit is the end of the calling command, including
+any work after the suite.
+
+| Caller | Invoked | Requested | Started suite | Request to start | Exited |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Standalone | 0.00 | 0.33 | 0.35 | 0.02 | 20.34 |
+| Land | 0.36 | 14.60 | 20.35 | 5.75 | 42.08 |
+
+Land could run its preliminary steps while the first suite ran. The land
+summary reported `Waiting: 0.003s` for the Git lock. The 5.75 s waiting for
+capacity counted as part of `Check`, not `Waiting`. This is a handoff test,
+not a speed comparison with the sequential baseline or a full `verify` run.
+
+Separate `sleep` probes confirmed that cancelling a queued caller did not
+disturb the holder and that terminating the holder let the next caller in.
+`pitchfork resources` showed commands and PIDs but not the owning checkouts.
+The [earlier failure probes](https://github.com/jdx/pitchfork/discussions/1258#discussioncomment-20434695)
+also showed that a child could outlive a killed wrapper and its reservation,
+and that a nested request could wait on its parent.
+
+Before adoption, verify that a surviving worker cannot overlap the next
+holder and that a waiting caller can identify the owning checkout and phase
+without exposing full arguments or environment values, even with buffered
+output. Exercise a cached retry and nested Storybook in the real verification
+workflow. Defer adaptive weights until they predict contention better than
+the single slot.
