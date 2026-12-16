@@ -27,6 +27,11 @@ commands run without a reservation.
 before on the same files of the worktree (hk's `cache = true`); run
 `HK_CACHE=0 hk check --all` to run them anyway.
 
+When running `setup-devkit` here, keep the CLI and Hook Baseline local.
+`node bin/devkit.mjs doctor --standard` checks consumer repositories, so
+it reports the missing npm dependency and versioned Pkl import even when
+this checkout matches both releases. Do not install devkit into itself.
+
 `hk.pkl` imports the [Hook Baseline](docs/reference/hook-baseline.md) from
 `pkl/hk.pkl` by relative path and adds devkit's own steps, so its hooks run
 every change of the module before it is released. devkit is not in its own
