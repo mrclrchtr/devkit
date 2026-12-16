@@ -188,7 +188,9 @@ Check: from the repository root, `npx --yes --package renovate -- renovate-confi
 
 ### 6. Agent workflow
 
-When `<pm> exec devkit land --help` names `land.check`, set `check = "mise exec -- hk check --all --quiet"` under `[land]` in `devkit.toml`. Treat a different existing check as a replacement in step 2: preserve its checks in `hk.pkl` or keep the maintainer's chosen command. Older versions require the explicit check below.
+The standard setup configures Land to run the full shared checks. When `<pm> exec devkit land --help` names `land.check`, set `check = "mise exec -- hk check --all --quiet"` under `[land]` in `devkit.toml`. Older versions require the explicit check below.
+
+Treat a different existing check as a replacement in step 2: preserve its checks in `hk.pkl` or keep the maintainer's chosen command. Keep a narrower Land check only if the repository separately reviewed and adopted it and the evidence still meets [ADR 0006](https://github.com/mrclrchtr/devkit/blob/main/docs/adr/0006-land-check-coverage.md). Otherwise propose restoring full coverage.
 
 Target, in `AGENTS.md` or `CLAUDE.md`, whichever the repository has (`AGENTS.md` when it has neither):
 
@@ -212,7 +214,7 @@ Remove only the worktree this check created, from the main checkout with `<pm> e
 
 ### 7. CI
 
-Target: one GitHub Actions job on every pull request and push to `main` runs the landing's checks, as in `docs/reference/ci.md`: checkout with `fetch-depth: 0`, mise, the frozen install (none without `package.json`), then
+Target: one GitHub Actions job on every pull request and push to `main` runs the full shared checks even when Land runs a subset, as in `docs/reference/ci.md`: checkout with `fetch-depth: 0`, mise, the frozen install (none without `package.json`), then
 
 - `mise exec -- <pm> exec devkit commits check --from "$FROM_SHA" --to "$TO_SHA"` (without `package.json`: `mise exec -- devkit commits check ...`), which runs the `commit-msg` hook on every message and the `pre-push` hook (the secret scan) over the range;
 - `mise exec -- hk check --all` with `HK_CACHE: "0"` in that step's `env` so CI verifies the tree independently of local result caching.
@@ -223,7 +225,7 @@ During the survey, first list each workflow's triggers and filters, then each jo
 
 Map each existing CI job:
 
-- A check that the landing's check runs (lint, format, typecheck, fast tests, workflow lint) moves into the `check` hook or the top-level `steps` of `hk.pkl`, and its CI job or step goes; CI runs it through `hk check --all`.
+- A shared check (lint, format, typecheck, fast tests, workflow lint) moves into the `check` hook or the top-level `steps` of `hk.pkl`, and its CI job or step goes; CI runs it through `hk check --all`.
 - A commit-message check in CI (commitlint over a range, a shell loop over the commits) goes; `devkit commits check` replaces it.
 - A secret scan of the repository's own goes once `devkit commits check` runs.
 - A job that needs its own environment (an operating-system matrix, a database, end-to-end tests, a deployment, a release) stays.
