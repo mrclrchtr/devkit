@@ -1,8 +1,10 @@
-# CI runs the checks of a landing, and scans the commits of a push for secrets
+# CI runs the full checks and scans the commits of a push for secrets
 
-A consuming repository's CI runs the checks of `devkit land`, so a check passes
-or fails the same way on a laptop and on the runner: `devkit commits check`
-over the commits of the pull request or push, then `hk check --all`. Before,
+[ADR 0006](0006-land-check-coverage.md) replaces the requirement that Land
+run the same full set as CI. The commit and secret scans below still apply.
+
+A consuming repository's CI runs `devkit commits check` over the commits of
+the pull request or push, then `hk check --all`. Before,
 supi and octalog-next named their lint, typecheck, and commitlint commands in
 their own CI jobs, and these drifted from their hooks. `hk check --all` runs the
 checks that need only the files: the top-level `steps` and the repository's

@@ -5,7 +5,9 @@ but a new reader can make the same selection unsafe without changing any
 path rule. This [#107](https://github.com/mrclrchtr/devkit/issues/107)
 pilot now reports path-only candidates in [Land](../reference/land.md#shadow-comparison)
 using `land.shadow-path` and `land.shadow-steps`. The stricter replay below
-remains offline. Neither changes the check, standalone verification or [CI parity](../adr/0003-ci-runs-the-land-checks.md).
+remains offline. Neither changes the check, standalone verification or CI coverage.
+[ADR 0006](../adr/0006-land-check-coverage.md) permits a narrower Land check
+only with evidence that this path-only comparison cannot provide.
 
 ## Observed opportunities
 

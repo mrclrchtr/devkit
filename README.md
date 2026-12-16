@@ -13,7 +13,7 @@ preset.
 | Several tasks or coding agents work in one checkout and overwrite each other's files. | Each task gets its own **Numbered Worktree** `../<repository>-wtN`, created with its dependencies installed by one command. |
 | A branch passed its checks, but `main` moved since, and the merged result is broken. | **`devkit land`** rebases onto local `main` and repeats checks if new commits prevent a fast-forward. |
 | Two landings at the same time check against a `main` that the other one changes. | A second landing waits until the first one ends. |
-| CI fails on what passed locally, because it runs other checks. | CI runs the checks of a landing: `devkit commits check` and `hk check --all`. |
+| CI and local check definitions drift apart. | CI runs the full shared checks: `devkit commits check` and `hk check --all`. |
 | Every repository maintains its own hooks, commitlint configuration, and secret scan. | The **Hook Baseline** is one shared hk configuration: commit-message rules, a secret scan (gitleaks), and file checks. The repository adds its own steps. |
 | Dependency updates are configured differently in every repository. | One **Renovate preset** groups routine updates and applies a seven-day minimum release age. |
 

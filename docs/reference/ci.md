@@ -1,8 +1,10 @@
 # CI
 
-A repository's CI runs the checks of [`devkit land`](land.md) on every
-pull request and push to `main`, so they pass or fail as on a laptop
-([ADR 0003](https://github.com/mrclrchtr/devkit/blob/main/docs/adr/0003-ci-runs-the-land-checks.md)):
+CI runs the full shared checks on every pull request and push to `main`
+([ADR 0003](https://github.com/mrclrchtr/devkit/blob/main/docs/adr/0003-ci-runs-the-land-checks.md)).
+[ADR 0006](https://github.com/mrclrchtr/devkit/blob/main/docs/adr/0006-land-check-coverage.md)
+allows a separately reviewed subset for Land only. The [shadow comparison](land.md#shadow-comparison)
+reports candidates without skipping checks.
 
 ```yaml
 - uses: actions/checkout@<sha> # v7
@@ -32,7 +34,7 @@ pull request and push to `main`, so they pass or fail as on a laptop
   installed devkit.
 - **`HK_CACHE=0`** disables hk result reuse for this step so CI checks the tree independently of local cache keys.
 - **`hk check --all`** runs the checks that need only the files: the top-level
-  `steps` and the repository's `check` hook. It is also the landing's check
+  `steps` and the repository's `check` hook. It is also the standard full Land check
   (`land.check = "mise exec -- hk check --all --quiet"`); a further check
   goes into the `check` hook, so CI runs it only through `hk check --all`, not
   in a job of its own.
