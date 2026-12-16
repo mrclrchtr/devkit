@@ -118,3 +118,116 @@ a mixed change, identical trees and an unresolved revision. Adding this
 document itself changes the comparison tree. The probe is not a lasting
 allowlist: it cannot establish that tools, environment or untracked inputs
 are unchanged. Do not use it as a Land override.
+
+## Terraform alone: no-go
+
+[Issue #110](https://github.com/mrclrchtr/devkit/issues/110) tested just the
+`terraform` omission at `cc12d54`. A real OpenTofu assertion can depend on
+this report. Neither Git comparison below establishes what the local tools
+can read. Keep full verification and revisit
+[#111](https://github.com/mrclrchtr/devkit/issues/111) before building a
+selector: there is no approved omission to implement. This experiment says
+nothing about the inputs of `test`, `test-node22` or `test-bun`; retain all three.
+
+### What runs and what can change it
+
+1. After pre-commit, `src/land/land.mjs` runs the configured `devkit.toml`
+   command through the shell: `mise exec -- hk check --all --quiet`.
+   `hk.pkl` extends hk's bundled configuration and imports its builtins and
+   `pkl/hk.pkl`. The `terraform` step runs `bun run --silent terraform:check`.
+   `package.json` maps that to `mise run terraform-check`.
+2. `mise.toml` sets a dummy `TF_VAR_state_passphrase` and runs
+   `tofu fmt -check -recursive infra`, then, with `-chdir=infra/env/prod`,
+   `init -backend=false -lockfile=readonly -input=false`, `validate -no-color`
+   and `test -no-color`. Formatting reaches beyond the root module. Init
+   resolves `../../modules/github` and `integrations/github` 6.13.0 with
+   `.terraform.lock.hcl`. The tests mock GitHub, not the filesystem.
+   [Test discovery](https://opentofu.org/docs/cli/commands/test/) includes
+   the root and `tests/`, including `tests/github.tftest.hcl`; account for
+   new tests, variable files, overrides and any new module sources too.
+3. On macOS arm64, the host supplied mise 2026.12.9. The project pins hk
+   2.16.0, Pkl 0.33.1, OpenTofu 1.13.11 and the Bun package
+   `1.4.5-canary.20261126.1` (the binary reported `1.4.6-canary.1+e13b16bc7`).
+   Check resolution against `mise.toml` and `mise.lock`, not just version strings.
+
+[hk's cache inputs](https://hk.jdx.dev/configuration.html) are `infra/**`,
+`package.json`, `mise.toml` and `mise.lock`. They key results, not access:
+ignored files are excluded and nothing confines a [file read](https://opentofu.org/docs/language/functions/file/)
+to those globs. Review the launcher, Pkl imports, Bun configuration, installed
+scripts and tool resolution too. [mise merges local, ancestor and global configuration](https://mise.jdx.dev/configuration.html).
+The shell environment, `PATH`, Git objects, symlinks, untracked files,
+[OpenTofu arguments and data directory](https://opentofu.org/docs/cli/config/environment-variables/),
+CLI configuration, installed providers and registry availability are not
+fixed by comparing tracked trees. For example, `TF_CLI_ARGS_test` can change
+test discovery without a commit. There is no enforced input boundary here.
+
+### Paired title experiment
+
+In a disposable clone at `cc12d54` with dependencies and providers installed,
+commit only the title replacement from the failure probe above. On a second
+branch from `cc12d54`, first insert this block inside `main_only_moves_forward`
+in `infra/env/prod/tests/github.tftest.hcl` and commit it as the new base:
+
+```hcl
+  assert {
+    condition     = var.repository != "" && startswith(file(join("/", ["../../..", "docs", "benchmarks", "local-checks.md"])), "# Coordinating local checks")
+    error_message = "Unexpected report title."
+  }
+```
+
+The variable reference is required for a valid assertion. Confirm the reader
+passes on the original title with `HK_CACHE=0 mise exec -- hk check --all --quiet -S terraform`
+(it did), then commit the same title edit. On each edited tip run, in order:
+
+```bash
+time HK_CACHE=0 mise exec -- hk check --all --quiet --skip-step terraform
+time HK_CACHE=0 mise exec -- hk check --all --quiet
+```
+
+| Base | Without Terraform | Full configured check |
+| --- | --- | --- |
+| `cc12d54` | pass, 126.4 s | pass, 121.6 s |
+| Same tree plus reader | pass, 137.4 s | fail, 1.3 s: `Unexpected report title.` |
+
+These are single wall-clock samples, not Land durations or a speed estimate.
+The failure stopped the full run early. No saving was observed in the passing
+pair. The second pair falsifies selection by the landing diff alone.
+
+### How long would a review last?
+
+Keep the report-only candidate test above separate from review validity.
+Compare **both** base and tip to one independently reviewed commit, never to
+just each other. For an offline alternative to the fixed tree, freeze every
+tracked entry except the report and additions or edits of regular `100644`
+Markdown under `docs/` or at `README.md`. This narrow relaxation tests whether
+unrelated documentation churn matters. It assumes those files are not inputs;
+it does not grant permission to skip. Keep the rule and its approval outside
+the candidate tree. Changing the rule itself requires fresh independent review,
+even if described only in Markdown.
+
+Using the same local reflog match as above through `cc12d54` gave 33 successful
+landings. Of three report-only changes, `12bf6b8` **added** the report; only
+`5436e50` and `f18fb86` edited it. For each window below, start at the named
+reference and do not renew it. Inspect `git diff --raw --no-renames --ignore-submodules=none <reference> <revision>`
+for each endpoint, counting a landing only if both match. These are tracked-tree
+survival counts, not verified skips or retrospective approvals.
+
+| Reference | Subsequent matched landings | Fixed tree survives | Relaxed boundary survives | Report edits among survivors |
+| --- | ---: | ---: | ---: | ---: |
+| `ed3754a` (before the two edits) | 8 | 2 | 2 | 2 each |
+| `494edfa` (original replay) | 5 | 0 | 2 | 0 each |
+
+The windows overlap. In the first, the next matched base `b27545a` already
+had 14 changed paths outside the exception. In the second, only `f0102f5`
+and `4d0f525` survived the relaxation. At `60233c3` four paths required review:
+`devkit.toml`, `src/config.mjs`, `src/land/land.mjs` and `test/land.test.mjs`.
+To keep a current reference after every landing in that second window would
+require five renewals versus two with the relaxation (also `2d96a23`). This
+counts review events, not minutes; each needs the changed readers and their
+transitive inputs checked again. Neither extra survivor was a report edit.
+
+Against `cc12d54` both comparisons reject the reader base before considering
+the title: the test file differs. Neither detects an external override. Under
+ADR 0006, recompute under the Land Lock on every rebase or retry. Stale or
+unknown evidence requires trusted full coverage, not merely the same command
+string from a changed branch. Stop if that coverage cannot be established.
