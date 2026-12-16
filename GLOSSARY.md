@@ -19,6 +19,13 @@ _Avoid_: Merge, integrate
 The lock that lets one **Land** of a repository run at a time, from the rebase to the fast-forward of `main`, so that a second **Land** waits instead of moving `main` under the first one's checks.
 _Avoid_: Merge queue, land mutex
 
+**Capacity Phase**:
+A named part of a local check that needs a **Capacity Reservation** when it actually runs. Several checks can share a phase, and one check can contain several phases.
+
+**Capacity Reservation**:
+A temporary share of the budget a user has for local checks across projects and worktrees on one machine. It determines when a **Capacity Phase** can start, not how much CPU or memory it can use.
+_Avoid_: Land Lock, resource limit
+
 **Numbered Worktree**:
 A linked Git worktree in the sibling directory `<repository>-wtN`, on its **Worktree Branch**, where `N` is the next free number. It is the standard place to work, but not a condition to **Land**.
 _Avoid_: Feature branch, checkout

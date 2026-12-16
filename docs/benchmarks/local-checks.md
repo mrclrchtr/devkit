@@ -251,12 +251,15 @@ The [earlier failure probes](https://github.com/jdx/pitchfork/discussions/1258#d
 also showed that a child could outlive a killed wrapper and its reservation,
 and that a nested request could wait on its parent.
 
-Before adoption, verify that a surviving worker cannot overlap the next
-holder and that a waiting caller can identify the owning checkout and phase
-without exposing full arguments or environment values, even with buffered
-output. Exercise a cached retry and nested Storybook in the real verification
-workflow. Defer adaptive weights until they predict contention better than
-the single slot.
+The [implementation plan for #94](https://github.com/mrclrchtr/devkit/issues/94#issuecomment-7755893116)
+accepts cooperative reservations: killing only the wrapper or losing the
+supervisor can let a surviving worker overlap the next holder. Normal
+cancellation still has to release capacity safely. Before adoption, verify
+that a waiting caller sees the owning worktree and phase before the holder
+exits, even with buffered output, without exposing full arguments or
+environment values. Exercise a cached retry and nested Storybook in the real
+verification workflow. Measure wait and execution separately and compare
+fixed weights under contention before considering automatic adjustments.
 
 ## Draft follow-up for Pitchfork discussion #1258
 
