@@ -137,6 +137,47 @@ steps = (devkit.steps) {
       """#
     stomp = true
   }
+  // Exercise the real suite cache keys without starting tests or reserving capacity.
+  ["test-suite-cache"] {
+    glob = List("hk.pkl", "pkl/hk.pkl", "mise.toml", "mise.lock")
+    check = #"""
+      set -eu
+      dir=$(mktemp -d)
+      trap 'rm -rf "$dir"' EXIT
+      unset $(git rev-parse --local-env-vars)
+      export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 CI=false HK_CACHE=1
+      mkdir -p "$dir/pkl"
+      cp hk.pkl "$dir/"
+      cp pkl/hk.pkl "$dir/pkl/"
+      cd "$dir"
+      git init -q -b main
+      export HK_CACHE_DIR="$PWD/.git/cache" HK_CONFIG_DIR="$PWD/.git/config-dir"
+      mkdir -p bin src skills/example .agents/skills .claude/skills
+      ln -s ../../skills/example .agents/skills/example
+      ln -s ../../skills/example .claude/skills/example
+      echo 'export default 1' > src/example.mjs
+      echo 'import { appendFileSync } from "node:fs"; appendFileSync(".git/" + process.argv[4], "x");' > bin/devkit.mjs
+      git add .
+      check_runs() {
+        hk check --all -S test -S test-node22 -S test-bun
+        for suite in test test-node22 test-bun; do
+          runs=0
+          if test -f ".git/$suite"; then runs=$(wc -c < ".git/$suite"); fi
+          if test "$runs" -ne "$1"; then
+            echo "$suite ran $runs times, expected $1. Check testInputs and hk caching." >&2
+            exit 1
+          fi
+        done
+      }
+      check_runs 1
+      check_runs 1
+      echo 'export default 2' > src/example.mjs
+      check_runs 2
+      echo '# local tool override' > .mise.toml
+      check_runs 3
+      """#
+    stomp = true
+  }
   // The `tests` of the Hook Baseline's steps, through a scratch configuration
   // that imports pkl/hk.pkl as a repository would: devkit's own hooks replace
   // the baseline's commitlint step.
@@ -227,9 +268,13 @@ local ciLikeEnv = new Mapping<String, String> {
   ["GITHUB_SHA"] = "0123456789abcdef0123456789abcdef01234567"
 }
 
-// The tests read files beyond any list worth keeping, so their cache key covers
-// every tracked and untracked, not ignored file of the worktree.
-local testInputs = List("**/*")
+// In hk cache_inputs, * crosses directory boundaries. Include all non-dot
+// roots plus project dotfiles, not the agent skill trees: hk follows their
+// directory symlinks and silently disables caching when it cannot hash them.
+local testInputs = List(
+  "[!.]*", ".github/**", ".gitignore", ".pi/**",
+  ".mise*", ".config/mise/**", ".tool-versions", ".node-version", ".env*", ".npmrc"
+)
 
 // Decide at execution time, after hk checks its cache. The test environment
 // simulates GITHUB_ACTIONS locally, so use the runner's CI flag instead.
