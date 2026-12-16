@@ -17,6 +17,63 @@ The app and Storybook comparisons ran without a scheduler. A separate
 and a land check could share one slot. Neither the worker defaults nor the
 repository workflows changed.
 
+## Reproduce a capacity comparison
+
+Run these opt-in tasks from a Devkit checkout on macOS or Linux with a
+Pitchfork build supporting foreground reservations on PATH. Neither runs in
+CI or the normal test suite. Each starts a separate temporary supervisor,
+so the machine's usual budget **does not protect against competition from
+these experiments**. Use an otherwise idle machine. Never run inside an
+existing reservation.
+
+- `mise run test-capacity-integration` checks the real queue, cancellation
+  of both a waiter and a holder, failure propagation and subsequent reuse.
+  It also kills its own Pitchfork client and reports whether a successor
+  overlaps a bounded synthetic child. This is an observation, not an
+  assertion that a particular supervisor version must allow overlap.
+- `mise run bench-capacity -- /absolute/path/to/pair.json` runs two trusted,
+  noninteractive leaf commands in separate, clean, installed Git worktrees.
+  **The scenario executes code.** Review it first. Use unwrapped commands:
+  a command that acquires its own reservation will fail the nesting check.
+
+Example scenario for the [SuPi pilot](https://github.com/mrclrchtr/supi/issues/861)
+before the two repositories wrap their scripts:
+
+```json
+{
+  "budget": 14,
+  "rounds": 3,
+  "jobs": [
+    { "project": "supi", "cwd": "../supi", "workers": 8, "command": ["pnpm", "test"] },
+    { "project": "octalog", "cwd": "../octalog-next", "workers": 16, "command": ["bun", "run", "test:app"] }
+  ],
+  "profiles": [[6, 8], [6, 10]]
+}
+```
+
+Paths are relative to the scenario file. Use distinct short project names.
+Weights follow job order. At budget 14, 6 + 8 admits both jobs and 6 + 10
+queues the second. Each round tests both start orders per profile, reversing
+the sequence on alternate rounds. The second request follows a start marker
+from the first. Times include orchestration and admission. Keep checks long
+enough to overlap and to collect multiple one-second samples. Each job has
+a 15-minute safety timeout. Worker counts are metadata: set the actual
+parallelism in the command or project configuration. Use the same cache
+conditions, toolchain and machine for comparisons.
+
+The harness supplies temporary Git roots for the phase settings. Programs
+run in the specified directories with isolated Git configuration, Pitchfork
+state and XDG state. No repository configuration is edited. Child output
+goes to the terminal. The printed JSONL file under the user's XDG state
+directory (by default `~/.local/state/devkit/benchmarks`) stays private and
+survives cleanup. Keep the scenario separately. Each completed pair appends
+one line with the scenario digest, machine and tool information, revisions,
+weights, actual launch order, exit results, first/last elapsed milliseconds
+and per-job `capacity stats --json` profiles. Commands and paths are not
+stored. Stop and investigate a failed check, missing record or changed
+checkout before comparing results. Compare like orders separately; exclude
+failed or unstable pairs. The harness does not choose weights.
+
 ## What the original 101 commands measured
 
 The question was how to handle two callers ready to run checks at the same

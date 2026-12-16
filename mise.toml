@@ -44,6 +44,14 @@ run = [
   "tofu -chdir=infra/env/prod test -no-color",
 ]
 
+[tasks.test-capacity-integration]
+description = "Exercise local reservations against an isolated Pitchfork supervisor"
+run = "node tools/capacity/integration.mjs"
+
+[tasks.bench-capacity]
+description = "Compare local capacity profiles for a trusted two-job scenario"
+run = "node tools/capacity/benchmark.mjs"
+
 [tasks.hooks]
 description = "Install git hooks (via hk, using mise)"
 run = "hk install --mise"
