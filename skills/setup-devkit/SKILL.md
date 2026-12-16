@@ -195,7 +195,10 @@ Treat a different existing check as a replacement in step 2: preserve its checks
 Target, in `AGENTS.md` or `CLAUDE.md`, whichever the repository has (`AGENTS.md` when it has neither):
 
 - Work in a Numbered Worktree: `<pm> exec devkit worktree add`; in an existing one, first `git merge --ff-only main`.
-- Before landing, run the code-review skill on the branch against `main`.
+- Seek independent design review before implementing architecture decisions that are expensive to reverse.
+- Before landing, assess the combined change from the edits and check results already in context. Fill gaps with a diff summary and selected hunks.
+- Run the code-review skill against the merge base with local `main` on request or for substantial non-mechanical changes, architecture changes, complex interactions or costly failure modes. Include examples of risks specific to the repository when writing this rule. Let the skill select the review axes even without an originating issue.
+- A clean rebase needs no second review. If the rebase conflicts, review the resolution before landing again.
 - When available, use `<pm> exec devkit worktree list` to find checkouts, `<pm> exec devkit status` to inspect the current one and `<pm> exec devkit worktree setup` there to retry a failed install after fixing its cause. If the install failed before linking devkit, stay in the new worktree and run `worktree setup` with the absolute path to the original checkout's `node_modules/.bin/devkit`.
 - Land with `<pm> exec devkit land`. When its help lists `--no-rebase`, use the default automatic rebase. Run checks that a rebase can invalidate inside Land. Pass `--no-rebase` only if a review or a check outside Land depends on the exact `main` commit. Add `--expect <n>` for multiple intended commits (on older versions, always). Without `land.check`, append `-- "mise exec -- hk check --all --quiet"`. Put further checks in the `check` hook of `hk.pkl` so CI runs them too (area 7).
 - For a read-only preview, add `--dry-run` when supported. `--plan` can perform a real rebase.
