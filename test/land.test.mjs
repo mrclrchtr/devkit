@@ -835,56 +835,66 @@ describe("devkit land", () => {
     assert.equal(head(main), head(feature));
   });
 
-  it("stops a check that runs longer than --timeout with every process it started", () => {
-    const { main, feature, land, head } = fixture();
-    const pidFile = join(main, "..", "sleep.pid");
-    const mainBefore = head(main);
-    const featureBefore = head(feature);
+  // Allow for Git and process startup under load, independently of Land's 1.8 s deadline.
+  const runnerTimeout = { timeout: 15_000 };
+  it(
+    "stops a check that runs longer than --timeout with every process it started",
+    runnerTimeout,
+    () => {
+      const { main, feature, land, head } = fixture();
+      const pidFile = join(main, "..", "sleep.pid");
+      const mainBefore = head(main);
+      const featureBefore = head(feature);
 
-    const tools = temporaryDirectory("devkit-ps-");
-    standIn(tools, "ps", ["echo private-probe >&2", "exit 1"]);
-    const result = land(
-      { env: isolatedEnv(tools) },
-      "--timeout",
-      "0.03",
-      "--",
-      `sleep 300 & echo $! > ${pidFile}; wait`,
-    );
-    assert.match(result.stderr, /Host snapshot .*context only/);
-    assert.match(result.stderr, /start [\d.]+ \/ sampled peak [\d.]+ \/ end [\d.]+/);
-    assert.doesNotMatch(result.stderr, /private-probe/);
+      const tools = temporaryDirectory("devkit-ps-");
+      standIn(tools, "ps", ["echo private-probe >&2", "exit 1"]);
+      const result = land(
+        { env: isolatedEnv(tools) },
+        "--timeout",
+        "0.03",
+        "--",
+        `sleep 300 & echo $! > ${pidFile}; wait`,
+      );
+      assert.match(result.stderr, /Host snapshot .*context only/);
+      assert.match(result.stderr, /start [\d.]+ \/ sampled peak [\d.]+ \/ end [\d.]+/);
+      assert.doesNotMatch(result.stderr, /private-probe/);
 
-    assertStatus(result, 1);
-    assert.match(
-      result.stderr,
-      /Check stopped: it did not finish within 0\.03 min; main unchanged\. Find what hangs, or raise --timeout or land\.timeout in devkit\.toml, then run land again\./,
-    );
-    assert.equal(running(readFileSync(pidFile, "utf8")), false);
-    assert.equal(head(main), mainBefore);
-    assert.equal(head(feature), featureBefore);
-    assert.equal(existsSync(join(main, ".git", "devkit-land.lock")), false);
-  });
+      assertStatus(result, 1);
+      assert.match(
+        result.stderr,
+        /Check stopped: it did not finish within 0\.03 min; main unchanged\. Find what hangs, or raise --timeout or land\.timeout in devkit\.toml, then run land again\./,
+      );
+      assert.equal(running(readFileSync(pidFile, "utf8")), false);
+      assert.equal(head(main), mainBefore);
+      assert.equal(head(feature), featureBefore);
+      assert.equal(existsSync(join(main, ".git", "devkit-land.lock")), false);
+    },
+  );
 
-  it("stops an --each command after the timeout of devkit.toml and aborts the rebase", () => {
-    const { main, feature, git, commit, land, head } = fixture();
-    commit(main, "b.txt", "b\n");
-    commit(feature, "devkit.toml", "[land]\ntimeout = 0.03\n");
-    const mainBefore = head(main);
-    const featureBefore = head(feature);
+  it(
+    "stops an --each command after the timeout of devkit.toml and aborts the rebase",
+    runnerTimeout,
+    () => {
+      const { main, feature, git, commit, land, head } = fixture();
+      commit(main, "b.txt", "b\n");
+      commit(feature, "devkit.toml", "[land]\ntimeout = 0.03\n");
+      const mainBefore = head(main);
+      const featureBefore = head(feature);
 
-    const result = land("--expect", "2", "--each", "sleep 300", "--", "true");
+      const result = land("--expect", "2", "--each", "sleep 300", "--", "true");
 
-    assertStatus(result, 1);
-    assert.match(
-      result.stderr,
-      /`sleep 300` after \w+ feat: change a\.txt was stopped: it did not finish within 0\.03 min per commit\.\nRebase onto main aborted; main and this branch unchanged\. No rebase is pending\. Find what hangs/,
-    );
-    assert.equal(head(main), mainBefore);
-    assert.equal(head(feature), featureBefore);
-    assert.equal(git(feature, "status", "--porcelain"), "");
-  });
+      assertStatus(result, 1);
+      assert.match(
+        result.stderr,
+        /`sleep 300` after \w+ feat: change a\.txt was stopped: it did not finish within 0\.03 min per commit\.\nRebase onto main aborted; main and this branch unchanged\. No rebase is pending\. Find what hangs/,
+      );
+      assert.equal(head(main), mainBefore);
+      assert.equal(head(feature), featureBefore);
+      assert.equal(git(feature, "status", "--porcelain"), "");
+    },
+  );
 
-  it("stops pre-commit steps that run longer than --timeout", () => {
+  it("stops pre-commit steps that run longer than --timeout", runnerTimeout, () => {
     const { main, feature, commit, land, head } = fixture();
     const bin = join(main, "..", "bin");
     standIn(bin, "mise", ['case "$*" in *pre-commit*) sleep 300 ;; esac']);
@@ -1196,35 +1206,39 @@ describe("devkit land", () => {
 
   for (const localOnly of [true, false]) {
     const conflict = localOnly ? "a local-only file" : "local changes in main";
-    it(`refuses before rebasing from a subdirectory with diff.relative and a conflict with ${conflict}`, () => {
-      const { main, feature, git, commit, head } = localOnlyFixture();
-      git(main, "config", "diff.relative", "true");
-      const sub = join(feature, "sub");
-      mkdirSync(sub);
-      if (localOnly) {
-        commit(main, "settings.json", "incoming\n");
-      } else {
-        // The first diff path must retain its leading space.
-        commit(feature, " leading.txt", "branch\n", "feat: add file");
-        writeFileSync(join(main, " leading.txt"), "local\n");
-      }
-      const mainBefore = head(main);
-      const featureBefore = head(feature);
+    it(
+      `refuses before rebasing from a subdirectory with diff.relative and a conflict with ${conflict}`,
+      runnerTimeout,
+      () => {
+        const { main, feature, git, commit, head } = localOnlyFixture();
+        git(main, "config", "diff.relative", "true");
+        const sub = join(feature, "sub");
+        mkdirSync(sub);
+        if (localOnly) {
+          commit(main, "settings.json", "incoming\n");
+        } else {
+          // The first diff path must retain its leading space.
+          commit(feature, " leading.txt", "branch\n", "feat: add file");
+          writeFileSync(join(main, " leading.txt"), "local\n");
+        }
+        const mainBefore = head(main);
+        const featureBefore = head(feature);
 
-      const expected = localOnly ? "1" : "2";
-      const result = devkit(sub, isolatedEnv(), "land", "--expect", expected, "--", "touch ran");
+        const expected = localOnly ? "1" : "2";
+        const result = devkit(sub, isolatedEnv(), "land", "--expect", expected, "--", "touch ran");
 
-      assertStatus(result, 1);
-      assert.match(
-        result.stderr,
-        localOnly ? /rebase cannot keep them/ : /overlap files the branch changes/,
-      );
-      assert.doesNotMatch(result.stdout, /→ rebase|→ check/);
-      assert.equal(head(main), mainBefore);
-      assert.equal(head(feature), featureBefore);
-      assert.equal(readFileSync(join(feature, "settings.json"), "utf8"), "mine\n");
-      if (!localOnly) assert.equal(readFileSync(join(main, " leading.txt"), "utf8"), "local\n");
-    });
+        assertStatus(result, 1);
+        assert.match(
+          result.stderr,
+          localOnly ? /rebase cannot keep them/ : /overlap files the branch changes/,
+        );
+        assert.doesNotMatch(result.stdout, /→ rebase|→ check/);
+        assert.equal(head(main), mainBefore);
+        assert.equal(head(feature), featureBefore);
+        assert.equal(readFileSync(join(feature, "settings.json"), "utf8"), "mine\n");
+        if (!localOnly) assert.equal(readFileSync(join(main, " leading.txt"), "utf8"), "local\n");
+      },
+    );
   }
 
   it("distinguishes same-named files in different directories with diff.relative", () => {
