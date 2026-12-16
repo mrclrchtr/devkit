@@ -257,3 +257,29 @@ without exposing full arguments or environment values, even with buffered
 output. Exercise a cached retry and nested Storybook in the real verification
 workflow. Defer adaptive weights until they predict contention better than
 the single slot.
+
+## Draft follow-up for Pitchfork discussion #1258
+
+Hold this [reply to jdx](https://github.com/jdx/pitchfork/discussions/1258#discussioncomment-20427916)
+until the Octalog integration is complete. Before posting, add the tested
+release and integration results, recheck the two questions below, and link
+to the published revision of this report.
+
+> We tried the code merged in #1269 with a real `devkit land` command and a
+> standalone app test run in separate worktrees. Both requested the full
+> 14-unit CPU budget. Land ran its preliminary checks while the standalone
+> suite ran, then waited 5.75 s for capacity. The second suite started just
+> after the first exited. Both passed (5,376 tests each).
+>
+> Two things were hard to see from the calling workflow:
+>
+> - `pitchfork resources` showed the same command in both worktrees. The PIDs
+>   differed, but we couldn't tell which checkout held the reservation. Could
+>   `exec` accept a short label like `wt2/app-tests` and display it instead of
+>   the full command line?
+> - Devkit reported 0.003 s waiting for its Git lock. The 5.75 s spent waiting
+>   for Pitchfork counted toward check execution. Could `exec` report queue
+>   time separately in a machine-readable form so callers don't need to time
+>   the handoff themselves?
+>
+> *AI-assisted analysis and drafting using OpenAI Codex.*
