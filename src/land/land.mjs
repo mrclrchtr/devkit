@@ -70,6 +70,7 @@ import { existsSync, lstatSync, realpathSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 
+import { PROGRESS_ENV } from "../capacity/progress.mjs";
 import { breakingAcrossUnits, prePushResult, rejectedMessages } from "../commits/check.mjs";
 import { CONFIG_FILE, loadConfig } from "../config.mjs";
 import { git, listWorktrees, runGit, worktreeOf } from "../git.mjs";
@@ -88,6 +89,7 @@ import {
 import { hostSnapshot, loadSampler } from "./host-snapshot.mjs";
 import { acquireLandLock } from "./lock.mjs";
 import { collectMetrics, openMetrics } from "./metrics.mjs";
+import { closeLandProgress, openLandProgress, relayLandProgress } from "./progress.mjs";
 import { undoneBaseCommits } from "./revert-guard.mjs";
 import { recordLand } from "./stats.mjs";
 import { runStep, stopReason } from "./step.mjs";
@@ -311,7 +313,10 @@ async function runPreCommit(timeout, log) {
   const args = ["exec", "--", "hk", "run", "pre-commit", "--check"];
   args.push("--from-ref", MAIN, "--to-ref", "HEAD");
   log(`→ pre-commit steps: mise ${args.join(" ")}`);
-  const result = await runStep("mise", args, { timeoutMs: timeout * 60_000 });
+  const result = await runStep("mise", args, {
+    timeoutMs: timeout * 60_000,
+    env: { ...process.env, DEVKIT_LAND_ACTIVE: "1" },
+  });
   if (result.error) {
     throw new Error(`mise could not start: ${result.error.message}; ${MAIN} unchanged.`);
   }
@@ -363,6 +368,7 @@ async function rebase(each, timeout, commits, onto) {
   // worktrees share, and applies them again after the rebase and its abort.
   const result = await runStep("git", ["rebase", "--autostash", onto, ...exec], {
     timeoutMs: limit * 60_000,
+    env: { ...process.env, DEVKIT_LAND_ACTIVE: "1" },
   });
   if (result.error) {
     throw new Error(`git could not start: ${result.error.message}; ${MAIN} unchanged.`);
@@ -445,21 +451,34 @@ function checkDiagnosis(args, { checked, mainBase, cwd }, snapshot) {
 // Streams the check's output and keeps its end, so the error can repeat what
 // failed. The pipes hide the terminal from the check, so a terminal run keeps
 // its colors through FORCE_COLOR.
-async function runCheck({ check, failurePattern, timeout, metrics }, context) {
+async function runCheck({ check, failurePattern, timeout, metrics }, context, log) {
   const shell = check.length === 1;
   const env = { ...process.env };
+  env.DEVKIT_LAND_ACTIVE = "1";
   if (process.stdout.isTTY) env.FORCE_COLOR = "1";
   if (metrics) env.DEVKIT_LAND_METRICS_FILE = metrics.path;
+  // Do not let an inherited path hide the check's notices from land.
+  delete env[PROGRESS_ENV];
+  const progress = openLandProgress(context.common, log);
+  if (progress) env[PROGRESS_ENV] = progress.path;
   // Windows reports zeroes rather than a load average.
   const load = process.platform === "win32" ? null : loadSampler();
   const timer = load ? setInterval(load.sample, 5_000).unref() : undefined;
-  const result = await runStep(check[0], check.slice(1), {
-    shell,
-    timeoutMs: timeout * 60_000,
-    stdin: "inherit",
-    env,
-    echo: true,
-  }).finally(() => clearInterval(timer));
+  const relay = progress ? setInterval(() => relayLandProgress(progress), 100).unref() : undefined;
+  let result;
+  try {
+    result = await runStep(check[0], check.slice(1), {
+      shell,
+      timeoutMs: timeout * 60_000,
+      stdin: "inherit",
+      env,
+      echo: true,
+    });
+  } finally {
+    clearInterval(timer);
+    clearInterval(relay);
+    closeLandProgress(progress);
+  }
   const stopped = stopReason(result, `${timeout} min`);
   if (result.error || stopped || result.status !== 0) {
     // eslint-disable-next-line no-control-regex -- strips ANSI color codes.
@@ -654,7 +673,11 @@ async function rebaseCheckAndFastForward(options, log, attemptStats) {
     begin("check");
     const started = performance.now();
     try {
-      await runCheck(options, { checked, mainBase, cwd: process.cwd() }).catch(checkFailure);
+      await runCheck(
+        options,
+        { checked, mainBase, cwd: process.cwd(), common: options.common },
+        log,
+      ).catch(checkFailure);
     } finally {
       attemptStats.checksMs.push(Math.round(performance.now() - started));
     }
@@ -970,6 +993,11 @@ async function runLand(options, log, common, stats) {
     return;
   }
 
+  if (process.env.DEVKIT_CAPACITY_ACTIVE === "1") {
+    throw new Error(
+      `Cannot acquire the Land Lock while DEVKIT_CAPACITY_ACTIVE=1 (inside a capacity reservation); ${MAIN} and this branch unchanged. Run land outside the capacity reservation, then run land again.`,
+    );
+  }
   const lockPath = join(common, "devkit-land.lock");
   stats.outcome = "lock";
   const waiting = performance.now();
@@ -1000,6 +1028,7 @@ async function runLand(options, log, common, stats) {
         target,
         allow,
         metrics,
+        common,
         phase: lock.phase,
       },
       log,

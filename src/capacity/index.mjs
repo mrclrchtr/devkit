@@ -1,0 +1,38 @@
+import { parseArgs } from "node:util";
+
+import { loadConfig } from "../config.mjs";
+
+export const RUN = "Usage: devkit capacity run <phase> -- <program> [args...]";
+export const STATUS = "Usage: devkit capacity status [--json]";
+export const STATS = "Usage: devkit capacity stats [--days <n>] [--json]";
+
+export async function capacityRun(args) {
+  const [phase, separator, ...command] = args;
+  if (separator !== "--" || !command[0]) throw new Error(RUN);
+  const { project, phases } = loadConfig().capacity;
+  if (!phases || !Object.hasOwn(phases, phase)) {
+    throw new Error(
+      "Unknown capacity phase. Check [capacity.phases] in devkit.toml; program not started.",
+    );
+  }
+  const { run } = await import("./run.mjs");
+  process.exitCode = await run({ project, phase, cpu: phases[phase].cpu, command });
+}
+
+export async function capacityStatus(args) {
+  const { values } = parseArgs({ args, options: { json: { type: "boolean" } } });
+  const { status } = await import("./status.mjs");
+  process.exitCode = await status(Boolean(values.json));
+}
+
+export async function capacityStats(args) {
+  const { values } = parseArgs({
+    args,
+    options: { json: { type: "boolean" }, days: { type: "string", default: "14" } },
+  });
+  const days = Number(values.days);
+  if (!Number.isInteger(days) || days < 1 || days > 30)
+    throw new Error("--days must be between 1 and 30.");
+  const { stats } = await import("./metrics.mjs");
+  process.exitCode = await stats(days, Boolean(values.json));
+}

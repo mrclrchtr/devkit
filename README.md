@@ -195,6 +195,7 @@ pnpm exec devkit worktree remove <N>
 | [`devkit worktree remove <N>`](docs/reference/worktree.md) | Remove a worktree and its branch; refuses uncommitted or unlanded work. |
 | [`devkit worktree behind`](docs/reference/worktree.md) | Warn when local `main` has commits the current branch lacks, and name the files they share with it. |
 | [`devkit land`](docs/reference/land.md) | Land the current branch on local `main` after the checks passed. |
+| [`devkit capacity run`, `status`, `stats`](docs/reference/capacity.md) | Coordinate participating local checks with Pitchfork and compare profiles. |
 | [`devkit land stats`](docs/reference/land.md#devkit-land-stats) | Summarize local landing times and outcomes across worktrees. |
 | [`devkit commit-msg <file>`](docs/reference/commits.md#devkit-commit-msg) | Check one commit message; the `commit-msg` hook runs it. |
 | [`devkit commits check`](docs/reference/commits.md#devkit-commits-check) | Check the commits of a range against the repository's hooks, as CI does. |

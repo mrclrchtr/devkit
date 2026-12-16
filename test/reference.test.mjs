@@ -18,6 +18,7 @@ it("documents every devkit.toml key in the reference example, and the example is
 
   const config = loadConfig(directory);
 
+  assert.deepEqual(Object.keys(config.capacity.phases["app-tests"]), ["cpu"]);
   for (const [table, keys] of Object.entries(SCHEMA)) {
     assert.deepEqual(Object.keys(config[table]).sort(), Object.keys(keys).sort(), table);
   }

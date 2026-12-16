@@ -1,0 +1,120 @@
+# Local check capacity
+
+Use a Capacity Reservation when competing checks delay the first useful result
+or cause failures. Pitchfork coordinates starts in FIFO order. It does not
+limit actual CPU or memory use. The Land Lock still serializes Git operations
+in one repository. A Capacity Phase can compete with other worktrees, clones
+and projects even outside Land.
+
+## Opt in
+
+1. Upgrade Devkit **before** adding the [configuration](configuration.md).
+   Older versions reject unknown tables, including in release commits.
+2. Pin a Pitchfork build with [foreground reservations](https://github.com/jdx/pitchfork/pull/1269)
+   in the participating project. It is not part of the Standard Stack.
+   Use the same supervisor for every participating session of one user on
+   one machine. Different Pitchfork state directories mean different budgets.
+3. Set a positive CPU budget in the user's Pitchfork configuration. Devkit
+   never changes it. Example for the Octalog pilot machine:
+
+   ```toml
+   [settings.supervisor.resources]
+   cpu = 14
+   ```
+
+   Drain active jobs before changing supervisors. Check the **live** budget
+   with `devkit capacity status`. An unlimited or unreachable supervisor is
+   not permission to run. Local reservations target macOS and Linux.
+4. Name the project and phases in `devkit.toml`. Use short public identifiers
+   (1–48 ASCII letters, digits, hyphens or underscores, starting with a letter
+   or digit). Each phase needs a positive integer CPU weight.
+
+   ```toml
+   [capacity]
+   project = "octalog-next"
+
+   [capacity.phases.app-tests]
+   cpu = 10
+   ```
+
+   At budget 14 one such suite fits; at 20 two fit. Pitchfork caps larger
+   requests at the budget. A long-running service can still block the queue.
+   These weights are policy, not measured core counts. Memory is observed,
+   not reserved.
+
+## devkit capacity run
+
+```sh
+devkit capacity run app-tests -- bun run test:app
+```
+
+This standalone example assumes the script **does not already reserve**.
+The program and its arguments follow `--` without shell evaluation. Use
+one reservation at the heavy step, never around a whole verification or
+Land. A child inherits `DEVKIT_CAPACITY_ACTIVE=1`; another reservation or
+an attempt to land inside one fails instead of waiting for itself.
+
+For Octalog, integrate in `scripts/test/run.mjs` after selection and reuse,
+before acquiring the checkout lock and starting the suite timer. Reserve
+only actual local full app suites, including quiet runs and full retries.
+Reporter options alone do not filter tests. Skip admission for targeted
+runs, watch, cache hits, lint, Storybook and CI. Keep the existing load
+guard, worker count, coverage, input validation and timeouts. Never let a
+queued request certify changed inputs. A retry selects work again.
+
+Admission waits at most ten minutes. An earlier enclosing deadline still
+wins. Land's check time includes this wait; Git lock time does not. Do not
+add the nested timings again. A cancelled waiter must not start work.
+Reservations are cooperative: killing only a wrapper with SIGKILL or losing
+the supervisor can leave surviving workers running without a reservation.
+Check for leftover workers before retrying after a hard interruption.
+
+### Live progress through buffered checks
+
+After two seconds, a waiter reports its queue position and current holders.
+It reports changes, a reminder every minute and the transition to running.
+Normally it writes to stderr. Land supplies a separate private
+`DEVKIT_CAPACITY_PROGRESS_FILE` for the final check. A standalone buffering
+runner should create its own private file only if none is inherited. Pass
+the absolute path down unchanged, relay complete UTF-8 lines to the visible
+caller while the check runs and remove the file on exit. Accept at most
+500 characters per line, without control or format characters or Unicode
+line separators. Never write arbitrary test output there.
+
+`DEVKIT_CAPACITY_WORKER` and `DEVKIT_CAPACITY_REQUEST` are internal to the
+Pitchfork handoff (worker URL and private temporary directory). Do not set
+them. The worker removes them before launching the program.
+
+## devkit capacity status
+
+`devkit capacity status [--json]` shows the live budget, holders and queue.
+Use project, checkout and phase to identify competing work. Other Pitchfork
+users of the budget appear without their raw command lines. Choose public
+checkout names. Redaction in Devkit diagnostics does not hide a program
+from operating system process inspection or sanitize its own output.
+
+## devkit capacity stats
+
+`devkit capacity stats [--days <n>] [--json]` compares local requests over
+1–30 days (default 14). Land marks its rebase, pre-commit and final check\nwith `DEVKIT_LAND_ACTIVE=1`.
+Omitted checks and reused results are not fast executions. Failed requests
+and cancellations are not successful timings. Compare queue, execution and
+request-to-result time separately. Missing samples are not zeroes. Summed
+RSS can double-count shared pages, short-lived processes can escape sampling
+and a container VM's consumption need not appear in the child process tree.
+
+Devkit keeps one private JSON line per request in daily files under
+`$XDG_STATE_HOME/devkit/capacity` (default `~/.local/state/devkit/capacity`).
+It removes days older than 30 days on the next write. No command, raw
+process list or environment is recorded. Profiles separate project, phase,
+request/budget, origin and estimated contention (at least one second
+before admission). Timing percentiles use successful runs. CPU and memory
+summaries require complete measurements; failures count separately.
+Use `DEVKIT_CAPACITY_SAMPLING=off` to compare against the default one-second
+sampling interval without disabling timing or changing admission.
+
+Review after 20 complete observations. Compare profiles with and without
+contention. Before changing weights, replay the same revision, worker counts
+and cache conditions. Compare time to the first result and to **all** results,
+failures and measurement overhead. Do not tune from a small sample or low
+queue time alone. Devkit never changes weights automatically.

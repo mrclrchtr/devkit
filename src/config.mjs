@@ -21,6 +21,7 @@ export const SCHEMA = /** @type {const} */ ({
     "shadow-steps": "strings",
     timeout: "minutes",
   },
+  capacity: { project: "label", phases: "phases" },
   worktree: { setup: "strings", teardown: "strings" },
   docs: {
     ignore: "strings",
@@ -37,7 +38,7 @@ export const SCHEMA = /** @type {const} */ ({
   },
 });
 
-/** @typedef {{ string: string, strings: string[], boolean: boolean, minutes: number }} ValueTypes */
+/** @typedef {{ string: string, strings: string[], boolean: boolean, minutes: number, label: string, phases: Record<string, {cpu: number}> }} ValueTypes */
 /**
  * The tables of a `devkit.toml`, each present, with the keys the file sets.
  * @typedef {{ -readonly [T in keyof typeof SCHEMA]: { -readonly [K in keyof (typeof SCHEMA)[T]]?: ValueTypes[(typeof SCHEMA)[T][K]] } }} Config
@@ -45,6 +46,19 @@ export const SCHEMA = /** @type {const} */ ({
 
 const isText = (value) => typeof value === "string" && value.trim() !== "";
 const TYPES = {
+  label: {
+    valid: (value) => typeof value === "string" && /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,47}$/.test(value),
+    name: "a short project or phase name",
+  },
+  phases: {
+    valid: (value) =>
+      value && typeof value === "object" && !Array.isArray(value) && Object.keys(value).length > 0,
+    name: "a non-empty table of phases",
+  },
+  cpu: {
+    valid: (value) => Number.isSafeInteger(value) && value > 0,
+    name: "a positive integer",
+  },
   string: { valid: isText, name: "a non-empty string" },
   strings: {
     valid: (value) => Array.isArray(value) && value.every(isText),
@@ -96,6 +110,17 @@ export function parseConfig(text, source = CONFIG_FILE) {
       );
     }
     check(table, SCHEMA[table], values, source);
+    if (table === "capacity") {
+      if (!values.project || !values.phases) {
+        throw new Error(`${source}: capacity requires project and phases.`);
+      }
+      for (const [phase, fields] of Object.entries(values.phases)) {
+        if (!TYPES.label.valid(phase)) throw new Error(`${source}: invalid capacity phase name.`);
+        const path = `capacity.phases.${phase}`;
+        check(path, { cpu: "cpu" }, fields, source);
+        if (!Object.hasOwn(fields, "cpu")) throw new Error(`${source}: ${path}.cpu is required.`);
+      }
+    }
     config[table] = values;
   }
   return config;

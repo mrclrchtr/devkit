@@ -2,7 +2,7 @@
 
 A repository may override devkit's defaults in an optional `devkit.toml` at its
 root. A command-line option overrides the file. An unknown table or key is an
-error.
+error. For local reservations, see [Local check capacity](capacity.md).
 
 ```toml
 [land]
@@ -22,6 +22,13 @@ shadow-path = "docs/benchmarks/local-checks.md"
 shadow-steps = ["test", "test-node22", "test-bun", "terraform"]
 # Default for --timeout: minutes each step of a land may run (default 15).
 timeout = 30
+
+# Optional. See the capacity reference before enabling local reservations.
+[capacity]
+project = "octalog-next"
+
+[capacity.phases.app-tests]
+cpu = 10
 
 [worktree]
 # Shell commands that run in a new worktree after the dependency install.

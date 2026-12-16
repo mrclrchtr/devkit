@@ -1,6 +1,14 @@
 #!/usr/bin/env node
 import { readFileSync } from "node:fs";
 
+import {
+  capacityRun,
+  capacityStats,
+  capacityStatus,
+  RUN,
+  STATS,
+  STATUS,
+} from "../src/capacity/index.mjs";
 import { commitsCheck, USAGE as COMMITS_CHECK_USAGE } from "../src/commits/check.mjs";
 import { commitMsg, USAGE as COMMIT_MSG_USAGE } from "../src/commits/commit-msg.mjs";
 import { docsLinks, USAGE as DOCS_LINKS_USAGE } from "../src/docs/links.mjs";
@@ -30,6 +38,13 @@ import {
 
 /** @type {Record<string, [run: (argv: string[]) => unknown, usage: string, help: string]>} */
 const COMMANDS = {
+  "capacity run": [capacityRun, RUN, "Reserve capacity for one local phase and run its program."],
+  "capacity status": [capacityStatus, STATUS, "Show machine capacity, holders and queue."],
+  "capacity stats": [
+    capacityStats,
+    STATS,
+    "Compare local capacity profiles over the last N days (default 14).",
+  ],
   doctor: [
     doctor,
     DOCTOR_USAGE,
