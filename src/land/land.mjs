@@ -254,6 +254,26 @@ function assertClean(when, allow) {
   );
 }
 
+/** Match repository-relative status paths even with diff.relative set in a subdirectory. */
+function changedPaths(...revisions) {
+  // Keep both sides of renames and any leading whitespace in the first path.
+  const diff = runGit([
+    "diff",
+    "--name-only",
+    "-z",
+    "--no-renames",
+    "--no-relative",
+    ...revisions,
+    "--",
+  ]);
+  if (diff.error || diff.status !== 0) {
+    throw new Error(
+      `git diff failed; ${MAIN} unchanged. Check the revisions and run land again.\n${tail(diff.stderr || diff.error?.message || "", 20)}`,
+    );
+  }
+  return diff.stdout.split("\0").filter(Boolean);
+}
+
 /**
  * Refuse a rebase that would change a local-only file: `git rebase --autostash`
  * could not apply its change again, or would overwrite the untracked file. Every
@@ -266,9 +286,7 @@ function assertKeptUntouched(allow) {
   const root = git(["rev-parse", "--show-toplevel"]);
   const kept = worktreeChanges(root, allow).kept.map((entry) => entry.path);
   if (kept.length === 0) return;
-  const changed = git(["diff", "--name-only", "-z", "--no-renames", "HEAD", MAIN, "--"])
-    .split("\0")
-    .filter(Boolean);
+  const changed = changedPaths("HEAD", MAIN);
   const touched = kept.filter((path) => changed.some((other) => overlaps(path, other)));
   if (touched.length > 0) {
     throw new Error(
@@ -288,9 +306,7 @@ const overlaps = (a, b) => a === b || a.startsWith(`${b}/`) || b.startsWith(`${a
  * (`x` and `x/y`) blocks as well.
  */
 function blockingChanges(target, ...revisions) {
-  const changed = git(["diff", "--name-only", "-z", "--no-renames", ...revisions, "--"])
-    .split("\0")
-    .filter(Boolean);
+  const changed = changedPaths(...revisions);
   return statusOf(target, "all")
     .map((entry) => entry.path)
     .filter((path) => changed.some((other) => overlaps(path, other)));
@@ -388,7 +404,7 @@ async function rebase(each, timeout, commits, onto) {
       `${command} ${stopped ? `was stopped: ${stopped}` : "failed"}; ${MAIN} and this branch unchanged. ${advice}\n${tail(output, 40)}`,
     );
   }
-  const conflicts = git(["diff", "--name-only", "--diff-filter=U"]);
+  const conflicts = git(["diff", "--name-only", "--no-relative", "--diff-filter=U"]);
   const stoppedAt = git(["log", "-1", "--format=%h %s"]);
   let cause;
   let advice;

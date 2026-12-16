@@ -1194,6 +1194,55 @@ describe("devkit land", () => {
     return repo;
   }
 
+  for (const localOnly of [true, false]) {
+    const conflict = localOnly ? "a local-only file" : "local changes in main";
+    it(`refuses before rebasing from a subdirectory with diff.relative and a conflict with ${conflict}`, () => {
+      const { main, feature, git, commit, head } = localOnlyFixture();
+      git(main, "config", "diff.relative", "true");
+      const sub = join(feature, "sub");
+      mkdirSync(sub);
+      if (localOnly) {
+        commit(main, "settings.json", "incoming\n");
+      } else {
+        // The first diff path must retain its leading space.
+        commit(feature, " leading.txt", "branch\n", "feat: add file");
+        writeFileSync(join(main, " leading.txt"), "local\n");
+      }
+      const mainBefore = head(main);
+      const featureBefore = head(feature);
+
+      const expected = localOnly ? "1" : "2";
+      const result = devkit(sub, isolatedEnv(), "land", "--expect", expected, "--", "touch ran");
+
+      assertStatus(result, 1);
+      assert.match(
+        result.stderr,
+        localOnly ? /rebase cannot keep them/ : /overlap files the branch changes/,
+      );
+      assert.doesNotMatch(result.stdout, /→ rebase|→ check/);
+      assert.equal(head(main), mainBefore);
+      assert.equal(head(feature), featureBefore);
+      assert.equal(readFileSync(join(feature, "settings.json"), "utf8"), "mine\n");
+      if (!localOnly) assert.equal(readFileSync(join(main, " leading.txt"), "utf8"), "local\n");
+    });
+  }
+
+  it("distinguishes same-named files in different directories with diff.relative", () => {
+    const { main, feature, git, commit, head } = fixture();
+    git(main, "config", "diff.relative", "true");
+    const sub = join(feature, "sub");
+    mkdirSync(sub);
+    commit(feature, "sub/file.txt", "branch\n");
+    writeFileSync(join(main, "file.txt"), "local\n");
+
+    const result = devkit(sub, isolatedEnv(), "land", "--expect", "2", "--", "true");
+
+    assertStatus(result, 0);
+    assert.equal(head(main), head(feature));
+    assert.equal(readFileSync(join(main, "file.txt"), "utf8"), "local\n");
+    assert.equal(readFileSync(join(main, "sub/file.txt"), "utf8"), "branch\n");
+  });
+
   it("lands with the local-only files of land.allow-dirty and keeps them in place", () => {
     const { main, feature, git, land, head } = localOnlyFixture();
 
@@ -1291,13 +1340,18 @@ describe("devkit land", () => {
   });
 
   it("aborts a conflicting rebase, names the files, and leaves both branches unchanged", () => {
-    const { main, feature, git, commit, land, head } = fixture();
+    const { main, feature, git, commit, head } = fixture();
+    git(main, "config", "diff.relative", "true");
+    const sub = join(feature, "sub");
+    mkdirSync(sub);
     commit(main, "a.txt", "main\n");
     const before = head(feature);
+    const mainBefore = head(main);
 
-    const result = land("--", "true");
+    const result = devkit(sub, isolatedEnv(), "land", "--each", "true", "--", "true");
 
     assertStatus(result, 1);
+    assert.equal(head(main), mainBefore);
     assert.match(result.stderr, /Rebase onto main aborted/);
     assert.match(result.stderr, /conflicts in:\n {2}a\.txt/);
     assert.match(result.stderr, /Rebase onto main by hand, resolve them, and run land again\.\s*$/);
