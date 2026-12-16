@@ -13,6 +13,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach } from "node:test";
+import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 
 export const bin = fileURLToPath(new URL("../bin/devkit.mjs", import.meta.url));
@@ -24,6 +25,14 @@ afterEach(() => {
     rmSync(directory, { recursive: true, force: true });
   }
 });
+
+export async function waitFor(predicate, message, timeoutMs = 15_000) {
+  const started = Date.now();
+  while (!predicate()) {
+    if (Date.now() - started > timeoutMs) throw new Error(message);
+    await sleep(25);
+  }
+}
 
 /** A temporary directory, removed after the current test. */
 export function temporaryDirectory(prefix) {

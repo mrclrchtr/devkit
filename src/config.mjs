@@ -44,10 +44,12 @@ export const SCHEMA = /** @type {const} */ ({
  * @typedef {{ -readonly [T in keyof typeof SCHEMA]: { -readonly [K in keyof (typeof SCHEMA)[T]]?: ValueTypes[(typeof SCHEMA)[T][K]] } }} Config
  */
 
+export const isCapacityName = (value) =>
+  typeof value === "string" && /^[A-Za-z0-9][A-Za-z0-9_-]{0,47}$/.test(value);
 const isText = (value) => typeof value === "string" && value.trim() !== "";
 const TYPES = {
   label: {
-    valid: (value) => typeof value === "string" && /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,47}$/.test(value),
+    valid: isCapacityName,
     name: "a short project or phase name",
   },
   phases: {

@@ -32,7 +32,7 @@ export async function capacityStats(args) {
   });
   const days = Number(values.days);
   if (!Number.isInteger(days) || days < 1 || days > 30)
-    throw new Error("--days must be between 1 and 30.");
+    throw new Error(`Expected 1–30 whole days; history unchanged.\n${STATS}`);
   const { stats } = await import("./metrics.mjs");
   process.exitCode = await stats(days, Boolean(values.json));
 }

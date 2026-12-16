@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { it } from "node:test";
 
@@ -11,6 +11,20 @@ import {
   standIn,
   temporaryDirectory,
 } from "./helpers.mjs";
+
+it("explains invalid windows and unreadable history without touching local state", () => {
+  const root = temporaryDirectory("devkit-history-");
+  const env = { ...isolatedEnv(root), XDG_STATE_HOME: root };
+  gitIn(root, env)("init", "-q");
+  const path = join(root, "devkit");
+  writeFileSync(path, "unchanged");
+  for (const days of ["0", "14"]) {
+    const result = devkit(root, env, "capacity", "stats", "--days", days);
+    assertStatus(result, 1);
+    assert.match(result.stderr, /history unchanged/);
+    assert.equal(readFileSync(path, "utf8"), "unchanged");
+  }
+});
 
 it("compares actual phase profiles without counting fast failures as successes", () => {
   const root = temporaryDirectory("devkit-stats-");

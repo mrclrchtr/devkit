@@ -1,14 +1,16 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 
+import { isCapacityName } from "../config.mjs";
+
 const execute = promisify(execFile);
-const field = /^[A-Za-z0-9][A-Za-z0-9_-]{0,47}$/;
+
 const noReservation = "No capacity reservation was made.";
 
 // Pitchfork exposes the full worker command. Only put public labels on it.
 export function label({ project, checkout, phase, id }) {
   for (const [name, value] of Object.entries({ project, checkout, phase, id })) {
-    if (typeof value !== "string" || !field.test(value))
+    if (!isCapacityName(value))
       throw new Error(
         `Invalid capacity ${name} label. ${noReservation} Use short ASCII identifiers.`,
       );
@@ -23,11 +25,7 @@ function decode(text) {
   if (!match) return null;
   try {
     const values = JSON.parse(Buffer.from(match[1], "base64url").toString());
-    if (
-      Array.isArray(values) &&
-      values.length === 4 &&
-      values.every((value) => typeof value === "string" && field.test(value))
-    ) {
+    if (Array.isArray(values) && values.length === 4 && values.every(isCapacityName)) {
       const [project, checkout, phase, id] = values;
       return { project, checkout, phase, id };
     }

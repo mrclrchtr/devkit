@@ -53,7 +53,6 @@ export function relayLandProgress(progress) {
   } catch {
     return;
   }
-  if (progress.pending.length > MAX_PENDING_BYTES) progress.pending = Buffer.alloc(0);
   let start = 0;
   let end;
   while ((end = progress.pending.indexOf(0x0a, start)) !== -1) {
@@ -62,6 +61,7 @@ export function relayLandProgress(progress) {
     start = end + 1;
   }
   progress.pending = progress.pending.subarray(start);
+  if (progress.pending.length > MAX_PENDING_BYTES) progress.pending = Buffer.alloc(0);
 }
 
 export function closeLandProgress(progress) {

@@ -1,18 +1,26 @@
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import {
   chmodSync,
   existsSync,
   mkdirSync,
   readdirSync,
   readFileSync,
+  statSync,
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
 import { it } from "node:test";
-import { setTimeout as sleep } from "node:timers/promises";
 
-import { assertStatus, bin, devkit, gitIn, isolatedEnv, temporaryDirectory } from "./helpers.mjs";
+import {
+  assertStatus,
+  bin,
+  devkit,
+  gitIn,
+  isolatedEnv,
+  temporaryDirectory,
+  waitFor,
+} from "./helpers.mjs";
 
 const FAKE_PITCHFORK = `
 import { appendFileSync, existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -162,13 +170,98 @@ async function latestRecord(root) {
   return historyRecords(root).at(-1);
 }
 
-async function waitFor(predicate, message, timeoutMs = 15_000) {
-  const started = Date.now();
-  while (!predicate()) {
-    if (Date.now() - started > timeoutMs) throw new Error(message);
-    await sleep(25);
-  }
-}
+it("withdraws an expired request without starting the program", () => {
+  const { root, env } = fixture();
+  const clock = writeScript(
+    root,
+    "clock.mjs",
+    `
+    const schedule=globalThis.setTimeout;
+    globalThis.setTimeout=(fn,ms,...args)=>schedule(fn,ms===600000?500:ms,...args);
+  `,
+  );
+  const result = spawnSync(
+    process.execPath,
+    [
+      process.versions.bun ? "--preload" : "--import",
+      clock,
+      bin,
+      "capacity",
+      "run",
+      "app",
+      "--",
+      "touch",
+      "ran",
+    ],
+    {
+      cwd: root,
+      env: { ...env, FAKE_RELEASE_FILE: join(root, "release") },
+      encoding: "utf8",
+      timeout: 6000,
+    },
+  );
+  assertStatus(result, 1);
+  assert.match(result.stderr, /ten minutes/);
+  assert.equal(existsSync(join(root, "ran")), false);
+  assert.equal(existsSync(env.FAKE_QUEUE_FILE), false);
+  assert.equal(historyRecords(root)[0].outcome, "timeout");
+});
+
+it("samples a worker tree, keeps history private and excludes expired observations", () => {
+  const { root, env } = fixture();
+  const dir = join(root, "state", "devkit", "capacity");
+  const sub = join(root, "sub");
+  mkdirSync(sub);
+  const old = join(dir, "2000-01-01.jsonl");
+  const ps = join(root, "ps");
+  writeFileSync(
+    ps,
+    '#!/bin/sh\npid=$(cat "$PID_FILE" 2>/dev/null) || exit 1\necho "$pid 1 10 0:00.50"\necho "432100 $pid 90 00:01:02"\necho "123 1 987 01:00:00"\n',
+  );
+  chmodSync(ps, 0o755);
+  const opts = {
+    ...env,
+    DEVKIT_LAND_ACTIVE: "1",
+    DEVKIT_CAPACITY_SAMPLING: "on",
+    PID_FILE: join(root, "pid"),
+  };
+  const result = devkit(
+    sub,
+    opts,
+    "capacity",
+    "run",
+    "app",
+    "--",
+    "sh",
+    "-c",
+    'echo "$PPID" > "$PID_FILE"; sleep 1.4',
+  );
+  assertStatus(result, 0);
+  const row = historyRecords(root)[0];
+  assert.equal(row.origin, "land");
+  assert.equal(row.checkout, root.split("/").at(-1));
+  assert.equal(row.measurement.peakRssBytes, 102400);
+  assert.equal(row.measurement.workerCpuMs, 62500);
+  assert.equal(statSync(dir).mode & 0o077, 0);
+  assert.equal(statSync(join(dir, readdirSync(dir)[0])).mode & 0o077, 0);
+  writeFileSync(old, "{}");
+  const finished = Date.now() - 16 * 86400000;
+  writeFileSync(
+    join(dir, new Date(finished).toISOString().slice(0, 10) + ".jsonl"),
+    JSON.stringify({ ...row, finished }),
+  );
+  assert.equal(JSON.parse(devkit(root, env, "capacity", "stats", "--json").stdout).records, 1);
+  assert.equal(
+    JSON.parse(devkit(root, env, "capacity", "stats", "--days", "20", "--json").stdout).records,
+    2,
+  );
+  writeFileSync(ps, "#!/bin/sh\nexit 1\n");
+  assertStatus(devkit(root, opts, "capacity", "run", "app", "--", "true"), 0);
+  assert.equal(existsSync(old), false);
+  const missing = historyRecords(root).at(-1).measurement;
+  assert.equal(missing.incomplete, true);
+  assert.equal(missing.peakRssBytes, null);
+});
 
 it("does not accept an exit without admission as a successful check", () => {
   const { root, env } = fixture();
@@ -198,8 +291,8 @@ it("runs the exact command privately and preserves stdio and exit status", () =>
       writeFileSync(process.env.RESULT_FILE, JSON.stringify({
         argv: process.argv.slice(2),
         active: process.env.DEVKIT_CAPACITY_ACTIVE,
-        request: typeof process.env.DEVKIT_CAPACITY_COMMAND,
-        ready: typeof process.env.DEVKIT_CAPACITY_READY,
+        request: typeof process.env.DEVKIT_CAPACITY_REQUEST,
+        worker: typeof process.env.DEVKIT_CAPACITY_WORKER,
       }));
       console.log("command stdout");
       console.error("command stderr");
@@ -224,7 +317,7 @@ it("runs the exact command privately and preserves stdio and exit status", () =>
   assert.deepEqual(recorded.argv, ["SECRET_ARGUMENT", "argument with space"]);
   assert.equal(recorded.active, "1");
   assert.equal(recorded.request, "undefined");
-  assert.equal(recorded.ready, "undefined");
+  assert.equal(recorded.worker, "undefined");
 
   const exec = pitchforkCalls(log).find((call) => call.cmd === "exec");
   assert.ok(exec, "pitchfork exec was not called");
@@ -256,7 +349,6 @@ it("rejects a nested capacity run before contacting Pitchfork or starting work",
       ...env,
       DEVKIT_BIN: bin,
       NESTED_MARKER: started,
-      DEVKIT_CAPACITY_COMMAND: "outer",
     },
     "capacity",
     "run",

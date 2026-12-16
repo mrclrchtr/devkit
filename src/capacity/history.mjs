@@ -2,6 +2,8 @@ import { appendFileSync, mkdirSync, readdirSync, readFileSync, unlinkSync } from
 import { homedir } from "node:os";
 import { join } from "node:path";
 
+import { isCapacityName } from "../config.mjs";
+
 const day = 86_400_000;
 const directory = () =>
   join(process.env.XDG_STATE_HOME || join(homedir(), ".local", "state"), "devkit", "capacity");
@@ -34,11 +36,16 @@ export function appendRecord(record) {
   }
 }
 
+function historyError(error) {
+  return new Error(
+    `Cannot read capacity history (${error.code}); history unchanged. Check state directory permissions and retry.`,
+    { cause: error },
+  );
+}
+
 function valid(row) {
   return (
-    [row?.project, row?.phase].every(
-      (value) => typeof value === "string" && /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,47}$/.test(value),
-    ) &&
+    [row?.project, row?.phase].every(isCapacityName) &&
     Number.isFinite(row.finished) &&
     Number.isFinite(row.cpu) &&
     Number.isFinite(row.budget) &&
@@ -60,11 +67,18 @@ export function readHistory(days) {
     names = files(root);
   } catch (error) {
     if (error.code === "ENOENT") return [];
-    throw error;
+    throw historyError(error);
   }
   for (const name of names) {
     if (name.slice(0, 10) < fileDay(since)) continue;
-    for (const line of readFileSync(join(root, name), "utf8").split("\n")) {
+    let content;
+    try {
+      content = readFileSync(join(root, name), "utf8");
+    } catch (error) {
+      if (error.code === "ENOENT") continue;
+      throw historyError(error);
+    }
+    for (const line of content.split("\n")) {
       if (!line) continue;
       try {
         const row = JSON.parse(line);

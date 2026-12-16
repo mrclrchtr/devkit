@@ -4,6 +4,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { constants, tmpdir } from "node:os";
 import { basename, join } from "node:path";
 
+import { git } from "../git.mjs";
 import { startMetrics } from "./metrics.mjs";
 import { notice } from "./progress.mjs";
 import { label, snapshot, waiting } from "./status.mjs";
@@ -20,7 +21,7 @@ export async function run({ project, phase, cpu, command }) {
     throw new Error("Program not started. Local capacity reservations require macOS or Linux.");
 
   const checkout =
-    basename(process.cwd())
+    basename(git(["rev-parse", "--show-toplevel"]))
       .replace(/[^A-Za-z0-9_-]/g, "_")
       .replace(/^[^A-Za-z0-9]+/, "")
       .slice(0, 48) || "checkout";
@@ -56,8 +57,13 @@ export async function run({ project, phase, cpu, command }) {
   function cancel(signal) {
     if (closed || cancelled) return;
     cancelled = signal;
-    if (!admitted) withdraw();
+    const queued = !admitted && withdraw();
     child.kill(signal);
+    // After admission the worker escalates against the actual program.
+    if (queued)
+      setTimeout(() => {
+        if (!closed) child.kill("SIGKILL");
+      }, 2000).unref();
   }
 
   function observe() {

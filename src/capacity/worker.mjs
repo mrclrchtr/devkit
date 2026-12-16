@@ -13,12 +13,26 @@ async function execute() {
   delete env.DEVKIT_CAPACITY_WORKER;
   env.DEVKIT_CAPACITY_ACTIVE = "1";
   const file = join(root, "request");
-  const [program, ...args] = JSON.parse(readFileSync(file, "utf8"));
-  unlinkSync(file);
-  writeFileSync(join(root, "decision"), String(process.pid), { flag: "wx", mode: 0o600 });
+  let command;
+  try {
+    command = JSON.parse(readFileSync(file, "utf8"));
+    unlinkSync(file);
+    writeFileSync(join(root, "decision"), String(process.pid), { flag: "wx", mode: 0o600 });
+  } catch (error) {
+    if (["ENOENT", "EEXIST"].includes(error.code)) return 130;
+    throw error;
+  }
+  const [program, ...args] = command;
   const child = spawn(program, args, { stdio: "inherit", env });
+  let stopping = false;
   for (const signal of /** @type {const} */ (["SIGINT", "SIGTERM", "SIGHUP", "SIGQUIT"])) {
-    process.on(signal, () => child.kill(signal));
+    process.on(signal, () => {
+      if (stopping) return;
+      stopping = true;
+      // The foreground terminal delivers Ctrl-C and Ctrl-\\ to the program too.
+      if (!process.stdin.isTTY || (signal !== "SIGINT" && signal !== "SIGQUIT")) child.kill(signal);
+      setTimeout(() => child.kill("SIGKILL"), 2000).unref();
+    });
   }
   return new Promise((resolve, reject) => {
     child.once("error", reject);

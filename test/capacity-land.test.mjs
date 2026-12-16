@@ -3,9 +3,8 @@ import { spawn, spawnSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { it } from "node:test";
-import { setTimeout as sleep } from "node:timers/promises";
 
-import { assertStatus, bin, gitIn, isolatedEnv, temporaryDirectory } from "./helpers.mjs";
+import { assertStatus, bin, gitIn, isolatedEnv, temporaryDirectory, waitFor } from "./helpers.mjs";
 
 const progressUrl = new URL("../src/capacity/progress.mjs", import.meta.url).href;
 
@@ -38,14 +37,6 @@ function fixture() {
   featureGit("commit", "-q", "--no-verify", "-m", "feat: change");
   const head = (cwd) => at(cwd)("rev-parse", "HEAD");
   return { root, main, feature, env, head, mainGit, featureGit };
-}
-
-async function waitFor(predicate, message, timeoutMs = 15_000) {
-  const started = Date.now();
-  while (!predicate()) {
-    if (Date.now() - started > timeoutMs) throw new Error(message);
-    await sleep(25);
-  }
 }
 
 function startLand(cwd, env, args) {

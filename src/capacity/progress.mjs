@@ -4,7 +4,7 @@
  * private file and relays complete safe lines while the command still runs.
  * Without the variable, notices go to stderr.
  */
-import { appendFileSync } from "node:fs";
+import { appendFileSync, writeSync } from "node:fs";
 
 export const PROGRESS_ENV = "DEVKIT_CAPACITY_PROGRESS_FILE";
 export const MAX_NOTICE_CHARS = 500;
@@ -34,16 +34,13 @@ export function notice(message) {
   const line = clean(message);
   if (!line) return;
   const path = process.env[PROGRESS_ENV];
-  if (!path) {
-    process.stderr.write(`${line}\n`);
-    return;
-  }
   try {
+    if (!path) {
+      writeSync(2, `${line}\n`);
+      return;
+    }
     appendFileSync(path, `${line}\n`, { encoding: "utf8", mode: 0o600 });
   } catch {
     // A lost progress path must not turn a passing check into a failure.
   }
 }
-
-// Some callers refer to the function as a synchronous notice writer.
-export const sync = notice;

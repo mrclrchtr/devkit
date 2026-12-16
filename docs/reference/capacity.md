@@ -88,6 +88,7 @@ them. The worker removes them before launching the program.
 ## devkit capacity status
 
 `devkit capacity status [--json]` shows the live budget, holders and queue.
+`--json` returns `budget`, `holders` and `queue` with one-based positions.
 Use project, checkout and phase to identify competing work. Other Pitchfork
 users of the budget appear without their raw command lines. Choose public
 checkout names. Redaction in Devkit diagnostics does not hide a program
@@ -96,7 +97,10 @@ from operating system process inspection or sanitize its own output.
 ## devkit capacity stats
 
 `devkit capacity stats [--days <n>] [--json]` compares local requests over
-1–30 days (default 14). Land marks its rebase, pre-commit and final check\nwith `DEVKIT_LAND_ACTIVE=1`.
+1–30 days (default 14). Land marks its rebase, pre-commit and final check
+with `DEVKIT_LAND_ACTIVE=1`.
+`--json` returns `days`, the request count `records` and `profiles` with outcome
+counts, `timingMs` and `measurements` distributions (`n`, `median`, `p90`).
 Omitted checks and reused results are not fast executions. Failed requests
 and cancellations are not successful timings. Compare queue, execution and
 request-to-result time separately. Missing samples are not zeroes. Summed
