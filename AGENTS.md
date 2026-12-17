@@ -5,7 +5,7 @@
 - When writing tests, see [Tests](CODING_STANDARDS.md#tests) for fixture and regression requirements.
 - Before changing `pkl/`, see [Comments and documents](CODING_STANDARDS.md#comments-and-documents) for the Hook Baseline version rule.
 - For documentation-only changes, validate the changed files directly (`node bin/devkit.mjs docs links <files...>` for Markdown). Run the validators' own tests only when changing the validators.
-- For other changes, commit first and rebase onto local `main` if it has advanced. Then, before review (or landing if no review is required), run only the affected tests with `node --test test/<file>.test.mjs`. For changes involving runtime behavior, process spawning, or module loading, also run `bun test test/<file>.test.mjs`.
+- For other changes, commit first and rebase onto local `main` if it has advanced. Then, before review (or landing if no review is required), run only the affected tests with `node --test test/<file>.test.mjs`. For changes involving runtime behavior, process spawning, or module loading, also run `bun test test/<file>.test.mjs`. For large integration suites, you can select the affected cases with `--test-name-pattern` before the file name in either command.
 - Seek independent design review before implementing architecture decisions that are expensive to reverse.
 - Before landing, assess the combined change from the edits and check results already in context. Fill gaps with a diff summary and selected hunks.
 - Run the [code-review skill](.agents/skills/code-review/SKILL.md) against the merge base with local `main` on request or for substantial non-mechanical changes, architecture changes, complex interactions or costly failure modes (e.g. data loss, concurrent Git operations, process cleanup, hook enforcement, release safeguards). Let the skill select the review axes even without an originating issue.
@@ -21,7 +21,7 @@ The repositories that use devkit: `mrclrchtr/supi` and `mrclrchtr/octalog-next`.
 
 ### Issue tracker
 
-Before triaging, claiming, filing, or closing an issue, read `docs/agents/issue-tracker.md` (`gh` on `mrclrchtr/devkit`).
+Before working on GitHub issues, read the relevant section: [Triage](docs/agents/issue-tracker.md#triage), [Claiming and blockers](docs/agents/issue-tracker.md#claiming-and-blockers), [Creating issues](docs/agents/issue-tracker.md#creating-issues), [Consumer adoption](docs/agents/issue-tracker.md#consumer-adoption), or [Closing issues](docs/agents/issue-tracker.md#closing-issues).
 
 ### Domain docs
 
