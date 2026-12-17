@@ -31,7 +31,11 @@ if (mode === "burn") {
   await sleep(SAMPLE_INTERVAL_MS);
   console.log(childrenMs + cpuMs());
 } else {
-  if (!samplingEnabled()) throw new Error("Enable DEVKIT_CAPACITY_SAMPLING before calibrating.");
+  if (!samplingEnabled()) {
+    throw new Error(
+      "Sampling is disabled; no measurement was taken. Unset DEVKIT_CAPACITY_SAMPLING and retry.",
+    );
+  }
   for (const count of [1, 15]) {
     const start = performance.now();
     const run = promisify(execFile)(process.execPath, [script, "tree", String(count)]);

@@ -80,6 +80,15 @@ it("estimates weight from per-run averages without inventing legacy interval dat
   const report = devkit(root, env, "capacity", "stats");
   assertStatus(report, 0);
   assert.doesNotMatch(report.stdout, /CPU weight to test/);
+  assert.match(report.stdout, /CPU reduction withheld/);
+
+  for (let i = 0; i < 3; i++) {
+    append({ ...row, cpu: 14, measurement: { ...row.measurement, workerCpuMs: 13500 } });
+  }
+  const matched = devkit(root, env, "capacity", "stats");
+  assertStatus(matched, 0);
+  assert.match(matched.stdout, /matches the configured weight/);
+  assert.doesNotMatch(matched.stdout, /CPU weight to test|reduction withheld/);
 });
 
 it("compares actual phase profiles without counting fast failures as successes", () => {

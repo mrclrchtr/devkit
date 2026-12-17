@@ -158,7 +158,7 @@ function print(profile) {
   } = profile;
   const { passed, failed, cancelled, timeout } = outcomes;
   console.log(
-    `${project}/${phase} ${cpu}/${budget} workers=${profile.workers ?? "unknown"} ${origin} ${contended ? "contended" : "uncontended"}${complete < 20 ? " (small sample)" : ""}`,
+    `${project}/${phase} ${cpu}/${budget} workers=${profile.workers ?? "unknown"} ${origin} ${contended ? "contended" : "uncontended"}${measurements.averageCores.n < 20 ? " (small sample)" : ""}`,
   );
   console.log(
     `  Passed ${passed}, failed ${failed}, cancelled ${cancelled}, timeout ${timeout}; complete measurements ${complete}`,
@@ -171,10 +171,14 @@ function print(profile) {
   console.log(
     `  Sampled tree cores (medians): average ${show(averageCores.median)}, within-run p90 ${show(p90Cores.median)}, peak ${show(peakCores.median)}; ${show(reservationUsedPercent.median)}% of reservation`,
   );
-  if (profile.suggestedCpu !== null) {
+  if (profile.suggestedCpu === cpu) {
+    console.log("  CPU estimate matches the configured weight.");
+  } else if (profile.suggestedCpu !== null) {
     console.log(
       `  CPU weight to test: ${profile.suggestedCpu} (short-lived children may be missed)`,
     );
+  } else if (!contended && averageCores.n >= 20) {
+    console.log("  CPU reduction withheld: sampling can miss short-lived children.");
   }
   const { hostCpuPercent, hostMemoryUsedPercent, workerCpuMs, peakRssBytes } = measurements;
   console.log(
