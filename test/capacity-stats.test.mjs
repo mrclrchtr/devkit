@@ -40,7 +40,7 @@ it("estimates weight from per-run averages without inventing legacy interval dat
     origin: "land",
     outcome: "passed",
     finished,
-    cpu: 14,
+    cpu: 4,
     budget: 10,
     contended: false,
     executionMs: 1000,
@@ -65,9 +65,21 @@ it("estimates weight from per-run averages without inventing legacy interval dat
   const { suggestedCpu, measurements } = profile();
   assert.equal(suggestedCpu, 5);
   assert.deepEqual(measurements.averageCores, { n: 20, median: 2.5, p90: 5 });
-  assert.equal(measurements.reservationUsedPercent.median, 25);
+  assert.equal(measurements.reservationUsedPercent.median, 62.5);
   assert.deepEqual(measurements.p90Cores, { n: 1, median: 6, p90: 6 });
   assert.equal(measurements.peakCores.median, 8);
+
+  // Twelve cores exceed the budget but would still lower the configured weight.
+  writeFileSync(file, "");
+  for (let i = 0; i < 20; i++) {
+    append({ ...row, cpu: 14, measurement: { ...row.measurement, workerCpuMs: 12000 } });
+  }
+  const capped = profile();
+  assert.equal(capped.measurements.reservationUsedPercent.median, 120);
+  assert.equal(capped.suggestedCpu, null);
+  const report = devkit(root, env, "capacity", "stats");
+  assertStatus(report, 0);
+  assert.doesNotMatch(report.stdout, /CPU weight to test/);
 });
 
 it("compares actual phase profiles without counting fast failures as successes", () => {

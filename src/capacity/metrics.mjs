@@ -67,6 +67,7 @@ function summarize(rows) {
   });
   const reserved = Math.min(cpu, budget);
   const averageCores = distribution(averages);
+  const candidate = Math.ceil(averageCores.p90);
   const outcomes = { passed: 0, failed: 0, cancelled: 0, timeout: 0 };
   for (const row of rows) outcomes[row.outcome]++;
   const measurements = {
@@ -95,8 +96,7 @@ function summarize(rows) {
     contended,
     outcomes,
     complete: measured.length,
-    suggestedCpu:
-      !contended && averageCores.n >= 20 ? Math.max(1, Math.ceil(averageCores.p90)) : null,
+    suggestedCpu: !contended && averageCores.n >= 20 && candidate >= cpu ? candidate : null,
     timingMs: {
       wait: distribution(passed.map((r) => r.waitMs)),
       execution: distribution(passed.map((r) => r.executionMs)),

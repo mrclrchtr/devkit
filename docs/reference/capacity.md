@@ -148,10 +148,19 @@ elapsed time between consecutive samples within a run, not instantaneous
 peaks. Older records lack these two fields. Text shows the median across runs;
 JSON also reports the sample count and across-run p90 for each metric.
 
-For uncontended profiles with at least 20 valid averages, `suggestedCpu` is
-the across-run p90 of average cores rounded up (minimum one), otherwise null.
+For uncontended profiles with at least 20 valid averages, Devkit rounds the
+across-run p90 of average cores up to a candidate weight. It reports
+`suggestedCpu` only if the candidate is at least the requested weight,
+even when the budget caps the reservation. Otherwise the field is null.
 Treat it as a weight to test, not a limit or a safe minimum. Even complete
 samples can miss most CPU time when children exit between observations.
+
+Run `node tools/capacity/calibrate.mjs` from the Devkit checkout to compare
+one long-lived child with several short-lived children doing the same total
+CPU work. The benchmark compares sampled process-tree time with CPU time
+reported by the processes themselves. Results vary with scheduling and
+sample timing. They illustrate sampling loss, not a correction factor for
+a project. The benchmark needs no Pitchfork supervisor and writes no history.
 
 Review after 20 complete observations. Compare profiles with and without
 contention. Before changing weights, replay the same revision, worker counts
