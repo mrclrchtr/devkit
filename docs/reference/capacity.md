@@ -62,6 +62,13 @@ runs, watch, cache hits, lint, Storybook and CI. Keep the existing load
 guard, worker count, coverage, input validation and timeouts. Never let a
 queued request certify changed inputs. A retry selects work again.
 
+If the runner knows its worker limit, set `DEVKIT_CAPACITY_WORKERS` on
+the reservation command only, for example
+`DEVKIT_CAPACITY_WORKERS=8 devkit capacity run app-tests -- bun run test:app`.
+This reports the resolved limit, not the number of busy processes. It does
+not configure the runner or affect admission. Use a positive decimal integer
+without leading zeros. Missing or invalid values are treated as unknown.
+
 Admission waits at most ten minutes. An earlier enclosing deadline still
 wins. Land's check time includes this wait; Git lock time does not. Do not
 add the nested timings again. A cancelled waiter must not start work.
@@ -126,8 +133,9 @@ Devkit keeps one private JSON line per request in daily files under
 `$XDG_STATE_HOME/devkit/capacity` (default `~/.local/state/devkit/capacity`).
 It removes days older than 30 days on the next write. No command, raw
 process list or environment is recorded. Profiles separate project, phase,
-request/budget, origin and estimated contention (at least one second
-before admission). Timing percentiles use successful runs. CPU and memory
+request/budget, reported worker limit, origin and estimated contention (at least one second
+before admission). Older records and runs without a known limit share the
+unknown group (`workers: null` in JSON). Timing percentiles use successful runs. CPU and memory
 summaries require complete measurements; failures count separately.
 Use `DEVKIT_CAPACITY_SAMPLING=off` to compare against the default one-second
 sampling interval without disabling timing or changing admission.

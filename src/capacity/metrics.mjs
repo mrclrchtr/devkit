@@ -5,6 +5,9 @@ export function startMetrics({ project, checkout, phase, cpu, budget }) {
   const requested = Date.now();
   const start = performance.now();
   const origin = process.env.DEVKIT_LAND_ACTIVE === "1" ? "land" : "standalone";
+  const limit = process.env.DEVKIT_CAPACITY_WORKERS;
+  const workers =
+    /^[1-9]\d*$/.test(limit ?? "") && Number.isSafeInteger(Number(limit)) ? Number(limit) : null;
   let admission;
   return {
     started(pid) {
@@ -22,6 +25,7 @@ export function startMetrics({ project, checkout, phase, cpu, budget }) {
         phase,
         cpu,
         budget,
+        workers,
         origin,
         requested,
         started: admission?.started ?? null,
@@ -65,6 +69,7 @@ function summarize(rows) {
     phase,
     cpu,
     budget,
+    workers: rows[0].workers ?? null,
     origin,
     contended,
     outcomes,
@@ -93,7 +98,7 @@ function print(profile) {
   } = profile;
   const { passed, failed, cancelled, timeout } = outcomes;
   console.log(
-    `${project}/${phase} ${cpu}/${budget} ${origin} ${contended ? "contended" : "uncontended"}${complete < 20 ? " (small sample)" : ""}`,
+    `${project}/${phase} ${cpu}/${budget} workers=${profile.workers ?? "unknown"} ${origin} ${contended ? "contended" : "uncontended"}${complete < 20 ? " (small sample)" : ""}`,
   );
   console.log(
     `  Passed ${passed}, failed ${failed}, cancelled ${cancelled}, timeout ${timeout}; complete measurements ${complete}`,
@@ -111,7 +116,7 @@ function print(profile) {
 export function stats(days, json) {
   const rows = readHistory(days);
   const groups = Map.groupBy(rows, (row) =>
-    [row.project, row.phase, row.cpu, row.budget, row.origin, row.contended].join("/"),
+    [row.project, row.phase, row.cpu, row.budget, row.workers, row.origin, row.contended].join("/"),
   );
   const profiles = Array.from(groups.values(), summarize);
   if (json) console.log(JSON.stringify({ days, records: rows.length, profiles }));

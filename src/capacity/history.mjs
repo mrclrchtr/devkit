@@ -49,6 +49,7 @@ function valid(row) {
     Number.isFinite(row.finished) &&
     Number.isFinite(row.cpu) &&
     Number.isFinite(row.budget) &&
+    (row.workers == null || (Number.isSafeInteger(row.workers) && row.workers > 0)) &&
     typeof row.contended === "boolean" &&
     ["land", "standalone"].includes(row.origin) &&
     ["passed", "failed", "cancelled", "timeout"].includes(row.outcome) &&
