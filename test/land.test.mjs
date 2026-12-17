@@ -1615,6 +1615,42 @@ describe("devkit land", () => {
     assert.equal(head(main), head(feature));
   });
 
+  it("excludes generated files from both sides of the revert guard only", () => {
+    const { main, feature, git, commit, land, head } = fixture();
+    const lock = "infra/.terraform.lock.hcl";
+    const version = (n) => {
+      const hashes = Array.from({ length: 27 }, (_, i) => `  "zh:${n}-${i}",`);
+      return [`version = "1.0.${n}"`, "hashes = [", ...hashes, "]", ""].join("\n");
+    };
+    mkdirSync(join(main, "infra"));
+    commit(main, lock, version(0));
+    commit(main, "code.txt", `${lines}\n`);
+    git(main, "rm", "code.txt");
+    commit(main, lock, version(1), "feat: upgrade provider and remove code");
+    const mainBefore = head(main);
+    git(feature, "rebase", "-q", "main");
+    commit(feature, lock, version(2));
+
+    const unfiltered = land("--expect", "2", "--", "true");
+    assertStatus(unfiltered, 1);
+    assert.match(unfiltered.stderr, /upgrade provider and remove code/);
+    assert.equal(head(main), mainBefore);
+
+    writeFileSync(join(feature, "code.txt"), `${lines}\n`);
+    git(feature, "add", "code.txt");
+    commit(feature, "devkit.toml", '[land]\nrevert-exclude = ["**/.terraform.lock.hcl"]\n');
+    const refused = land("--expect", "3", "--", "true");
+    assertStatus(refused, 1);
+    assert.match(refused.stderr, /12\/12 countable lines reversed\n {4}code\.txt/);
+    assert.equal(head(main), mainBefore);
+
+    git(feature, "rm", "code.txt");
+    git(feature, "commit", "-q", "--amend", "--no-edit");
+    const allowed = land("--expect", "3", "--", "true");
+    assertStatus(allowed, 0);
+    assert.equal(readFileSync(join(main, lock), "utf8"), version(2));
+  });
+
   it("lists only files contributing to a partial reversal after moves", () => {
     const { main, feature, git, commit, land, head } = fixture();
     writeFileSync(join(main, "first.txt"), `${lines}\n`);

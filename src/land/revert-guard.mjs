@@ -189,14 +189,16 @@ export function fullyUndoesSmallCommit(result) {
 }
 
 /** Recent reversals with their contributing files and, for refusals, the counts. */
-export function undoneBaseCommits(base) {
-  const branchPatch = git(["diff", ...DIFF_OPTIONS, base, "HEAD"]);
+export function undoneBaseCommits(base, exclude = []) {
+  // Filter both patches so excluded lines cannot dilute a revert or count as moves.
+  const paths = exclude.map((pattern) => `:(top,exclude,glob)${pattern}`);
+  const branchPatch = git(["diff", ...DIFF_OPTIONS, base, "HEAD", "--", ...paths]);
   if (branchPatch === "") return { refused: [], noticed: [] };
   const entries = git(["log", base, "-n", String(RECENT_COMMITS), "--no-merges", "--format=%H %s"])
     .split("\n")
     .filter(Boolean);
   const patches = entries.map((entry) =>
-    git(["show", "--format=", ...DIFF_OPTIONS, entry.slice(0, entry.indexOf(" "))]),
+    git(["show", "--format=", ...DIFF_OPTIONS, entry.slice(0, entry.indexOf(" ")), "--", ...paths]),
   );
   const results = undoneLines(patches, branchPatch);
   const refused = [];

@@ -169,6 +169,13 @@ All checks must pass before land updates `main`.
   notice with the commit and its files before the checks run, because a
   deliberate one-line fix is what a later branch undoes without knowing.
   `--allow-undo` permits an intended revert and silences the notice.
+
+  If successive updates to generated files look like reverts, set
+  [`land.revert-exclude`](configuration.md) to Git glob patterns relative to
+  the repository root, for example `["**/.terraform.lock.hcl"]`. By default
+  nothing is excluded. The guard ignores matching files in both the branch
+  and recent commits, even for real rollbacks and deletions. Other checks
+  still run and the files still land.
 - **Pre-commit steps.** In a repository with `hk.pkl`, land runs
   `hk run pre-commit --check --from-ref main --to-ref HEAD` through mise: the
   read-only steps of the pre-commit hook on every file the branch changes, so

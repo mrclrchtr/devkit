@@ -16,6 +16,9 @@ each = "pnpm typecheck"
 failure-pattern = '^(verify: FAIL|Full log:)'
 # Labels the printed commands remove from the issues the landed commits close.
 remove-labels = ["claimed"]
+# Files the revert guard ignores, even for real reverts (Git globs from the root).
+# Default: [].
+revert-exclude = ["**/.terraform.lock.hcl"]
 # Optional Land pilot: one literal repository-relative file and the names of
 # steps to report as possible omissions. Neither setting skips a check.
 shadow-path = "docs/benchmarks/local-checks.md"

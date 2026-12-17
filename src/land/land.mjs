@@ -668,7 +668,7 @@ async function rebaseCheckAndFastForward(options, log, attemptStats) {
 
     if (!allowUndo) {
       begin("revert-guard");
-      const undone = undoneBaseCommits(MAIN);
+      const undone = undoneBaseCommits(MAIN, options.revertExclude);
       if (undone.refused.length > 0) {
         throw new Error(
           [
@@ -1063,6 +1063,7 @@ async function runLand(options, log, common, stats) {
         branch,
         target,
         allow,
+        revertExclude: defaults["revert-exclude"],
         metrics,
         common,
         phase: lock.phase,
