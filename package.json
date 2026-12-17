@@ -36,9 +36,9 @@
     "yaml": "2.9.1"
   },
   "devDependencies": {
-    "@types/node": "22.20.7",
+    "@types/node": "22.20.8",
     "@types/semver": "7.8.0",
-    "renovate": "45.25.3",
+    "renovate": "45.28.0",
     "typescript": "7.0.2"
   }
 }
