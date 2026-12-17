@@ -1084,7 +1084,7 @@ async function runLand(options, log, common, stats) {
     const labels = defaults["remove-labels"] ?? [];
     log(
       [
-        `→ landed commits close ${issues.map(issueName).join(", ")}; close them now:`,
+        `→ landed commits close ${issues.map(issueName).join(", ")}; comment on each issue with the outcome and its impact, then close it:`,
         ...issues.map((issue) => `  ${closeCommand(issue, labels)}`),
         "→ list the open issues they block; for each, draft a comment on what shipped (ADR, release, consequences for consumers) and post it once the user agrees:",
         ...issues.map((issue) => `  ${blockedCommand(issue)}`),

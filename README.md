@@ -176,9 +176,9 @@ pnpm exec devkit worktree remove <N>
 - **The check** comes from [configuration](#configuration) or a command
   after `--`. Use `mise exec -- hk check --all --quiet` to match CI.
 - **A second landing** in the same repository waits until the first one ends.
-- **Closed issues.** After the landing, `devkit land` prints a
-  `gh issue close` command for each issue the landed commits close
-  (`Closes #8`) and a command that lists the open issues it blocks, which
+- **Closed issues.** After landing, comment on each issue named by a closing
+  keyword (`Closes #8`) with the outcome and its impact. `devkit land` prints
+  the commands to close each issue and list the open issues it blocks, which
   get a comment on what shipped.
 
 [`devkit land`](docs/reference/land.md) describes every step and option.

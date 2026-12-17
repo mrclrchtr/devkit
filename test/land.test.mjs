@@ -973,7 +973,7 @@ describe("devkit land", () => {
     assert.equal(existsSync(lock), false);
   });
 
-  it("prints the commands that close the issues the landed commits close and list the issues they block", () => {
+  it("prompts for an outcome comment before closing each issue and listing the issues it blocks", () => {
     const { main, feature, commit, land, head } = fixture();
     commit(feature, "devkit.toml", "[land]\nremove-labels = ['claimed']\n", "fix: x\n\nCloses #8");
     commit(feature, "b.txt", "b\n", "feat: b\n\nFixes: other/lib#9, refs #10");
@@ -984,7 +984,7 @@ describe("devkit land", () => {
     assert.equal(head(main), head(feature));
     assert.match(
       result.stdout,
-      /→ landed commits close #8, other\/lib#9; close them now:\n {2}gh issue close 8 && gh issue edit 8 --remove-label claimed\n {2}gh issue close 9 -R other\/lib && gh issue edit 9 -R other\/lib --remove-label claimed\n→ list the open issues they block; .+ once the user agrees:\n {2}gh issue view 8 --json blocking --jq '[^\n]+'\n {2}gh issue view 9 -R other\/lib --json blocking --jq '[^\n]+'\nTotal: /,
+      /→ landed commits close #8, other\/lib#9; comment on each issue with the outcome and its impact, then close it:\n {2}gh issue close 8 && gh issue edit 8 --remove-label claimed\n {2}gh issue close 9 -R other\/lib && gh issue edit 9 -R other\/lib --remove-label claimed\n→ list the open issues they block; .+ once the user agrees:\n {2}gh issue view 8 --json blocking --jq '[^\n]+'\n {2}gh issue view 9 -R other\/lib --json blocking --jq '[^\n]+'\nTotal: /,
     );
   });
 

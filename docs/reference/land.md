@@ -236,8 +236,9 @@ All checks must pass before land updates `main`.
   their branch.
 - **Closed issues.** GitHub closes an issue that a closing keyword names
   (`Closes #8`, `fixes: owner/repo#8`, `Resolves https://github.com/owner/repo/issues/8`)
-  only when the commit is pushed. After the fast-forward, land prints a
-  `gh issue close` command for each issue the landed messages close; with
+  only when the commit is pushed. After the fast-forward, land asks you to
+  comment on each issue with the outcome and its impact before closing it.
+  It prints a `gh issue close` command for each issue; with
   `remove-labels` in `devkit.toml`, each is followed by
   `gh issue edit --remove-label` for those labels. Then it prints, for each
   issue, a `gh issue view --json blocking` command that lists the open issues

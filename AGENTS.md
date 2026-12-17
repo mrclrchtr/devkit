@@ -21,7 +21,7 @@ The repositories that use devkit: `mrclrchtr/supi` and `mrclrchtr/octalog-next`.
 
 ### Issue tracker
 
-Before claiming, filing, or closing an issue, read `docs/agents/issue-tracker.md` (`gh` on `mrclrchtr/devkit`).
+Before triaging, claiming, filing, or closing an issue, read `docs/agents/issue-tracker.md` (`gh` on `mrclrchtr/devkit`).
 
 ### Domain docs
 
