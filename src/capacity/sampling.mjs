@@ -17,6 +17,8 @@ export function emptyMeasurement(sampling = false) {
     incomplete: true,
     hostCpuMs: null,
     workerCpuMs: null,
+    p90Cores: null,
+    peakCores: null,
     peakRssBytes: null,
     hostCpuPercent: null,
     hostMemoryUsedPercent: null,
@@ -100,6 +102,10 @@ export function createSampler(pid) {
   if (!samplingEnabled()) return { finish: () => emptyMeasurement(false) };
 
   const maxCpuByPid = new Map();
+  const intervals = [];
+  let workerTotal = 0;
+  /** @type {number | null} */
+  let previousAt = null;
   let samples = 0;
   let processSeen = false;
   let incomplete = false;
@@ -124,13 +130,22 @@ export function createSampler(pid) {
       incomplete = true;
       return;
     }
+    const at = performance.now();
+    const before = workerTotal;
     samples++;
     processSeen = true;
     peakRssBytes = Math.max(peakRssBytes ?? 0, tree.rssBytes);
     for (const [current, cpuMs] of tree.cpuByPid) {
       const previous = /** @type {number | undefined} */ (maxCpuByPid.get(current));
-      maxCpuByPid.set(current, Math.max(previous ?? 0, cpuMs));
+      const delta = Math.max(0, cpuMs - (previous ?? 0));
+      workerTotal += delta;
+      maxCpuByPid.set(current, (previous ?? 0) + delta);
     }
+    // Admission establishes a baseline. Exited children keep their last observed CPU time.
+    if (previousAt !== null && at > previousAt) {
+      intervals.push((workerTotal - before) / (at - previousAt));
+    }
+    previousAt = at;
   };
 
   let lastHost;
@@ -171,15 +186,15 @@ export function createSampler(pid) {
       const expected = Math.floor(executionMs / SAMPLE_INTERVAL_MS);
       // Without a periodic sample there is only admission data, not a measurement.
       if (samples < 2 || samples < expected + 1 || hostCpuMs === null) incomplete = true;
-      const workerCpuMs = processSeen
-        ? [...maxCpuByPid.values()].reduce((sum, value) => sum + value, 0)
-        : null;
+      intervals.sort((a, b) => a - b);
       return {
         sampling: true,
         samples,
         incomplete,
         hostCpuMs,
-        workerCpuMs,
+        workerCpuMs: processSeen ? workerTotal : null,
+        p90Cores: intervals[Math.ceil(intervals.length * 0.9) - 1] ?? null,
+        peakCores: intervals.at(-1) ?? null,
         peakRssBytes,
         hostCpuPercent:
           hostCpuMs !== null && hostElapsedMs > 0 && lastHost.cpus > 0

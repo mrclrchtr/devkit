@@ -140,6 +140,19 @@ summaries require complete measurements; failures count separately.
 Use `DEVKIT_CAPACITY_SAMPLING=off` to compare against the default one-second
 sampling interval without disabling timing or changing admission.
 
+For each complete successful run, `averageCores` divides sampled process-tree CPU
+time by execution time, excluding queue time. `reservationUsedPercent` compares
+that average with the smaller of the requested weight and the budget. It can
+exceed 100%. `p90Cores` and `peakCores` describe CPU time increments divided by
+elapsed time between consecutive samples within a run, not instantaneous
+peaks. Older records lack these two fields. Text shows the median across runs;
+JSON also reports the sample count and across-run p90 for each metric.
+
+For uncontended profiles with at least 20 valid averages, `suggestedCpu` is
+the across-run p90 of average cores rounded up (minimum one), otherwise null.
+Treat it as a weight to test, not a limit or a safe minimum. Even complete
+samples can miss most CPU time when children exit between observations.
+
 Review after 20 complete observations. Compare profiles with and without
 contention. Before changing weights, replay the same revision, worker counts
 and cache conditions. Compare time to the first result and to **all** results,

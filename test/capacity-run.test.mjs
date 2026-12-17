@@ -216,7 +216,7 @@ it("samples a worker tree, keeps history private and excludes expired observatio
   const ps = join(root, "ps");
   writeFileSync(
     ps,
-    '#!/bin/sh\npid=$(cat "$PID_FILE" 2>/dev/null) || exit 1\necho "$pid 1 10 0:00.50"\necho "432100 $pid 90 00:01:02"\necho "123 1 987 01:00:00"\n',
+    '#!/bin/sh\nwhile [ ! -s "$PID_FILE" ]; do sleep 0.01; done\npid=$(cat "$PID_FILE")\necho "$pid 1 10 0:00.50"\nif [ -f "$PID_FILE.seen" ]; then echo "432100 $pid 90 00:01:02"; else touch "$PID_FILE.seen"; fi\necho "123 1 987 01:00:00"\n',
   );
   chmodSync(ps, 0o755);
   const opts = {
@@ -242,6 +242,9 @@ it("samples a worker tree, keeps history private and excludes expired observatio
   assert.equal(row.checkout, root.split("/").at(-1));
   assert.equal(row.measurement.peakRssBytes, 102400);
   assert.equal(row.measurement.workerCpuMs, 62500);
+  // The new child contributes CPU time even though the parent counter is unchanged.
+  assert.ok(row.measurement.p90Cores > 0);
+  assert.equal(row.measurement.peakCores, row.measurement.p90Cores);
   assert.equal(statSync(dir).mode & 0o077, 0);
   assert.equal(statSync(join(dir, readdirSync(dir)[0])).mode & 0o077, 0);
   writeFileSync(old, "{}");

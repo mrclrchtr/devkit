@@ -57,11 +57,32 @@ function distribution(values) {
 function summarize(rows) {
   const { project, phase, cpu, budget, origin, contended } = rows[0];
   const passed = rows.filter((row) => row.outcome === "passed");
-  const measured = passed.map((row) => row.measurement).filter((m) => m.sampling && !m.incomplete);
+  const complete = passed.filter(({ measurement: m }) => m.sampling && !m.incomplete);
+  const measured = complete.map((row) => row.measurement);
+  const averages = complete.flatMap(({ measurement, executionMs }) => {
+    const ms = measurement.workerCpuMs;
+    return Number.isFinite(ms) && ms >= 0 && Number.isFinite(executionMs) && executionMs > 0
+      ? [ms / executionMs]
+      : [];
+  });
+  const reserved = Math.min(cpu, budget);
+  const averageCores = distribution(averages);
   const outcomes = { passed: 0, failed: 0, cancelled: 0, timeout: 0 };
   for (const row of rows) outcomes[row.outcome]++;
-  const measurements = {};
-  for (const key of ["hostCpuPercent", "hostMemoryUsedPercent", "workerCpuMs", "peakRssBytes"]) {
+  const measurements = {
+    averageCores,
+    reservationUsedPercent: distribution(
+      reserved > 0 ? averages.map((n) => (n / reserved) * 100) : [],
+    ),
+  };
+  for (const key of [
+    "hostCpuPercent",
+    "hostMemoryUsedPercent",
+    "workerCpuMs",
+    "peakRssBytes",
+    "p90Cores",
+    "peakCores",
+  ]) {
     measurements[key] = distribution(measured.map((m) => m[key]));
   }
   return {
@@ -74,6 +95,8 @@ function summarize(rows) {
     contended,
     outcomes,
     complete: measured.length,
+    suggestedCpu:
+      !contended && averageCores.n >= 20 ? Math.max(1, Math.ceil(averageCores.p90)) : null,
     timingMs: {
       wait: distribution(passed.map((r) => r.waitMs)),
       execution: distribution(passed.map((r) => r.executionMs)),
@@ -106,6 +129,15 @@ function print(profile) {
   const show = (value, scale = 1) => (value === null ? "n/a" : (value / scale).toFixed(1));
   for (const [key, value] of Object.entries(timingMs)) {
     console.log(`  ${key}: median ${show(value.median)}, p90 ${show(value.p90)} ms`);
+  }
+  const { averageCores, reservationUsedPercent, p90Cores, peakCores } = measurements;
+  console.log(
+    `  Sampled tree cores (medians): average ${show(averageCores.median)}, within-run p90 ${show(p90Cores.median)}, peak ${show(peakCores.median)}; ${show(reservationUsedPercent.median)}% of reservation`,
+  );
+  if (profile.suggestedCpu !== null) {
+    console.log(
+      `  CPU weight to test: ${profile.suggestedCpu} (short-lived children may be missed)`,
+    );
   }
   const { hostCpuPercent, hostMemoryUsedPercent, workerCpuMs, peakRssBytes } = measurements;
   console.log(

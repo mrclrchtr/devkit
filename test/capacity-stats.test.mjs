@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { it } from "node:test";
 
@@ -24,6 +24,50 @@ it("explains invalid windows and unreadable history without touching local state
     assert.match(result.stderr, /history unchanged/);
     assert.equal(readFileSync(path, "utf8"), "unchanged");
   }
+});
+
+it("estimates weight from per-run averages without inventing legacy interval data", () => {
+  const root = temporaryDirectory("devkit-cores-");
+  const env = { ...isolatedEnv(root), XDG_STATE_HOME: root };
+  gitIn(root, env)("init", "-q");
+  const dir = join(root, "devkit", "capacity");
+  mkdirSync(dir, { recursive: true });
+  const finished = Date.now();
+  const file = join(dir, new Date(finished).toISOString().slice(0, 10) + ".jsonl");
+  const row = {
+    project: "demo",
+    phase: "app",
+    origin: "land",
+    outcome: "passed",
+    finished,
+    cpu: 14,
+    budget: 10,
+    contended: false,
+    executionMs: 1000,
+    measurement: { sampling: true, incomplete: false, workerCpuMs: 2500 },
+  };
+  const append = (value) => appendFileSync(file, JSON.stringify(value) + "\n");
+  for (let i = 0; i < 17; i++) append(row);
+  for (let i = 0; i < 2; i++) append({ ...row, executionMs: 100 });
+  append({ ...row, executionMs: 0 });
+  append({ ...row, measurement: { ...row.measurement, incomplete: true } });
+  const profile = () => {
+    const result = devkit(root, env, "capacity", "stats", "--json");
+    assertStatus(result, 0);
+    return JSON.parse(result.stdout).profiles[0];
+  };
+  assert.equal(profile().suggestedCpu, null);
+  append({
+    ...row,
+    executionMs: 500,
+    measurement: { ...row.measurement, p90Cores: 6, peakCores: 8 },
+  });
+  const { suggestedCpu, measurements } = profile();
+  assert.equal(suggestedCpu, 5);
+  assert.deepEqual(measurements.averageCores, { n: 20, median: 2.5, p90: 5 });
+  assert.equal(measurements.reservationUsedPercent.median, 25);
+  assert.deepEqual(measurements.p90Cores, { n: 1, median: 6, p90: 6 });
+  assert.equal(measurements.peakCores.median, 8);
 });
 
 it("compares actual phase profiles without counting fast failures as successes", () => {
