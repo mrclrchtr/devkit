@@ -1,5 +1,29 @@
 # Changelog
 
+## [4.0.0](https://github.com/mrclrchtr/devkit/compare/v3.1.0...v4.0.0) (2026-12-17)
+
+Land now summarizes failed checks automatically, and local capacity statistics show CPU usage by worker limit.
+
+**Hook Baseline:** `pkl-v2.3.3` at release time. [Check for newer releases](https://github.com/mrclrchtr/devkit/blob/main/pkl/CHANGELOG.md).
+
+### ⚠ BREAKING CHANGES
+
+* Remove `--failure-pattern` and its argument from `devkit land` invocations in wrappers and CI. Remove `failure-pattern` from `[land]` in `devkit.toml`. No replacement setting is needed.
+
+### devkit land
+
+* Failed hk steps appear beside the replay command, even after a long diff. Checks can add test names and reasons by writing JSON to the path in `DEVKIT_LAND_FAILURE_REPORT`. [#121](https://github.com/mrclrchtr/devkit/issues/121)
+* Use `--compact` to see progress without streaming check output. On failure or timeout, Land points to the full private log. It may contain secrets; delete it after inspection.
+* To avoid false revert warnings for generated files, set `land.revert-exclude` to repository-relative Git globs. The guard also ignores real rollbacks and deletions of matching files. By default, all files remain protected. [#109](https://github.com/mrclrchtr/devkit/issues/109)
+* Overlap checks and rebase conflict reports now cover the whole repository even from a subdirectory with `diff.relative` enabled. [#114](https://github.com/mrclrchtr/devkit/issues/114)
+* After landing, Land reminds you to comment on the outcome and its impact before closing linked issues.
+
+### devkit capacity stats
+
+* Set `DEVKIT_CAPACITY_WORKERS` on the reservation command to compare runs by worker limit without changing runner settings. Unreported limits appear as `unknown` in text and `null` in the new JSON profile field `workers`.
+* Compare sampled CPU usage with your reservation. Stats show average, p90 and peak core usage, plus the percentage of reserved capacity used.
+* After at least 20 valid measurements without contention, `suggestedCpu` can suggest a weight to test. It never recommends a reduction: sampling can miss short-lived processes.
+
 ## [3.1.0](https://github.com/mrclrchtr/devkit/compare/v3.0.0...v3.1.0) (2026-12-16)
 
 This release makes Land easier to troubleshoot, coordinates local checks across projects, and adds tools for repository audits and GitHub sub-issues.
