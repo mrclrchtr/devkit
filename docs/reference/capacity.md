@@ -101,20 +101,10 @@ users of the budget appear without their raw command lines. Choose public
 checkout names. Redaction in Devkit diagnostics does not hide a program
 from operating system process inspection or sanitize its own output.
 
-## Diagnose reservations in isolation
-
-Use `devkit capacity status` to inspect live checks. For synthetic runs,
-run `mise run test-capacity-integration` from the Devkit checkout outside
-any reservation. It tests admission, cancellation and release without
-using the shared budget or adding samples to your check history.
-
-For a custom probe, follow the [integration example](../../tools/capacity/integration.mjs).
-The [experiment helper](../../tools/capacity/experiment.mjs) starts a separate
-Pitchfork supervisor and gives each job a temporary `XDG_STATE_HOME` for
-its statistics. Use the callback's `status()` to inspect reservations or
-pass `{ cwd: root, env }` from the callback to a `pitchfork resources`
-subprocess. Changing `XDG_STATE_HOME` alone does not guarantee a separate
-supervisor.
+To test queueing and cancellation without using the shared budget or
+adding samples to your history, follow the
+[isolated experiments and sampling benchmark](https://github.com/mrclrchtr/devkit/blob/main/docs/benchmarks/local-checks.md#reproduce-a-capacity-comparison)
+in a Devkit checkout.
 
 ## devkit capacity stats
 
@@ -154,13 +144,6 @@ across-run p90 of average cores up to a candidate weight. It reports
 even when the budget caps the reservation. Otherwise the field is null.
 Treat it as a weight to test, not a limit or a safe minimum. Even complete
 samples can miss most CPU time when children exit between observations.
-
-Run `node tools/capacity/calibrate.mjs` from the Devkit checkout to compare
-one long-lived child with several short-lived children doing the same total
-CPU work. The benchmark compares sampled process-tree time with CPU time
-reported by the processes themselves. Results vary with scheduling and
-sample timing. They illustrate sampling loss, not a correction factor for
-a project. The benchmark needs no Pitchfork supervisor and writes no history.
 
 Review after 20 complete observations. Compare profiles with and without
 contention. Before changing weights, replay the same revision, worker counts

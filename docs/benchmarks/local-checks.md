@@ -74,6 +74,25 @@ stored. Stop and investigate a failed check, missing record or changed
 checkout before comparing results. Compare like orders separately; exclude
 failed or unstable pairs. The harness does not choose weights.
 
+### Inspect isolated reservations
+
+For a custom probe, follow the [integration example](../../tools/capacity/integration.mjs).
+The [experiment helper](../../tools/capacity/experiment.mjs) starts a separate
+Pitchfork supervisor and gives each job a temporary `XDG_STATE_HOME` for
+its statistics. Use the callback's `status()` to inspect reservations or
+pass `{ cwd: root, env }` from the callback to a `pitchfork resources`
+subprocess. Changing `XDG_STATE_HOME` alone does not guarantee a separate
+supervisor.
+
+### Measure sampling loss
+
+Run `node tools/capacity/calibrate.mjs` from the Devkit checkout to compare
+one long-lived child with several short-lived children doing the same total
+CPU work. The benchmark compares sampled process-tree time with CPU time
+reported by the processes themselves. Results vary with scheduling and
+sample timing. They illustrate sampling loss, not a correction factor for
+a project. The benchmark needs no Pitchfork supervisor and writes no history.
+
 ## What the original 101 commands measured
 
 The question was how to handle two callers ready to run checks at the same

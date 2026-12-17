@@ -343,6 +343,10 @@ hooks = (devkit.hooks("bun install --frozen-lockfile --no-progress")) {
         check = "node bin/devkit.mjs docs links"
         stomp = true
       }
+      ["check-npm-package"] {
+        check = "node tools/check-npm-package.mjs"
+        stomp = true
+      }
       ["terraform"] {
         check = "bun run --silent terraform:check"
         stomp = true
