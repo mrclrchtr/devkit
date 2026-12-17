@@ -80,6 +80,28 @@ control too: on macOS, denying reads with `sandbox-exec` instead caused a
 Land Lock test to time out even in isolation. That test passed with file
 permissions alone. **Neither probe renews the reviewed comparison point.**
 
+## Setup skill: keep all three runtime suites
+
+The offline pilot also covers [setup-devkit](../../skills/setup-devkit/SKILL.md).
+Only that file changed from `99b7fb6` to `dc5e09f`. Land's full check passed
+in 312.4 seconds. All three suites ran. The 217.3 seconds the last suite
+waited for capacity overlap the earlier suites; they are not extra time.
+The skill matches `[!.]*` in the shared hk cache inputs.
+
+To repeat the reader probe above, use a disposable clone at `dc5e09f`, set
+`report=skills/setup-devkit/SKILL.md` and omit `-S terraform` from the
+selection. With hk 2.16.0 the Node read failed with `EACCES` and all three
+uncached suites passed.
+
+Then commit a Node test that reads `git show HEAD:skills/setup-devkit/SKILL.md`
+and expects the heading `# Set up devkit`. That test passed even with the
+working copy unreadable. Restore permissions and commit only a heading
+change to `# Configure devkit`. The skill's link check passed but the test
+failed. Excluding the skill from the cache key could reuse the passing
+result from the commit that introduced the reader. Keep the cache inputs
+and full verification unchanged: the permission probe cannot detect this
+dependency, and the live shadow comparison still targets the report only.
+
 ## Replay a candidate without skipping checks
 
 Run this Bash probe from the repository root with two committed revisions.

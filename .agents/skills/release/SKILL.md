@@ -27,8 +27,9 @@ You are the editor: git-cliff writes a commit list, you turn it into notes the u
    A unit is releasable when its list has a `feat`, `fix`, `perf`, or `revert` commit, or a breaking one (`!` or a `BREAKING CHANGE:` footer). A commit that changes both `pkl/` and other files counts for both. Release the unit the user named. When the user named none and both are releasable, release npm and offer pkl once npm is complete, starting again at step 1.1 for it; one Release Commit releases one unit. When neither is releasable, report that and stop.
 
    npm goes first because `verify` refuses a pkl Release Commit while npm lacks the `@mrclrchtr/devkit` version that `minimumDevkitVersion` or `minimumPathDevkitVersion` in `pkl/hk.pkl` names, whichever is higher.
-4. Run `node bin/devkit.mjs release prepare` for npm or `node bin/devkit.mjs release prepare --unit pkl` for pkl, with `--version X.Y.Z` only when the user named a version. The first pkl release, when no `pkl-v` tag exists, is `--unit pkl --version 1.0.0`. Keep the output: the draft and the commit range are your input.
-5. On an error, report it verbatim and stop.
+4. If the selected unit changes consumer configuration, setup requirements, migrations or agent workflows, compare those changes with `skills/setup-devkit/SKILL.md`. Keep optional features opt-in. If the skill needs an update, stop before preparing the release. Land the update separately through the numbered worktree workflow and restart at step 1.1 once the maintainer has pushed it.
+5. Run `node bin/devkit.mjs release prepare` for npm or `node bin/devkit.mjs release prepare --unit pkl` for pkl, with `--version X.Y.Z` only when the user named a version. The first pkl release, when no `pkl-v` tag exists, is `--unit pkl --version 1.0.0`. Keep the output: the draft and the commit range are your input.
+6. On an error, report it verbatim and stop.
 
 Done when the unit's changelog starts with the new version's section and, for npm, `package.json` carries the version.
 
