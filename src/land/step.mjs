@@ -22,10 +22,10 @@ const MAX_DELAY_MS = 2 ** 31 - 1;
 /**
  * Run `command` with `args`, or as a shell command line with `shell`. Returns
  * `{ status, signal, output, timedOut, interrupted, error }`; `output` is the
- * end of stdout and stderr. `echo` streams the output to land's own.
+ * end of stdout and stderr unless `onOutput` handles both streams instead.
  */
 export async function runStep(command, args, options) {
-  const { shell = false, timeoutMs, stdin = "ignore", env = process.env, echo = false } = options;
+  const { shell = false, timeoutMs, stdin = "ignore", env = process.env, onOutput } = options;
   /** @type {number | undefined} The step's process ID, which also names its process group. */
   let pid;
   let timedOut = false;
@@ -75,8 +75,8 @@ export async function runStep(command, args, options) {
   );
   let output = "";
   const collect = (target) => (chunk) => {
-    if (echo) target.write(chunk);
-    output = (output + chunk).slice(-KEPT_OUTPUT);
+    if (onOutput) onOutput(target, chunk);
+    else output = (output + chunk).slice(-KEPT_OUTPUT);
   };
   child.stdout.setEncoding("utf8").on("data", collect(process.stdout));
   child.stderr.setEncoding("utf8").on("data", collect(process.stderr));

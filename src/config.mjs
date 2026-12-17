@@ -15,7 +15,6 @@ export const SCHEMA = /** @type {const} */ ({
     "allow-dirty": "strings",
     check: "string",
     each: "string",
-    "failure-pattern": "string",
     "remove-labels": "strings",
     "revert-exclude": "strings",
     "shadow-path": "string",

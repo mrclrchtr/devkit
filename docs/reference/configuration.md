@@ -12,8 +12,6 @@ allow-dirty = [".pi/settings.json", ".pi/supi/agents/*/profile.json"]
 check = "pnpm verify"
 # Default for --each.
 each = "pnpm typecheck"
-# Default for --failure-pattern.
-failure-pattern = '^(verify: FAIL|Full log:)'
 # Labels the printed commands remove from the issues the landed commits close.
 remove-labels = ["claimed"]
 # Files the revert guard ignores, even for real reverts (Git globs from the root).

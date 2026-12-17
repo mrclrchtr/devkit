@@ -92,7 +92,7 @@ const COMMANDS = {
   --each <command>   Run a command after each rebased commit.
   --no-rebase        Require current main and stop if it moves. Incompatible with --each.
   --allow-undo       Permit intentional reversals of recent main commits.
-  --failure-pattern  Select output lines for the failure summary.
+  --compact          Keep check output in a log instead of streaming it.
   --retries <n>      Retry if main prevents fast-forward (default 1, none with --no-rebase).
   --timeout <min>    Limit each step in minutes.
   -- <command...>    Override land.check; quote a shell command as one argument.
@@ -172,7 +172,10 @@ const HELP = ["--help", "-h"];
 
 const argv = process.argv.slice(2);
 // A nested land must not pass the outer check's file to its hooks or checks.
-if (argv[0] === "land") delete process.env.DEVKIT_LAND_METRICS_FILE;
+if (argv[0] === "land") {
+  delete process.env.DEVKIT_LAND_METRICS_FILE;
+  delete process.env.DEVKIT_LAND_FAILURE_REPORT;
+}
 try {
   if (argv.length === 0 || HELP.includes(argv[0])) {
     console.log(USAGE);

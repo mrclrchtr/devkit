@@ -13,8 +13,8 @@ import { join } from "node:path";
 import { describe, it } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 
+import { formatFailures } from "../src/land/failures.mjs";
 import { loadSampler, processSummary } from "../src/land/host-snapshot.mjs";
-import { failureSummary } from "../src/land/land.mjs";
 import { acquireLandLock } from "../src/land/lock.mjs";
 import {
   assertStatus,
@@ -858,6 +858,7 @@ describe("devkit land", () => {
       assert.match(result.stderr, /Host snapshot .*context only/);
       assert.match(result.stderr, /start [\d.]+ \/ sampled peak [\d.]+ \/ end [\d.]+/);
       assert.doesNotMatch(result.stderr, /private-probe/);
+      assert.ok(existsSync(result.stderr.match(/Full log: (.+)/)[1]));
 
       assertStatus(result, 1);
       assert.match(
@@ -1520,7 +1521,7 @@ describe("devkit land", () => {
     ]);
     const result = land({ env: isolatedEnv(tools) }, "--", "echo original; exit 7");
     assertStatus(result, 1);
-    assert.match(result.stderr, /Check failed \(exit 7\); main unchanged\.\n {2}original/);
+    assert.match(result.stderr, /Check failed \(exit 7\); main unchanged\./);
     assert.match(result.stderr, /Top CPU groups: busy ×2, node ×1, vitest ×2/);
     assert.match(result.stderr, /Test runner names: vitest ×2/);
     assert.doesNotMatch(result.stderr, /private diagnostic|private\/tool|--private|TOKEN=/);
@@ -1541,13 +1542,9 @@ describe("devkit land", () => {
     assert.equal(existsSync(join(main, ".git", "devkit-land.lock")), false);
   });
 
-  it("takes each and failure-pattern from devkit.toml unless the command line sets them", () => {
+  it("takes each from devkit.toml unless the command line sets it", () => {
     const { main, feature, commit, land, head } = fixture();
-    commit(
-      feature,
-      "devkit.toml",
-      "[land]\neach = 'test ! -f bad.txt'\nfailure-pattern = '^kept'\n",
-    );
+    commit(feature, "devkit.toml", "[land]\neach = 'test ! -f bad.txt'\n");
     commit(feature, "bad.txt", "bad\n");
     const mainBefore = head(main);
 
@@ -1556,20 +1553,6 @@ describe("devkit land", () => {
     assertStatus(each, 1);
     assert.match(each.stderr, /`test ! -f bad\.txt` failed after/);
 
-    const pattern = land(
-      "--expect",
-      "3",
-      "--each",
-      "true",
-      "--",
-      "echo kept; echo dropped; exit 1",
-    );
-
-    assertStatus(pattern, 1);
-    assert.match(
-      pattern.stderr,
-      /Check failed \(exit 1\); main unchanged\.\n {2}kept\n {2}Checked HEAD:/,
-    );
     assert.equal(head(main), mainBefore);
 
     const landed = land("--expect", "3", "--each", "true", "--", "true");
@@ -1823,7 +1806,7 @@ describe("devkit land", () => {
 
     const failed = land("--expect", "2");
     assertStatus(failed, 1);
-    assert.match(failed.stderr, /Check failed \(exit 7\); main unchanged\.\n {2}configured/);
+    assert.match(failed.stderr, /Check failed \(exit 7\); main unchanged\./);
     assert.equal(head(main), base);
 
     const landed = land("--expect", "2", "--", "test", "-f", "a.txt");
@@ -1868,31 +1851,76 @@ describe("devkit land", () => {
     assert.equal(head(main), base);
   });
 
-  it("keeps the failed hk step, file and first diagnostic together in a short log tail", () => {
+  it("keeps failures from several suites and an early hk step next to the replay", () => {
     const { main, feature, land, head, commit } = fixture();
     const base = head(main);
-    const path = "node_modules/.pnpm-task-run-state-v1/start.lock";
-    const message = "No such file or directory (os error 2)";
+    const report = {
+      version: 1,
+      totals: { failed: 2, passed: 6412, skipped: 3 },
+      failures: ["one", "two"].map((suite) => ({
+        step: "test",
+        file: suite + ".test.ts",
+        name: "same name",
+        reason: "unexpected-resolution",
+        message: "TOKEN=private",
+      })),
+    };
+    commit(feature, "report.json", JSON.stringify(report));
+    const diff = "TOKEN=private" + "+".repeat(220000);
     commit(
       feature,
-      "hk-error.log",
-      [
-        "biome stderr (failed):",
-        `${path} fs/io ${"━".repeat(80)}`,
-        "",
-        `  × ${message}`,
-        "",
-        "configuration",
-        "  × Biome exited because the configuration resulted in errors.",
-        "hk ERROR " + "see the full log ".repeat(80),
-      ].join("\n"),
+      "check.txt",
+      ["@scope/lint stderr (failed):", diff, ...Array(30).fill("unrelated")].join("\n"),
     );
-    const result = land("--expect", "2", "--", "cat hk-error.log >&2; exit 1");
+    const result = land(
+      "--compact",
+      "--expect",
+      "3",
+      "--",
+      'cp report.json "$DEVKIT_LAND_FAILURE_REPORT"; cat check.txt >&2; exit 7',
+    );
     assertStatus(result, 1);
     assert.equal(head(main), base);
-    const end = result.stderr.slice(-1200);
-    assert.ok(end.includes(`biome: ${path} fs/io — × ${message}`), end);
-    assertStatus(diagnose(result, main), 1);
+    assert.doesNotMatch(result.stdout + result.stderr, /TOKEN=private|unrelated/);
+    const end = result.stderr.slice(-2300);
+    assert.match(end, /2 failed, 6412 passed, 3 skipped/);
+    assert.match(end, /one.test.ts — same name — unexpected-resolution/);
+    assert.match(end, /two.test.ts — same name — unexpected-resolution/);
+    assert.match(end, /@scope\/lint: +failed/);
+    assert.deepEqual(JSON.parse(readFileSync(end.match(/Report: (.+)/)[1], "utf8")), report);
+    assert.equal(
+      readFileSync(end.match(/Full log: (.+)/)[1], "utf8"),
+      readFileSync(join(feature, "check.txt"), "utf8"),
+    );
+  });
+
+  it("discards successful check logs without changing streaming", () => {
+    const { land } = fixture();
+    const result = land("--", 'echo "$DEVKIT_LAND_FAILURE_REPORT"');
+    assertStatus(result, 0);
+    const directory = result.stdout.match(/^(.+devkit-check-[^/]+)\/failures.json$/m)[1];
+    assert.equal(existsSync(directory), false);
+  });
+
+  it("ignores stale, malformed and oversized reports and keeps the failed check log", () => {
+    const { main, land, head } = fixture();
+    const before = head(main);
+    const stale = join(main, ".git", "old.json");
+    writeFileSync(stale, JSON.stringify({ version: 1, failures: [{ step: "stale" }] }));
+    for (const command of ["true", "echo invalid > ", "printf '%0300000d' 1 > ", 'ln -s "$OLD" ']) {
+      const setup = command === "true" ? command : command + '"$DEVKIT_LAND_FAILURE_REPORT"';
+      const result = land(
+        { env: { DEVKIT_LAND_FAILURE_REPORT: stale, OLD: stale } },
+        "--compact",
+        "--",
+        setup + "; echo fallback; exit 3",
+      );
+      assertStatus(result, 1);
+      assert.equal(head(main), before);
+      assert.doesNotMatch(result.stderr, /Report: |stale:/);
+      assert.equal(result.stderr.includes("Ignored invalid failure report"), command !== "true");
+      assert.equal(readFileSync(result.stderr.match(/Full log: (.+)/)[1], "utf8"), "fallback\n");
+    }
   });
 
   it("diagnoses the rebased check with literal arguments only at the checked HEAD", () => {
@@ -1930,10 +1958,8 @@ describe("devkit land", () => {
     const failed = land("--", "echo first; echo 'verify: FAIL (lint)'; false");
     assertStatus(failed, 1);
     assert.match(failed.stdout, /verify: FAIL \(lint\)/);
-    assert.match(
-      failed.stderr,
-      /Check failed \(exit 1\); main unchanged\.\n {2}first\n {2}verify: FAIL \(lint\)/,
-    );
+    const path = failed.stderr.match(/Full log: (.+)/)[1];
+    assert.equal(readFileSync(path, "utf8"), "first\nverify: FAIL (lint)\n");
     const replay = diagnose(failed, main);
     assertStatus(replay, 1);
     assert.equal(replay.stdout, "first\nverify: FAIL (lint)\n");
@@ -2128,33 +2154,20 @@ it("ranks five groups by combined CPU and still names less busy test runners", (
   ]);
 });
 
-describe("failureSummary", () => {
-  const output = [
-    "$ bun scripts/test/run-quiet.mjs scripts",
-    "(fail) architecture configuration contracts > adapter rules [5023.27ms]",
-    "test:scripts: 309 passed, 1 failed, 0 skipped",
-    "Full log: /repo/.cache/quiet-tests/scripts.log",
-    "verify: FAIL (test:scripts)",
-  ].join("\n");
-
-  it("keeps only the lines matching the pattern", () => {
-    const pattern = /^(verify: FAIL|[\w:-]+: \d+ passed, [1-9]\d* failed|Full log:)/u;
-    assert.deepEqual(failureSummary(output, pattern), [
-      "test:scripts: 309 passed, 1 failed, 0 skipped",
-      "Full log: /repo/.cache/quiet-tests/scripts.log",
-      "verify: FAIL (test:scripts)",
-    ]);
-  });
-
-  it("limits the excerpt after filtering", () => {
-    const failures = Array.from({ length: 22 }, (_, i) => `FAIL ${i}`);
-    assert.deepEqual(failureSummary(failures.join("\npass\n"), /^FAIL/), failures.slice(2));
-  });
-
-  it("keeps the last 20 non-empty lines without a pattern", () => {
-    const long = Array.from({ length: 30 }, (_, index) => `line ${index}`).join("\n");
-    const summary = failureSummary(`${long}\n\n`);
-    assert.equal(summary.length, 20);
-    assert.equal(summary.at(-1), "line 29");
-  });
+it("bounds individual failure fields and the entire summary, counting omissions", () => {
+  const failures = Array.from({ length: 60 }, (_, i) => ({
+    step: "test",
+    name: "x".repeat(800) + " case " + i,
+    reason: "Expected TOKEN=private",
+    file: "suite/".repeat(40) + "a.test.ts",
+  }));
+  const lines = formatFailures([], { failures }, ["Full log: /log"]);
+  const text = lines.join("\n  ");
+  assert.ok(text.length <= 1500);
+  assert.doesNotMatch(text, /x{101}|private/);
+  assert.match(text, /case 0/);
+  assert.match(text, /case 1/);
+  const shown = lines.filter((line) => line.includes("a.test.ts")).length;
+  assert.ok(shown > 0);
+  assert.ok(lines.includes(`… ${60 - shown} more failures`));
 });

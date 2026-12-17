@@ -4,7 +4,7 @@ Land the current worktree branch on local `main`, so that `main` only receives
 commits that passed the checks in their final form.
 
 ```sh
-devkit land [--plan | --dry-run] [--expect <n>] [--no-rebase] [--each "<command>"] [--allow-undo] [--failure-pattern <regex>] [--retries <n>] [--timeout <min>] [-- <check command...>]
+devkit land [--plan | --dry-run] [--expect <n>] [--no-rebase] [--each "<command>"] [--allow-undo] [--compact] [--retries <n>] [--timeout <min>] [-- <check command...>]
 ```
 
 ### Shadow comparison
@@ -176,6 +176,7 @@ All checks must pass before land updates `main`.
   nothing is excluded. The guard ignores matching files in both the branch
   and recent commits, even for real rollbacks and deletions. Other checks
   still run and the files still land.
+
 - **Pre-commit steps.** In a repository with `hk.pkl`, land runs
   `hk run pre-commit --check --from-ref main --to-ref HEAD` through mise: the
   read-only steps of the pre-commit hook on every file the branch changes, so
@@ -186,11 +187,10 @@ All checks must pass before land updates `main`.
   `devkit.toml` to a non-empty shell command, or supply a command after `--` to
   override it. A bare `--` or a blank command is an error even with a default.
   A single argument runs through the shell (`-- "a && b"`); several
-  arguments run as one program without a shell. Its output streams; on failure
-  the error repeats the last 20 lines, or the last 20 matching
-  `--failure-pattern`. Without a pattern, if the tail includes an hk failure
-  header, Land repeats the step and up to two diagnostic lines in a compact
-  note near the replay command. It names the checked HEAD and its main base and gives
+  arguments run as one program without a shell. Its output streams unless you use
+  `--compact`, which keeps Land progress visible but sends check output only
+  to the log. On failure, see the [failure summary](#failure-summary).
+  Land names the checked HEAD and its main base and gives
   a command to rerun just the check in its original directory. The command
   requires the same HEAD but does not restore local files or the environment.
   After a failure or timeout, land also reports available
@@ -202,14 +202,14 @@ All checks must pass before land updates `main`.
   recognizable test runner names, with counts, without command arguments.
   This snapshot is context, not proof of what caused the failure. A runner
   listed only as `node`, for example, cannot be identified as a test runner.
-  land runs the check on every landing and keeps no
+  Land runs the check on every landing and reuses no
   results, because only the check knows what it reads besides the tree (env
   files, local services, tool versions). To skip work that already passed on
   the same files, name a check that reuses its own results: hk steps with
   [`cache = true`](https://hk.jdx.dev/configuration.html) (and `cache_inputs`
   for what they read beyond their files), or a script that reruns only what
   did not pass on an unchanged tree. See [Reusing service checks after a rebase](#reusing-service-checks-after-a-rebase).
-- **Defaults.** `--each`, `--failure-pattern`, and `--timeout` default to the `[land]` table
+- **Defaults.** `--each` and `--timeout` default to the `[land]` table
   of `devkit.toml`.
 - **Fast-forward.** `main` moves to the exact commit that was checked, in the
   worktree that has `main` checked out. Immediately before merging, land stops
@@ -263,6 +263,48 @@ devkit land --plan --expect 2 -- pnpm verify
 devkit land --expect 2 --each "pnpm typecheck" -- pnpm verify
 devkit land -- "bun run lint && bun run test"
 ```
+
+## Failure summary
+
+Land saves the check's stdout and stderr together in a private, unique
+`devkit-check-*` directory under the Git common directory. Success removes
+the directory. On failure or timeout, follow `Full log:` to inspect the output
+and remove the directory when done. For long paths, resolve
+`<git-common-dir>` with `git rev-parse --path-format=absolute --git-common-dir`. Logs may contain secrets. If logging
+fails, Land streams instead. Neither diagnostics nor reports affect whether
+Land accepts the check. The replay command reruns the original check, not
+Land's diagnostic collection.
+
+Land recognizes failed hk step headers in either stream, even before a long
+diff. It never consults a previous hook's log. For test names and reasons,
+the check can write one UTF-8 JSON file (at most 256 KiB) to the fresh
+absolute path in `DEVKIT_LAND_FAILURE_REPORT` before exiting:
+
+```json
+{
+  "version": 1,
+  "totals": { "failed": 1, "passed": 42, "skipped": 0, "errors": 0 },
+  "failures": [
+    {
+      "step": "test",
+      "file": "src/jobs.test.ts",
+      "name": "jobs > rejects overflow",
+      "reason": "unexpected-resolution"
+    }
+  ]
+}
+```
+
+The check owns conversion from its runner. Supply one entry per failure
+with a required step or suite name. Other fields and totals are optional.
+Use safe, single-line identifiers and a short reason code (lowercase ASCII
+letters and hyphens, starting with a letter, up to 48 characters). Never
+copy raw assertions, environment values or parameter payloads into these
+fields. Use a relative file name and suite-qualified test name to distinguish
+repeated names. Land groups entries by step, limits the summary to 1,500
+characters and counts omitted entries. `Report:` points to the complete
+accepted report. Missing or unreadable reports leave the hk steps and log
+path available.
 
 ## Dependency-sensitive per-commit checks
 

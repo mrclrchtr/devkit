@@ -34,15 +34,13 @@
  *
  * The check defaults to land.check in devkit.toml. It runs as a shell command for a single argument
  * (`-- "a && b"`), as with `--each`; several arguments run as one program with
- * its arguments, without a shell. A failed check's error repeats the end of
- * its output (up to 20 lines, filtered first with `--failure-pattern <regex>`)
+ * its arguments, without a shell. A failed check's error summarizes failures
  * and shows how to diagnose the check at the verified revision.
  * The check runs on every landing; land keeps no results to skip it, because
  * only the check knows what it reads besides the tree, so reuse belongs in the
  * check (an hk step with `cache = true`, or a retry script).
  *
- * `--each`, `--failure-pattern`, and `--timeout` default to `each`,
- * `failure-pattern`, and `timeout` in the `[land]` table of the repository's
+ * `--each` and `--timeout` default to `each` and `timeout` in the `[land]` table of the repository's
  * `devkit.toml`.
  *
  * From the rebase to the fast-forward it holds the Land Lock of the
@@ -79,6 +77,7 @@ import { worktreeBranch } from "../worktree/worktree.mjs";
 import { blockedCommand, closeCommand, closedIssues, issueName } from "./closing-refs.mjs";
 import { dirtyLines, statusEntries } from "./dirty.mjs";
 import { reconcile, verifyReplay } from "./expected.mjs";
+import { checkEvidence } from "./failures.mjs";
 import {
   assertMain,
   assertMergeReady,
@@ -96,11 +95,10 @@ import { runStep, stopReason } from "./step.mjs";
 
 const MAIN = "main";
 const DEFAULT_TIMEOUT_MINUTES = 15;
-const SUMMARY_LINES = 20;
 const MAX_REVERSED_FILES = 20;
 
 export const USAGE =
-  'Usage: devkit land [--plan | --dry-run] [--expect <n>] [--no-rebase] [--each "<command>"] [--allow-undo] [--failure-pattern <regex>] [--retries <n>] [--timeout <min>] [-- <check command...>]';
+  'Usage: devkit land [--plan | --dry-run] [--expect <n>] [--no-rebase] [--each "<command>"] [--allow-undo] [--compact] [--retries <n>] [--timeout <min>] [-- <check command...>]';
 
 function parse(argv) {
   const separator = argv.indexOf("--");
@@ -116,7 +114,7 @@ function parse(argv) {
         expect: { type: "string" },
         each: { type: "string" },
         "allow-undo": { type: "boolean", default: false },
-        "failure-pattern": { type: "string" },
+        compact: { type: "boolean" },
         retries: { type: "string", default: "1" },
         timeout: { type: "string" },
       },
@@ -154,19 +152,8 @@ function parse(argv) {
     allowUndo: values["allow-undo"],
     retries: Number(values.retries),
     timeout: values.timeout === undefined ? undefined : Number(values.timeout),
-    failurePattern: toPattern(values["failure-pattern"], "--failure-pattern"),
+    compact: values.compact,
   };
-}
-
-function toPattern(source, name) {
-  if (source === undefined) return undefined;
-  try {
-    return new RegExp(source, "u");
-  } catch (error) {
-    throw new Error(`${name} is not a valid regular expression: ${error.message}`, {
-      cause: error,
-    });
-  }
 }
 
 /**
@@ -436,36 +423,6 @@ async function rebase(each, timeout, commits, onto) {
   );
 }
 
-/**
- * The lines of a failed check's output to repeat in the error, because they
- * scrolled past: the lines matching `pattern`, or the last lines without one.
- */
-export function failureSummary(output, pattern) {
-  const lines = output.split("\n").map((line) => line.trimEnd());
-  if (!pattern) return tail(lines.join("\n"), SUMMARY_LINES).split("\n").filter(Boolean);
-  return lines
-    .map((line) => line.trim())
-    .filter((line) => pattern.test(line))
-    .slice(-SUMMARY_LINES);
-}
-
-// Keep hk's first failed step visible near the replay command even when
-// the log tail is mostly follow-up errors, log paths and host metrics.
-function hkFailure(lines) {
-  const index = lines.findIndex((line) => /^\S+ (?:stdout|stderr) \(failed\):$/.test(line));
-  if (index < 0) return [];
-  const step = lines[index].split(" ")[0];
-  const details = [];
-  for (const line of lines.slice(index + 1)) {
-    if (/^\S+ (?:stdout|stderr)(?: \(failed\))?:$|^hk ERROR/.test(line)) break;
-    const text = line.split("━━", 1)[0].trim();
-    if (text) details.push(text.length > 160 ? `${text.slice(0, 159)}…` : text);
-    if (details.length === 2) break;
-  }
-  if (!details.length) return [];
-  return [`${step.slice(0, 80)}: ${details.join(" — ")}`];
-}
-
 function checkDiagnosis(args, { checked, mainBase, cwd }, contextLines) {
   const lines = [`Checked HEAD: ${checked}`, `Main base: ${mainBase}`, ...contextLines];
   // A diagnostic must not replace the original failure if Git cannot start.
@@ -481,10 +438,9 @@ function checkDiagnosis(args, { checked, mainBase, cwd }, contextLines) {
   ];
 }
 
-// Streams the check's output and keeps its end, so the error can repeat what
-// failed. The pipes hide the terminal from the check, so a terminal run keeps
+// The pipes hide the terminal from the check, so a terminal run keeps
 // its colors through FORCE_COLOR.
-async function runCheck({ check, failurePattern, timeout, metrics }, context, log) {
+async function runCheck({ check, compact, timeout, metrics }, context, log) {
   const shell = check.length === 1;
   const env = { ...process.env };
   env.DEVKIT_LAND_ACTIVE = "1";
@@ -498,24 +454,27 @@ async function runCheck({ check, failurePattern, timeout, metrics }, context, lo
   const load = process.platform === "win32" ? null : loadSampler();
   const timer = load ? setInterval(load.sample, 5_000).unref() : undefined;
   const relay = progress ? setInterval(() => relayLandProgress(progress), 100).unref() : undefined;
+  const evidence = checkEvidence(context.common, env, compact);
   let result;
+  let summary;
   try {
     result = await runStep(check[0], check.slice(1), {
       shell,
       timeoutMs: timeout * 60_000,
       stdin: "inherit",
       env,
-      echo: true,
+      onOutput: evidence.output,
     });
   } finally {
+    summary = evidence.finish(
+      !result || result.error || result.timedOut || result.interrupted || result.status !== 0,
+    );
     clearInterval(timer);
     clearInterval(relay);
     closeLandProgress(progress);
   }
   const stopped = stopReason(result, `${timeout} min`);
   if (result.error || stopped || result.status !== 0) {
-    // eslint-disable-next-line no-control-regex -- strips ANSI color codes.
-    const summary = failureSummary(result.output.replace(/\x1b\[[0-9;]*m/g, ""), failurePattern);
     const headline = result.error
       ? `Check could not start: ${result.error.message}; ${MAIN} unchanged.`
       : stopped
@@ -523,11 +482,8 @@ async function runCheck({ check, failurePattern, timeout, metrics }, context, lo
         : `Check failed (exit ${result.status ?? result.signal}); ${MAIN} unchanged.`;
     const snapshot = result.error || result.interrupted ? [] : hostSnapshot(load);
     const args = shell ? ["/bin/sh", "-c", check[0]] : check;
-    const diagnosis = checkDiagnosis(args, context, [
-      ...snapshot,
-      ...(failurePattern ? [] : hkFailure(summary)),
-    ]);
-    throw new Error([headline, ...summary, ...diagnosis].join("\n  "));
+    const diagnosis = checkDiagnosis(args, context, [...snapshot, ...summary]);
+    throw new Error([headline, ...diagnosis].join("\n  "));
   }
 }
 
@@ -926,9 +882,6 @@ async function runLand(options, log, common, stats) {
   }
   const { dryRun, expect = dryRun ? undefined : 1 } = options;
   const each = options.each ?? defaults.each;
-  const failurePattern =
-    options.failurePattern ??
-    toPattern(defaults["failure-pattern"], `${CONFIG_FILE} land.failure-pattern`);
   const timeout = options.timeout ?? defaults.timeout ?? DEFAULT_TIMEOUT_MINUTES;
   const branch = git(["branch", "--show-current"]);
   if (!branch || branch === MAIN) {
@@ -1058,7 +1011,6 @@ async function runLand(options, log, common, stats) {
         base,
         check,
         each,
-        failurePattern,
         timeout,
         branch,
         target,
