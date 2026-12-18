@@ -277,8 +277,9 @@ local ciLikeEnv = new Mapping<String, String> {
   ["GITHUB_SHA"] = "0123456789abcdef0123456789abcdef01234567"
 }
 
-// All three runtimes run the same tests. Include repository files they read
-// outside the code and fixtures, plus inputs to the runner and toolchain.
+// All three runtimes run the same tests. Before changing their inputs, see
+// docs/adr/0006-land-check-coverage.md (local reuse) and the cache probes
+// in docs/benchmarks/land-selection.md.
 local testInputs = List(
   "bin/**", "src/**", "test/**",
   "pkl/hk.pkl", "docs/reference/hook-baseline.md", "docs/reference/configuration.md",

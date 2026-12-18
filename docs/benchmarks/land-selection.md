@@ -107,6 +107,63 @@ inputs. Adding the reader above now requires adding its input in the same
 change. See [ADR 0006](../adr/0006-land-check-coverage.md#local-reuse-of-test-results)
 for the accepted risk and CI backstop.
 
+## Local suite cache: what invalidates a pass?
+
+With hk 2.16.0, run this twice in the same worktree and look for
+`passed before, unchanged` on each suite. The first run may already be warm.
+
+```sh
+hk check --all -S test -S test-node22 -S test-bun -v
+```
+
+| Revision | Distinct files hashed across the suites | Warm hits | Warm elapsed |
+| --- | ---: | ---: | ---: |
+| `eeef095` (broad glob) | 154 | 3/3 | 0.2 s |
+| `25bfe23` (declared inputs) | 92 | 3/3 | 0.1 s |
+
+Count distinct paths in the verbose SHA256 messages. These are individual
+suite-only runs, not a speedup estimate. The benefit is retaining hits
+after unrelated edits. Verbose output shows current inputs, not which
+part of a previous key changed.
+
+### Isolate one change at a time
+
+Export `eeef095` with `git archive` and initialize a disposable repository.
+Replace `bin/devkit.mjs` with the counting stand-in from `test-suite-cache`
+in `hk.pkl`, writing counts to an ignored file in each worktree rather
+than under `.git` (a file in linked worktrees). Commit the fixture, set
+`CI=false` and `HK_CACHE=1`, and use an isolated cache directory. Warm all three steps, then change one input,
+rerun and restore the baseline before the next probe. Each of these gave **0/3 hits**:
+
+- Edit the skill or `AGENTS.md`, or add an untracked, non-ignored `notes.tmp`.
+- Edit the configuration reference or add a source file.
+- Run in a second worktree at the same commit with the same `HK_CACHE_DIR`.
+  [hk's key](https://github.com/jdx/hk/blob/v2.16.0/src/step/result_cache.rs)
+  includes the working directory. Sharing the cache directory is not enough.
+
+Restoring the original files in the first worktree gave **3/3 hits**.
+At `25bfe23`, run `hk check -S test-suite-cache hk.pkl` to verify that
+editing a skill and adding notes retain the hits, while edits to the
+configuration reference, source or mise overrides rerun all three suites.
+
+### Check the declared dependencies
+
+At `eeef095`, export only the following paths with `git archive` into
+a temporary directory. Copy the installed dependencies there, initialize
+a fresh Git repository and commit the exported files so Git cannot read
+the original history. Run the suite command above with `HK_CACHE=0`.
+
+- `bin/`, `src/`, `test/`, `package.json`, `bun.lock`, `bunfig.toml`, `.gitignore`
+- `hk.pkl`, `devkit.toml` (required for capacity reservations), `pkl/hk.pkl`
+- [Configuration](../reference/configuration.md) and
+  [Hook Baseline](../reference/hook-baseline.md), both read by tests
+
+All three suites passed with 89 tracked files and no real skills. This
+checks one revision, not every future dependency. The 89 files are not
+the cache input list: `testInputs` also tracks toolchain configuration
+and pins. [Review new readers](../../CODING_STANDARDS.md#tests) when
+they are added. CI runs without cached results.
+
 ## Replay a candidate without skipping checks
 
 Run this Bash probe from the repository root with two committed revisions.
