@@ -201,6 +201,8 @@ Optional features, only with approval in step 2 and verified support in the inst
 
 Target, in `AGENTS.md` or `CLAUDE.md`, whichever the repository has (`AGENTS.md` when it has neither):
 
+- Open the workflow with a short overview: devkit manages Git worktrees, checks commits and repository setup, and lands changes on local `main`. Point agents to `<pm> exec devkit --help` for available commands and `<pm> exec devkit <command> --help` for options. Use the repository's actual invocation throughout.
+- For configuration and workflow details, point agents to the bundled `node_modules/@mrclrchtr/devkit/docs/reference/`. For a mise-only install, tell them to find `docs/reference/` under `mise where npm:@mrclrchtr/devkit` instead.
 - Work in a Numbered Worktree: `<pm> exec devkit worktree add`; in an existing one, first `git merge --ff-only main`.
 - Seek independent design review before implementing architecture decisions that are expensive to reverse.
 - Before landing, assess the combined change from the edits and check results already in context. Fill gaps with a diff summary and selected hunks.
