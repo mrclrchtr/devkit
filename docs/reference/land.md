@@ -28,7 +28,11 @@ interruption can leave a partial stream. Only `landed` confirms a landing.
 
 - `phase`: preflight, lock, then the applicable steps of each attempt (numbered
   from 1): validate (recheck the worktrees under the lock), rebase, revert-guard, pre-commit, check, post-check, fast-forward.
-- `wait`: Land actually had to wait for the Land Lock (`resource: "land-lock"`).
+- `wait`: emitted once when Land first waits for the Land Lock or a predecessor
+  (`resource: "land-lock"`).
+- `queue`: emitted after `wait` and whenever the sampled `position` or `total`
+  changes while waiting. Positions start at 1. The total counts registered
+  waiters including this attempt, not the holder or older clients.
   Machine output omits side-channel capacity notices: these are free-form child
   text, not authoritative state transitions.
 - `retry`: main moved; `attempt` names the next attempt.
@@ -159,20 +163,31 @@ All checks must pass before land updates `main`.
   changes the same paths, because the fast-forward could overwrite them after
   the checks; the error names the paths. Changes to other paths stay and do
   not block.
-- **Land Lock.** One land per repository runs from the rebase to the
-  fast-forward. A waiting land prints the branch, worktree, and process
-  holding the lock when it starts waiting and whenever the holder changes.
-  It samples the holder's phase and the other waiting worktrees every half
-  second, reporting changes and a reminder each minute. Short phases may not
-  appear. The list is not a queue: any waiter can acquire the lock next.
-  Reports in `devkit-land.lock.status/` are optional; missing reports (including
-  older clients) can leave the phase unknown or a waiter unlisted. Land ignores
-  reports from dead processes. Only the lock decides who can proceed. It is the file
-  `devkit-land.lock` in the Git common directory
-  (`git rev-parse --git-common-dir`), shared by all worktrees. Every land
-  releases it when it ends, also when it fails. A land takes over the lock of a
-  process that no longer runs, or whose process ID now belongs to a process
-  that started after the lock was taken (`ps -o lstart`). The lock coordinates landings, not direct Git commands.
+- **Land Lock.** Land holds `devkit-land.lock` in the Git common directory
+  (`git rev-parse --git-common-dir`) from rebase through fast-forward and
+  releases it even on failure. Only the first live attempt in registration
+  order may acquire the lock or take over a dead holder's lock. Land checks
+  process IDs and start times (`ps -o lstart`) to detect crashes and PID reuse.
+  A paused predecessor still blocks the queue, even with a free lock. Resume
+  or cancel it to proceed. FIFO prevents overtaking, not long waits: a handoff
+  can cost another poll rather than going to whoever polls next.
+  - Land reports the holder, phase and queue position, or the next worktree
+    if the lock is free. It samples every half second, reports changes and
+    reminds you each minute. Position 1 is next; the holder does not count.
+    Optional reports in `devkit-land.lock.status/` supply the phase and can
+    identify older waiters as unqueued.
+  - FIFO applies only to queue-aware clients on the same host and local
+    filesystem. In a group-shared checkout, use a common group and a umask
+    that allows group writes (for example, `0002`) when creating the queue.
+    Older clients still compete for the lock and can overtake
+    or race a stale takeover. Upgrade all worktrees for ordered admission.
+    The lock does not coordinate direct Git commands.
+  - Land publishes a live entry in `devkit-land.lock.queue/` before appending
+    its ticket to `order`. The append determines registration order. Dead
+    entries are removed; the journal keeps 38 bytes per attempt without
+    rotation so concurrent appends cannot be lost. Queue errors stop Land
+    (result code `queue`) rather than bypassing FIFO. If the queue is corrupt,
+    stop all lands before moving the queue directory aside and retrying.
 - **`--timeout <min>`** (default 15) limits each step that runs while land
   holds the Land Lock: the rebase (with `--each`, the limit applies once per
   commit), the pre-commit steps, and the check. A step that runs longer gets

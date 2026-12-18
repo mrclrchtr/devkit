@@ -6,6 +6,7 @@ import {
   mkdirSync,
   readFileSync,
   realpathSync,
+  renameSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
@@ -1042,13 +1043,13 @@ describe("devkit land", () => {
       await next.output(/Phase: rebase/);
       const peer = start("peer");
       try {
-        await next.output(/also waiting: .*\/peer/);
+        await next.output(/queue position: 1 of 2\n {2}Ahead: none; behind: .*\/peer/);
       } finally {
         peer.kill("SIGKILL");
         await peer.done;
       }
       writeFileSync(join(main, "..", "rebased"), "");
-      await next.output(/Phase: check .*also waiting: none/);
+      await next.output(/Phase: check .*queue position: 1 of 1/);
     } finally {
       writeFileSync(join(main, "..", "rebased"), "");
       writeFileSync(join(main, "..", "finish"), "");
@@ -1070,6 +1071,118 @@ describe("devkit land", () => {
         `Waiting: ${(row.lockMs / 1000).toFixed(3)}s · Execution: ${((row.elapsedMs - row.lockMs) / 1000).toFixed(3)}s`,
       ),
     );
+  });
+
+  function queuedPair() {
+    const { main, feature, git, commit, landAsync, head } = fixture();
+    const peer = join(main, "..", "peer");
+    git(main, "worktree", "add", "-q", "-b", "peer", peer);
+    commit(peer, "peer", "peer");
+    const lock = join(main, ".git", "devkit-land.lock");
+    writeFileSync(lock, JSON.stringify({ pid: process.pid, branch: "other", worktree: "/other" }));
+    const first = landAsync("--", "true");
+    const second = (...flags) => landAsync({ cwd: peer }, ...flags, "--", "true");
+    return { main, feature, git, head, lock, first, second };
+  }
+
+  it("queues behind a paused predecessor even with a free lock", async () => {
+    const { main, feature, git, head, lock, first, second } = queuedPair();
+    let next;
+    try {
+      await first.output(/queue position: 1 of 1/);
+      first.kill("SIGSTOP");
+      next = second();
+      await next.output(/queue position: 2 of 2/);
+      rmSync(lock);
+      await next.output(/Lock: free; queue position: 2 of 2/);
+      assert.equal(existsSync(lock), false);
+      first.kill("SIGCONT");
+      assertStatus(await first.done, 0);
+      assertStatus(await next.done, 0);
+      assert.equal(git(main, "rev-parse", "HEAD^"), head(feature));
+      assert.equal(readFileSync(join(main, "peer"), "utf8"), "peer");
+    } finally {
+      first.kill("SIGKILL");
+      next?.kill("SIGKILL");
+    }
+  });
+
+  it("only lets the queue head take over a stale holder", async () => {
+    const { main, feature, git, lock, first, second } = queuedPair();
+    let next;
+    try {
+      await first.output(/queue position: 1 of 1/);
+      first.kill("SIGSTOP");
+      next = second();
+      await next.output(/queue position: 2 of 2/);
+      const stale = {
+        pid: process.pid,
+        branch: "stale",
+        worktree: "/stale",
+        since: "2000-01-01T00:00:00Z",
+      };
+      writeFileSync(lock + ".new", JSON.stringify(stale));
+      renameSync(lock + ".new", lock);
+      await next.output(/wait for the land of stale/);
+      assert.deepEqual(JSON.parse(readFileSync(lock, "utf8")), stale);
+      first.kill("SIGCONT");
+      const result = await first.done;
+      assertStatus(result, 0);
+      assert.match(result.stdout, /take over the land lock/);
+      assertStatus(await next.done, 0);
+      assert.equal(git(main, "rev-parse", "HEAD^"), git(feature, "rev-parse", "HEAD"));
+    } finally {
+      first.kill("SIGKILL");
+      next?.kill("SIGKILL");
+    }
+  });
+
+  for (const signal of ["SIGTERM", "SIGKILL"]) {
+    it(`queues the next land after ${signal} without bypassing the holder`, async () => {
+      const { main, head, lock, first, second } = queuedPair();
+      const before = head(main);
+      let next;
+      try {
+        await first.output(/queue position: 1 of 1/);
+        next = second("--jsonl", "--compact");
+        await next.output(/"type":"queue","position":2,"total":2/);
+        first.kill(signal);
+        await first.done;
+        await next.output(/"type":"queue","position":1,"total":1/);
+        assert.equal(head(main), before);
+        assert.equal(JSON.parse(readFileSync(lock, "utf8")).pid, process.pid);
+        rmSync(lock);
+        const result = await next.done;
+        assertStatus(result, 0);
+        const rows = result.stdout
+          .trim()
+          .split("\n")
+          .map((line) => JSON.parse(line));
+        assert.equal(rows.filter((row) => row.type === "wait").length, 1);
+        assert.notEqual(head(main), before);
+      } finally {
+        first.kill("SIGKILL");
+        next?.kill("SIGKILL");
+      }
+    });
+  }
+
+  it("refuses a corrupt queue before changing main or taking the lock", () => {
+    const { main, head, land } = fixture();
+    const before = head(main);
+    const lock = join(main, ".git", "devkit-land.lock");
+    mkdirSync(lock + ".queue");
+    writeFileSync(join(lock + ".queue", "order"), "\nbroken;");
+    const result = land("--", "true");
+    assertStatus(result, 1);
+    assert.match(result.stderr, /Cannot use the land queue .*main unchanged/);
+    const machine = land("--jsonl", "--compact", "--", "true");
+    assertStatus(machine, 1);
+    const failure = JSON.parse(machine.stdout.trim().split("\n").at(-1));
+    assert.equal(failure.code, "queue");
+    assert.match(failure.message, /invalid or duplicate queue ticket.*stop all lands/);
+    assert.equal(head(main), before);
+    assert.equal(existsSync(lock), false);
   });
 
   it("waits for the land lock of a running land and releases its own", async () => {

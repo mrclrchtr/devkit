@@ -1090,6 +1090,7 @@ async function runLand(options, log, common, stats) {
         worktree,
         timeout,
         onWait: () => options.reporter?.event("wait", { resource: "land-lock" }),
+        onPosition: (position) => options.reporter?.event("queue", position),
       },
       log,
     );

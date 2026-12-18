@@ -20,6 +20,8 @@ import {
 import { join } from "node:path";
 import timers from "node:timers/promises";
 
+import { joinQueue } from "./queue.mjs";
+
 const POLL_MS = 500;
 const REPORT_MS = 60_000;
 
@@ -34,16 +36,17 @@ function startTime(pid) {
 }
 
 /**
- * Whether the land that holds the lock still runs. A process ID can be reused
- * after a crash, so a process that started after the holder took the lock is
- * another one. `ps` reports whole seconds, hence the second of tolerance.
+ * Whether the land recorded in a lock or queue entry still runs. A process
+ * started after registration reused the PID. Allow a second of tolerance
+ * because `ps` reports whole seconds.
  */
 function runs(holder) {
   try {
     process.kill(holder.pid, 0);
   } catch (error) {
     // EPERM: the process exists under another user.
-    if (error.code !== "EPERM") return false;
+    if (error.code === "ESRCH") return false;
+    if (error.code !== "EPERM") throw error;
   }
   const started = startTime(holder.pid);
   const since = Date.parse(holder.since);
@@ -156,18 +159,19 @@ function discard(path) {
   }
 }
 
-function snapshot(directory, current, self) {
+function snapshot(directory, current, self, waiting) {
   let phase = "";
   let age = "";
   const others = [];
   try {
     for (const id of readdirSync(directory)) {
-      if (id === self || !/^[a-f0-9-]{36}$/.test(id)) continue;
+      if (id === self || waiting.some((entry) => entry.id === id) || !/^[a-f0-9-]{36}$/.test(id))
+        continue;
       const path = join(directory, id);
       try {
         const entry = readHolder(path);
         if (entry?.id !== id) continue;
-        if (id === current.id && sameHolder(entry, current)) {
+        if (id === current?.id && sameHolder(entry, current)) {
           if (entry.phase !== "waiting") {
             phase = entry.phase;
             age = ` (${Math.max(0, Math.floor((Date.now() - entry.changed) / 1000))}s)`;
@@ -184,10 +188,17 @@ function snapshot(directory, current, self) {
   } catch {
     // Older versions have no status directory.
   }
-  const peers = others.sort().join(", ") || "none";
+  const index = waiting.findIndex((entry) => entry.id === self);
+  const names = waiting.map((entry) => entry.worktree);
+  const ahead = names.slice(0, index).join(", ") || "none";
+  const behind = names.slice(index + 1).join(", ") || "none";
+  const legacy = others.length ? `; unqueued: ${others.sort().join(", ")}` : "";
+  const state = current ? `Phase: ${phase || "unknown"}${age}` : "Lock: free";
   return {
-    key: JSON.stringify([phase, peers]),
-    detail: `Phase: ${phase || "unknown"}${age}; also waiting: ${peers}`,
+    key: JSON.stringify([phase, names, index, legacy]),
+    detail: `${state}; queue position: ${index + 1} of ${names.length}\n  Ahead: ${ahead}; behind: ${behind}${legacy}`,
+    position: index + 1,
+    total: names.length,
   };
 }
 
@@ -195,7 +206,11 @@ function snapshot(directory, current, self) {
  * Take the lock at `path`, waiting while a live process holds it; take over the
  * lock of a process that no longer runs. Returns the phase reporter and release function.
  */
-export async function acquireLandLock(path, { branch, worktree, timeout, onWait }, log) {
+export async function acquireLandLock(
+  path,
+  { branch, worktree, timeout, onWait, onPosition },
+  log,
+) {
   const directory = path + ".status";
   const holder = {
     id: randomUUID(),
@@ -207,29 +222,51 @@ export async function acquireLandLock(path, { branch, worktree, timeout, onWait 
   };
   const started = Date.now();
   let reported = 0;
-  let waitedFor = null;
+  let waitedFor;
+  let lastPosition;
   let lastStatus;
   const phase = (name) => publish(directory, holder, name);
   const clear = () => discard(join(directory, holder.id));
+  const queuePath = path + ".queue";
+  let queue;
   try {
-    while (!tryCreate(path, holder)) {
+    while (true) {
+      let pending;
+      try {
+        queue ??= joinQueue(queuePath, holder, runs);
+        pending = queue.pending();
+      } catch (error) {
+        const message = `Cannot use the land queue ${queuePath}: ${error.message}; main unchanged. Check permissions. If the queue is corrupt, stop all lands before moving it aside and retrying.`;
+        throw Object.assign(new Error(message, { cause: error }), {
+          failure: { code: "queue", message },
+        });
+      }
+      const first = pending[0].id === holder.id;
+      if (first && tryCreate(path, holder)) break;
       const current = readHolder(path);
-      if (!current) continue;
-      if (!runs(current)) {
+      if (first && !current) continue;
+      if (first && !runs(current)) {
         log(`→ take over the land lock of ${describe(current)}, which no longer runs`);
         removeStale(path, current);
         continue;
       }
-      if (!waitedFor) {
+      if (!lastPosition) {
         phase("waiting");
         onWait?.();
       }
-      const status = snapshot(directory, current, holder.id);
+      const waiting = pending.filter((entry) => entry.id !== current?.id);
+      const status = snapshot(directory, current, holder.id, waiting);
+      const { position, total } = status;
+      if (lastPosition?.position !== position || lastPosition.total !== total) {
+        lastPosition = { position, total };
+        onPosition?.(lastPosition);
+      }
       const waited = Date.now() - started;
       const minutes = Math.floor(waited / 60_000);
-      if (!sameHolder(waitedFor, current)) {
+      if (current ? !sameHolder(waitedFor, current) : waitedFor !== null) {
+        const target = current ? describe(current) : `the next land in ${waiting[0].worktree}`;
         log(
-          `→ wait for ${describe(current)}${minutes > 0 ? ` (waiting ${minutes} min)` : ""}; lock: ${path}\n  ${status.detail}`,
+          `→ wait for ${target}${minutes > 0 ? ` (waiting ${minutes} min)` : ""}; lock: ${path}\n  ${status.detail}`,
         );
         waitedFor = current;
         reported = waited;
@@ -242,6 +279,7 @@ export async function acquireLandLock(path, { branch, worktree, timeout, onWait 
     }
   } catch (error) {
     clear();
+    queue?.leave();
     throw error;
   }
   phase("acquired");
@@ -253,6 +291,8 @@ export async function acquireLandLock(path, { branch, worktree, timeout, onWait 
       if (readHolder(path)?.pid === process.pid) rmSync(path, { force: true });
     } catch {
       // The next land reports the unreadable lock.
+    } finally {
+      queue.leave();
     }
   }
   return { phase, release };
