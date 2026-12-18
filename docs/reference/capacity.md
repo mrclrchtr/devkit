@@ -101,6 +101,14 @@ users of the budget appear without their raw command lines. Choose public
 checkout names. Redaction in Devkit diagnostics does not hide a program
 from operating system process inspection or sanitize its own output.
 
+If Pitchfork reports no positive CPU budget, run `devkit capacity status`
+in the same environment as the failing check (including any wrapper) and
+compare the result with your normal shell. An overridden `HOME` or a different
+Pitchfork state directory (`PITCHFORK_STATE_DIR`) can select a different
+supervisor. If only the check lacks a budget, verify that both use the same
+supervisor instead of configuring a second budget. If the intended supervisor
+has no budget, [configure it](#opt-in) and check the live budget again.
+
 To test queueing and cancellation without using the shared budget or
 adding samples to your history, follow the
 [isolated experiments and sampling benchmark](https://github.com/mrclrchtr/devkit/blob/main/docs/benchmarks/local-checks.md#reproduce-a-capacity-comparison)

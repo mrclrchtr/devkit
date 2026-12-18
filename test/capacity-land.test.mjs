@@ -4,7 +4,15 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { it } from "node:test";
 
-import { assertStatus, bin, gitIn, isolatedEnv, temporaryDirectory, waitFor } from "./helpers.mjs";
+import {
+  assertStatus,
+  bin,
+  gitIn,
+  isolatedEnv,
+  standIn,
+  temporaryDirectory,
+  waitFor,
+} from "./helpers.mjs";
 
 const progressUrl = new URL("../src/capacity/progress.mjs", import.meta.url).href;
 
@@ -50,6 +58,32 @@ function startLand(cwd, env, args) {
   );
   return { child, done, read: () => ({ stdout, stderr }) };
 }
+
+it("shows the CPU budget hint in compact Land output and the check log", async () => {
+  const { root, main, feature, env, head } = fixture();
+  const before = head(main);
+  standIn(root, "pitchfork", [`echo '{"budget":{"cpu":0},"private":"SECRET"}'`]);
+  env.PATH = `${root}:${env.PATH}`;
+  const result = await startLand(feature, env, [
+    "--compact",
+    "--",
+    process.execPath,
+    bin,
+    "capacity",
+    "status",
+  ]).done;
+  assertStatus(result, 1);
+  assert.equal(head(main), before);
+  const log = readFileSync(result.stderr.match(/Full log: (.+)/)[1], "utf8");
+  for (const output of [result.stdout, log]) {
+    assert.match(
+      output,
+      /devkit capacity status.*same environment.*HOME.*Pitchfork state directory/,
+    );
+    assert.doesNotMatch(output, /SECRET/);
+  }
+  assert.match(log, /settings\.supervisor\.resources\.cpu/);
+});
 
 it("relays sanitized capacity notices live through a buffered Land check with land origin", async () => {
   const { root, main, feature, env, head } = fixture();

@@ -91,7 +91,7 @@ export async function run({ project, phase, cpu, command }) {
     if (reporting || performance.now() - started < 2000) return;
     reporting = true;
     try {
-      const message = waiting(await snapshot(), id);
+      const message = waiting(await snapshot({ polling: true }), id);
       if (closed || admitted || cancelled || message.startsWith("Running ")) return;
       if (message !== lastNotice || performance.now() - reportedAt >= 60_000) {
         notice(message);

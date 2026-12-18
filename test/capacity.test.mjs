@@ -27,7 +27,8 @@ it("never runs a program against an unlimited supervisor", () => {
   ]);
   const result = devkit(root, env, "capacity", "run", "app", "--", "touch", "ran");
   assertStatus(result, 1);
-  assert.match(result.stderr, /settings\.supervisor\.resources|cpu budget/i);
+  assert.match(result.stderr, /devkit capacity status.*same environment.*normal shell/);
+  assert.match(result.stderr, /HOME.*Pitchfork state directory/);
   assert.equal(existsSync(join(root, "attempted")), false);
   assert.equal(existsSync(join(root, "ran")), false);
 });

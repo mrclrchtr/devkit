@@ -2,6 +2,7 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 
 import { isCapacityName } from "../config.mjs";
+import { notice, PROGRESS_ENV } from "./progress.mjs";
 
 const execute = promisify(execFile);
 
@@ -57,7 +58,7 @@ function reservation(item) {
   throw invalidSnapshot();
 }
 
-export async function snapshot() {
+export async function snapshot({ polling = false } = {}) {
   let stdout;
   try {
     ({ stdout } = await execute("pitchfork", ["resources", "--json"], {
@@ -80,10 +81,16 @@ export async function snapshot() {
     throw invalidSnapshot();
   }
   const budget = raw?.budget?.cpu;
-  if (!Number.isFinite(budget) || budget <= 0)
+  if (!Number.isFinite(budget) || budget <= 0) {
+    const hint =
+      "Pitchfork has no positive CPU budget. " +
+      "Run devkit capacity status in the same environment as the failing check and compare it with your normal shell. " +
+      "An overridden HOME or a different Pitchfork state directory can select a different supervisor.";
+    if (!polling && process.env[PROGRESS_ENV]) notice(hint);
     throw new Error(
-      `Pitchfork has no positive CPU budget. ${noReservation} Configure settings.supervisor.resources.cpu in the user config and check the live supervisor.`,
+      `${hint} ${noReservation} If the intended supervisor has no budget, configure settings.supervisor.resources.cpu in the user config and check the live supervisor.`,
     );
+  }
   if (!Array.isArray(raw.granted) || !Array.isArray(raw.queued)) throw invalidSnapshot();
   return {
     budget,

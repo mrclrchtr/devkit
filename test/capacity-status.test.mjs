@@ -241,6 +241,7 @@ it("refuses without a usable Pitchfork, supervisor or positive CPU budget", () =
     assert.match(result.stderr, /No capacity reservation was made/);
   }
   for (const snapshot of [
+    { budget: {}, granted: [], queued: [], private: "SECRET" },
     resources({ cpu: null }),
     resources({ cpu: 0 }),
     resources({ cpu: -1 }),
@@ -254,6 +255,13 @@ it("refuses without a usable Pitchfork, supervisor or positive CPU budget", () =
     assert.equal(result.stdout, "");
     if (snapshot.budget.cpu !== 14) {
       assert.match(result.stderr, /positive CPU budget/);
+      assert.match(result.stderr, /devkit capacity status.*same environment.*normal shell/);
+      assert.match(
+        result.stderr,
+        /HOME.*Pitchfork state directory.*can select a different supervisor/,
+      );
+      assert.doesNotMatch(result.stderr, /SECRET/);
+      assert.ok(!result.stderr.includes(root));
       assert.match(result.stderr, /settings\.supervisor\.resources\.cpu/);
     } else {
       assert.match(result.stderr, /invalid resource snapshot/i);
