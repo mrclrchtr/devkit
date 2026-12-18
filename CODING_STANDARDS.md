@@ -17,6 +17,8 @@ Rules for review that no automated check enforces. Bun's linter, formatter, and 
 
 ## Tests
 
+- When a suite starts reading a repository file outside its existing inputs, add it to `testInputs` in `hk.pkl` in the same change. Review indirect reads too, including Git commands. If a dependency cannot be keyed reliably, leave the affected check uncached.
+
 - A test of a command runs it through `bin/devkit.mjs` against a real Git repository in a temporary directory, with the user's Git configuration disabled. Logic that needs no repository, such as a parser, a matcher, or a formatter of tool output, is tested directly.
 - In a test under `test/`, other tools (`mise`, `hk`, `gh`) are stand-in scripts first in `PATH`; such a test never needs the network or an installed tool. The `hk test` cases of the Hook Baseline (`pkl/hk.pkl`) test the steps against real tools and may run any tool that `mise.toml` pins, such as Bun.
 - Every refusal of a command has a test that also asserts what stayed unchanged.

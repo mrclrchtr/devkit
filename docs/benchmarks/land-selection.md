@@ -86,7 +86,7 @@ The offline pilot also covers [setup-devkit](../../skills/setup-devkit/SKILL.md)
 Only that file changed from `99b7fb6` to `dc5e09f`. Land's full check passed
 in 312.4 seconds. All three suites ran. The 217.3 seconds the last suite
 waited for capacity overlap the earlier suites; they are not extra time.
-The skill matches `[!.]*` in the shared hk cache inputs.
+At the time, the skill matched `[!.]*` in the shared hk cache inputs.
 
 To repeat the reader probe above, use a disposable clone at `dc5e09f`, set
 `report=skills/setup-devkit/SKILL.md` and omit `-S terraform` from the
@@ -98,9 +98,14 @@ and expects the heading `# Set up devkit`. That test passed even with the
 working copy unreadable. Restore permissions and commit only a heading
 change to `# Configure devkit`. The skill's link check passed but the test
 failed. Excluding the skill from the cache key could reuse the passing
-result from the commit that introduced the reader. Keep the cache inputs
-and full verification unchanged: the permission probe cannot detect this
-dependency, and the live shadow comparison still targets the report only.
+result from the commit that introduced the reader. The permission probe
+cannot detect this dependency.
+
+We kept all three suites in Land but later changed local result reuse.
+The suites use fixture skills, so the real skill is outside the declared
+inputs. Adding the reader above now requires adding its input in the same
+change. See [ADR 0006](../adr/0006-land-check-coverage.md#local-reuse-of-test-results)
+for the accepted risk and CI backstop.
 
 ## Replay a candidate without skipping checks
 

@@ -152,9 +152,11 @@ steps = (devkit.steps) {
       cd "$dir"
       git init -q -b main
       export HK_CACHE_DIR="$PWD/.git/cache" HK_CONFIG_DIR="$PWD/.git/config-dir"
-      mkdir -p bin src skills/example .agents/skills .claude/skills
+      mkdir -p bin src skills/example .agents/skills .claude/skills docs/reference
       ln -s ../../skills/example .agents/skills/example
       ln -s ../../skills/example .claude/skills/example
+      echo '# Example' > skills/example/SKILL.md
+      echo '# Configuration' > docs/reference/configuration.md
       echo 'export default 1' > src/example.mjs
       echo 'import { appendFileSync } from "node:fs"; appendFileSync(".git/" + process.argv[4], "x");' > bin/devkit.mjs
       git add .
@@ -171,10 +173,17 @@ steps = (devkit.steps) {
       }
       check_runs 1
       check_runs 1
-      echo 'export default 2' > src/example.mjs
+      echo 'Updated instructions' >> skills/example/SKILL.md
+      echo 'Local notes' > notes.tmp
+      check_runs 1
+      echo 'Updated example' >> docs/reference/configuration.md
       check_runs 2
-      echo '# local tool override' > .mise.toml
+      echo 'export default 2' > src/example.mjs
       check_runs 3
+      echo '# local tool override' > .mise.toml
+      check_runs 4
+      echo '# local tool override' > mise.local.toml
+      check_runs 5
       """#
     stomp = true
   }
@@ -268,11 +277,13 @@ local ciLikeEnv = new Mapping<String, String> {
   ["GITHUB_SHA"] = "0123456789abcdef0123456789abcdef01234567"
 }
 
-// In hk cache_inputs, * crosses directory boundaries. Include all non-dot
-// roots plus project dotfiles, not the agent skill trees: hk follows their
-// directory symlinks and silently disables caching when it cannot hash them.
+// All three runtimes run the same tests. Include repository files they read
+// outside the code and fixtures, plus inputs to the runner and toolchain.
 local testInputs = List(
-  "[!.]*", ".github/**", ".gitignore", ".pi/**",
+  "bin/**", "src/**", "test/**",
+  "pkl/hk.pkl", "docs/reference/hook-baseline.md", "docs/reference/configuration.md",
+  "hk.pkl", "devkit.toml", "package.json", "bun.lock", "bunfig.toml", "tsconfig.json",
+  "mise.*", "mise/**", ".gitignore",
   ".mise*", ".config/mise/**", ".tool-versions", ".node-version", ".env*", ".npmrc"
 )
 

@@ -24,8 +24,9 @@ across worktrees. This controls starts, not CPU use. CI and direct test
 commands run without a reservation.
 
 `hk check --all` skips the tests and the `terraform` step when they passed
-before on the same files of the worktree (hk's `cache = true`); run
-`HK_CACHE=0 hk check --all` to run them anyway.
+before with the same declared inputs in this worktree. When changing what
+a test reads, [update its cache inputs](CODING_STANDARDS.md#tests).
+Run `HK_CACHE=0 hk check --all` for a fresh check, as CI does.
 
 When running `setup-devkit` here, keep the CLI and Hook Baseline local.
 `node bin/devkit.mjs doctor --standard` checks consumer repositories, so

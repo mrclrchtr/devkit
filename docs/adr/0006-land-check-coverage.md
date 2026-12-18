@@ -25,6 +25,20 @@ this decision approves no omissions.
   Stop if mandatory coverage cannot be established. Restore full checks on
   any coverage gap; do not defer it to CI.
 
+## Local reuse of test results
+
+**Amendment for devkit's local hk cache only.** The conditions above still
+apply to Land's check selection. Land selects all three runtime suites.
+For these suites we
+accept reviewed, explicit hk cache inputs instead of requiring proof that
+no future test can read another file. This applies to standalone local
+checks too. Update the inputs with the reader, as required by the
+[testing standards](../../CODING_STANDARDS.md#tests).
+
+A missed input can leave a stale pass on local `main`. We accept that risk:
+CI independently runs the full check with `HK_CACHE=0` on pull requests
+and pushes to `main`. This does not authorize path-based omissions in Land.
+
 ## Considered Options
 
 [ADR 0003](0003-ci-runs-the-land-checks.md) required identical coverage to
