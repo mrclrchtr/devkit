@@ -5,6 +5,7 @@ import {
   readdirSync,
   readFileSync,
   renameSync,
+  unlinkSync,
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
@@ -140,6 +141,143 @@ describe("devkit worktree", () => {
     );
   });
 
+  it("compares both checkout states before landing without refreshing either index", () => {
+    const { main, root, git, commit, env } = fixture();
+    commit(main, "old", "base");
+    const a = join(root, "first");
+    const b = join(root, "second\ncheckout");
+    git(main, "worktree", "add", "-b", "first", a);
+    git(main, "worktree", "add", "-b", "second", b);
+    git(a, "mv", "old", "new");
+    writeFileSync(join(b, "old"), "edited");
+    for (const dir of [a, b]) {
+      writeFileSync(join(dir, ".setup"), "ignored");
+      writeFileSync(join(dir, "shared"), "new");
+    }
+    writeFileSync(join(b, "new"), "untracked");
+    for (const dir of [a, b]) writeFileSync(join(dir, "index-only"), "new");
+    git(a, "add", "index-only");
+    unlinkSync(join(a, "index-only"));
+    const index = (dir) =>
+      readFileSync(git(dir, "rev-parse", "--path-format=absolute", "--git-path", "index"));
+    const before = [index(a), index(b)];
+    const result = runDevkit(a, env, "status", "--json");
+    assertStatus(result, 0);
+    assert.deepEqual(
+      JSON.parse(result.stdout).siblings.warnings,
+      ["index-only", "new", "old", "shared"].map((path) => ({
+        severity: "high",
+        worktree: b,
+        branch: "second",
+        path,
+      })),
+    );
+    assert.deepEqual([index(a), index(b)], before);
+    assert.match(runDevkit(b, env, "status").stdout, /HIGH .*first: shared/);
+  });
+
+  it("uses each branch's own base and isolates missing and unrelated checkouts", () => {
+    const { main, root, git, commit, env } = fixture();
+    const a = join(root, "first");
+    git(main, "worktree", "add", a);
+    commit(main, "upstream", "new");
+    const b = join(root, "second");
+    git(main, "worktree", "add", b);
+    commit(a, "both", "first");
+    commit(b, "both", "second");
+    writeFileSync(join(b, "upstream"), "edited");
+    const missing = join(root, "missing");
+    git(main, "worktree", "add", missing);
+    renameSync(missing, missing + "-moved");
+    const other = join(root, "other");
+    git(main, "worktree", "add", other);
+    git(other, "switch", "--orphan", "unrelated");
+    const unborn = runDevkit(other, env, "status", "--json");
+    assertStatus(unborn, 0);
+    assert.deepEqual(JSON.parse(unborn.stdout).siblings.limitations, [
+      { worktree: other, reason: "no-merge-base" },
+    ]);
+    commit(other, "both", "unrelated");
+    const result = runDevkit(a, env, "status", "--json");
+    assertStatus(result, 0);
+    const { siblings, behind } = JSON.parse(result.stdout);
+    assert.equal(behind, 1);
+    assert.deepEqual(
+      siblings.warnings.map((row) => row.path),
+      ["both"],
+    );
+    assert.deepEqual(siblings.skipped, [
+      { worktree: missing, reason: "missing-checkout" },
+      { worktree: other, reason: "no-merge-base" },
+    ]);
+  });
+
+  it("uses declared private workspaces, prioritizes paths and tolerates invalid metadata", () => {
+    const { main, root, git, env } = fixture();
+    const b = join(root, "second");
+    writeFileSync(join(main, "bun.lock"), "{}");
+    writeFileSync(
+      join(main, "package.json"),
+      JSON.stringify({ name: "root", workspaces: ["packages/*", "!packages/excluded"] }),
+    );
+    for (const name of ["api", "excluded", "left", "right", "api/fixture"]) {
+      const pkg = join(main, "packages", name);
+      mkdirSync(pkg, { recursive: true });
+      writeFileSync(join(pkg, "package.json"), JSON.stringify({ name, private: true }));
+    }
+    git(main, "add", ".");
+    git(main, "commit", "-qm", "feat: configure workspaces");
+    git(main, "worktree", "add", b);
+    for (const [dir, file, side] of [
+      [main, "ours", "left"],
+      [b, "theirs", "right"],
+    ]) {
+      writeFileSync(join(dir, "shared"), "new");
+      for (const name of [dir === main ? "api/fixture" : "api", "excluded", side])
+        writeFileSync(join(dir, "packages", name, file), "new");
+    }
+    const status = () => {
+      const result = runDevkit(main, env, "status", "--json");
+      assertStatus(result, 0);
+      return JSON.parse(result.stdout).siblings;
+    };
+    const warnings = status().warnings;
+    assert.equal(warnings.length, 2);
+    assert.deepEqual(warnings.at(-1), {
+      severity: "low",
+      worktree: b,
+      branch: "second",
+      package: "packages/api",
+      ours: "packages/api/fixture/ours",
+      theirs: "packages/api/theirs",
+    });
+    writeFileSync(join(b, "package.json"), "{");
+    const partial = status();
+    assert.deepEqual(partial.limitations, [{ worktree: b, reason: "packages-unavailable" }]);
+    assert.deepEqual(partial.warnings, warnings.slice(0, -1));
+    for (const dir of [main, b])
+      for (let i = 0; i < 12; i++) writeFileSync(join(dir, String(i)), "new");
+    const bounded = status();
+    assert.equal(bounded.warnings.length, 10);
+    assert.equal(bounded.omittedWarnings, 3);
+  });
+
+  it("lists checkouts when older Git rejects NUL-delimited output", () => {
+    const { main, root, git, tools, devkit } = fixture();
+    const sibling = join(root, "second checkout");
+    git(main, "worktree", "add", "-b", "second", sibling);
+    standIn(tools, "git", [
+      'if [ "$*" = "worktree list --porcelain -z" ]; then exit 129; fi',
+      'PATH=${PATH#*:} exec git "$@"',
+    ]);
+    const result = devkit(main, "list", "--json");
+    assertStatus(result, 0);
+    assert.deepEqual(
+      JSON.parse(result.stdout).map((row) => row.path),
+      [main, sibling],
+    );
+  });
+
   it("lists local worktrees and reports changes, overlap and the shared land lock", () => {
     const { main, root, env, devkit, commit, git } = fixture();
     assertStatus(devkit(main, "add"), 0);
@@ -167,6 +305,15 @@ describe("devkit worktree", () => {
       changes: ["?? shared"],
       overlap: [{ commit: sha, subject: "feat: change shared", files: ["shared"] }],
       landLock: holder,
+      siblings: {
+        compared: 1,
+        warnings: [],
+        skipped: [],
+        limitations: [],
+        omittedWarnings: 0,
+        omittedSkipped: 0,
+        omittedLimitations: 0,
+      },
     });
     const status = runDevkit(path, env, "status");
     assertStatus(status, 0);

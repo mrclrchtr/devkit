@@ -26,6 +26,7 @@ import { loadConfig } from "../config.mjs";
 import { git, listWorktrees, runGit } from "../git.mjs";
 import { readHolder } from "../land/lock.mjs";
 import { plural, tail } from "../text.mjs";
+import { compareSiblings, printSiblings } from "./siblings.mjs";
 
 const MAIN = "main";
 const MISE_CONFIGS = ["mise.toml", ".mise.toml"];
@@ -208,16 +209,21 @@ const nulSeparated = (output) => output.split("\0").filter(Boolean);
 function branchFiles(main) {
   // Unrelated histories have no merge base; the working tree still counts against HEAD.
   const from = readGit(["merge-base", "HEAD", main], {}, true).trim() || "HEAD";
+  return changedFiles(from, { env: { ...process.env, GIT_OPTIONAL_LOCKS: "0" } });
+}
+
+function changedFiles(from, options) {
   // A harness runs this before each prompt, beside the agent's own git commands:
   // without optional locks, diff never takes index.lock to refresh the index.
   const changed = nulSeparated(
-    readGit(["diff", "-z", "--name-only", "--no-renames", from], {
-      env: { ...process.env, GIT_OPTIONAL_LOCKS: "0" },
-    }),
+    readGit(["diff", "-z", "--name-only", "--no-renames", from, "--"], options),
   );
   // `:/` and --full-name list the whole repository with root-relative paths from any directory.
   const untracked = nulSeparated(
-    readGit(["ls-files", "-z", "--others", "--exclude-standard", "--full-name", "--", ":/"]),
+    readGit(
+      ["ls-files", "-z", "--others", "--exclude-standard", "--full-name", "--", ":/"],
+      options,
+    ),
   );
   return new Set([...changed, ...untracked]);
 }
@@ -343,6 +349,30 @@ export function listCommand(argv, log = console.log) {
   log(values.json ? JSON.stringify(rows, null, 2) : rows.map(describeWorktree).join("\n"));
 }
 
+function siblingStatus(path, main) {
+  return compareSiblings(path, main, () => {
+    const env = { ...worktreeEnvironment(), GIT_OPTIONAL_LOCKS: "0" };
+    const common = git(["rev-parse", "--path-format=absolute", "--git-common-dir"]);
+    return (cwd) => {
+      const options = { cwd, env };
+      if (git(["rev-parse", "--path-format=absolute", "--git-common-dir"], options) !== common)
+        throw new Error("Checkout belongs to another repository");
+      const head = resolveCommit("HEAD", options);
+      if (!head) return null;
+      const base = readGit(["merge-base", head, main], options, true).trim();
+      if (!base) return null;
+      const files = changedFiles(base, options);
+      // A staged change may have been undone only in the working tree.
+      const staged = readGit(
+        ["diff", "--cached", "-z", "--name-only", "--no-renames", base, "--"],
+        options,
+      );
+      for (const file of nulSeparated(staged)) files.add(file);
+      return files;
+    };
+  });
+}
+
 // Report the recorded holder without trying to acquire or clean up the lock.
 function landLockHolder() {
   const directory = git(["rev-parse", "--git-common-dir"]);
@@ -361,10 +391,11 @@ export function statusCommand(argv, log = console.log) {
   const { summary, changes, head } = inspectWorktree({ path, branch }, main, process.env);
   const { overlap } = collectBehind(main, summary.behind);
   const landLock = landLockHolder();
+  const siblings = siblingStatus(path, main);
   if (values.json) {
     log(
       JSON.stringify(
-        { ...summary, main, changes, overlap: overlapEntries(overlap), landLock },
+        { ...summary, main, changes, overlap: overlapEntries(overlap), landLock, siblings },
         null,
         2,
       ),
@@ -390,6 +421,7 @@ export function statusCommand(argv, log = console.log) {
   for (const { short, subject, files } of overlap)
     log(`  ${short} ${subject}: ${files.join(", ")}`);
   log(`Land lock: ${landLock ? JSON.stringify(landLock) : "none"}`);
+  printSiblings(siblings, log);
 }
 
 /** Processes, other than this one, whose working directory is inside root. */

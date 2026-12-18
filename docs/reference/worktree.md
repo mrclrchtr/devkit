@@ -19,7 +19,7 @@ devkit worktree behind [--fail] [--json]
   A detached HEAD has a null branch. A missing checkout has null counts and dirty state. Counts compare commits with local
   `main`; both are zero without it or before the first commit. Dirty
   includes staged, unstaged and untracked changes.
-- **`status`** reports just the current worktree. `clean` means there are no
+- **`status`** reports the current worktree and compares it with other local checkouts. `clean` means there are no
   uncommitted changes. Before reusing a worktree, check for commits that
   local `main` lacks. If there are any, the text output shows their count,
   the short hashes and subjects of the ten most recent commits, and how many
@@ -30,6 +30,7 @@ devkit worktree behind [--fail] [--json]
   addition), `overlap` (as in `behind` below) and `landLock` (the recorded
   Land Lock holder, null when absent, or `{ error }` when unreadable). It does not check whether the holder still
   runs. Neither command fetches, installs dependencies or runs checks.
+  The additional `siblings` field is described below.
 - **`add`** takes the next free number and branches from `main` or `--base`. It
   creates the worktree without Git hooks, trusts its mise configuration,
   installs the dependencies its lockfile names (`pnpm-lock.yaml`, `bun.lock`,
@@ -76,3 +77,36 @@ devkit worktree behind [--fail] [--json]
   or `remove`. `add` sets `HK=0` for Git worktree creation. Read-only
   status and diff queries set `GIT_OPTIONAL_LOCKS=0` to avoid taking the
   index lock.
+
+## Sibling worktrees in status
+
+`status` compares the current checkout with each other local worktree, including
+the main checkout and detached heads. Each side contributes its net changes
+since its own merge base with local `main`, counting both the index and the
+working tree even when they differ: commits, staged and unstaged edits,
+deletions, both names of a rename and non-ignored untracked files. Falling
+behind alone is not a change. Unlike `overlap`, this comparison runs even when
+both branches are up to date. It neither predicts conflicts nor blocks landing.
+
+- **HIGH**: both sides change the same repository-relative path.
+- **LOW**: remaining paths differ but belong to the same declared workspace
+  directory on both sides. Status uses the deepest package found by
+  `@manypkg/get-packages`, including private packages but never the repository
+  root. Discovery needs a root manifest and workspace metadata, including a
+  lockfile for Bun, npm or Yarn. Without it only paths are compared.
+
+Text shows findings and gaps only. In JSON, `siblings` contains:
+
+- `compared`: number of siblings successfully compared by path.
+- `warnings`: entries with `worktree` (absolute path), `branch` (null if detached)
+  and `severity`. A `high` entry includes `path`; a `low` entry names the
+  `package` directory and one example path per side (`ours`, `theirs`).
+  Exact matches come first, then package matches, ordered by checkout and path.
+- `skipped`: siblings with `worktree` and `reason` (`missing-checkout`,
+  `no-merge-base` or `git-failed`).
+- `limitations`: entries with `worktree` and `reason` when the comparison
+  cannot start (`missing-main`, `no-merge-base`, `git-failed`) or workspace
+  discovery fails (`packages-unavailable`). A package error does not hide path matches.
+
+Each list shows at most ten entries. `omittedWarnings`, `omittedSkipped` and
+`omittedLimitations` count the remaining entries in each list.

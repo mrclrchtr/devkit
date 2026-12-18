@@ -18,7 +18,7 @@ these two options.
 | [`worktree add`](worktree.md) | Text or `--json`. On success the object contains `number`, `path`, `branch` and `base`. Setup output goes to stderr in JSON mode. |
 | [`worktree setup`, `worktree remove`](worktree.md) | Text. Setup repeats the initialization used by add. |
 | [`worktree behind`](worktree.md) | Text or `--json`. SuPi and Octalog read `behind` and `overlap` directly. Keep each overlap's `commit`, `subject` and `files`. With `--fail`, being behind exits 1 even with JSON. |
-| [`status`, `worktree list`](worktree.md) | Text or `--json`: one status object or an array of worktrees, respectively. |
+| [`status`, `worktree list`](worktree.md) | Text or `--json`: one status object including sibling comparisons or an array of worktrees, respectively. |
 | [`capacity run`](capacity.md#live-progress-through-buffered-checks) | Queue notices go to stderr or a private progress file, separate from the program's output. |
 | [`capacity status`, `capacity stats`](capacity.md) | Text or `--json` for a snapshot or an aggregate report. |
 | [`commits check`](commits.md#devkit-commits-check) | Text or `--json`. A rejection can produce a report with `ok: false` and exit 1. |

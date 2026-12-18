@@ -193,7 +193,7 @@ formats and compatibility notes, or each command's `--help` for available option
 | Command | Purpose |
 | --- | --- |
 | [`devkit doctor`](docs/reference/doctor.md) | Diagnose local configuration, tools, hooks and GitHub authentication. |
-| [`devkit status`](docs/reference/worktree.md) | Show the current worktree, local changes and its relation to main. |
+| [`devkit status`](docs/reference/worktree.md) | Show local changes, the relation to main and overlaps with sibling worktrees. |
 | [`devkit worktree list`](docs/reference/worktree.md) | List worktrees, branches and local changes. |
 | [`devkit worktree setup`](docs/reference/worktree.md) | Repeat dependency installation and setup in a numbered worktree. |
 | [`devkit worktree add`](docs/reference/worktree.md) | Create the next Numbered Worktree and install its dependencies. |

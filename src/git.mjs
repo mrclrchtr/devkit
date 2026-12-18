@@ -12,7 +12,10 @@ export function runGit(args, options = {}) {
 
 /** Run git and return trimmed stdout; throw with its output on failure. */
 export function git(args, options = {}) {
-  const result = runGit(args, options);
+  return gitOutput(args, options, runGit(args, options));
+}
+
+function gitOutput(args, options, result) {
   if (result.error) throw new Error(`git: ${result.error.message}`);
   if (result.status !== 0) {
     // Outside a repository the first git call of every command fails; name the
@@ -28,11 +31,18 @@ export function git(args, options = {}) {
 
 /** The worktrees as `{ path, branch }`; the main worktree comes first. */
 export function listWorktrees(options = {}) {
-  return git(["worktree", "list", "--porcelain"], options)
-    .split(/\n\n+/)
+  const args = ["worktree", "list", "--porcelain"];
+  const nulArgs = [...args, "-z"];
+  const result = runGit(nulArgs, options);
+  // Older Git rejects -z with a usage error. Preserve its line-based format.
+  const legacy = result.status === 129;
+  const output = legacy ? git(args, options) : gitOutput(nulArgs, options, result);
+  const separator = legacy ? "\n" : "\0";
+  return output
+    .split(separator + separator)
     .filter((block) => block.startsWith("worktree "))
     .map((block) => {
-      const lines = block.split("\n");
+      const lines = block.split(separator);
       const branch = lines.find((line) => line.startsWith("branch refs/heads/"));
       return {
         path: lines[0].slice("worktree ".length),
