@@ -233,7 +233,18 @@ it("samples a worker tree, keeps history private and excludes expired observatio
   const ps = join(root, "ps");
   writeFileSync(
     ps,
-    '#!/bin/sh\nwhile [ ! -s "$PID_FILE" ]; do sleep 0.01; done\npid=$(cat "$PID_FILE")\necho "$pid 1 10 0:00.50"\nif [ -f "$PID_FILE.seen" ]; then echo "432100 $pid 90 00:01:02"; else touch "$PID_FILE.seen"; fi\necho "123 1 987 01:00:00"\n',
+    `#!/bin/sh
+while [ ! -s "$PID_FILE" ]; do sleep 0.01; done
+pid=$(cat "$PID_FILE")
+echo "$pid 1 10 0:00.50"
+if [ -f "$PID_FILE.seen" ]; then
+  echo "432100 $pid 90 00:01:02"
+  touch "$PID_FILE.sampled"
+else
+  touch "$PID_FILE.seen"
+fi
+echo "123 1 987 01:00:00"
+`,
   );
   chmodSync(ps, 0o755);
   const opts = {
@@ -251,7 +262,14 @@ it("samples a worker tree, keeps history private and excludes expired observatio
     "--",
     "sh",
     "-c",
-    'echo "$PPID" > "$PID_FILE"; sleep 1.4',
+    // The periodic timer starts only after the admission sample completes.
+    `echo "$PPID" > "$PID_FILE"
+    remaining=100
+    while [ ! -f "$PID_FILE.sampled" ]; do
+      if [ "$remaining" -eq 0 ]; then echo "Timed out waiting for the worker sample" >&2; exit 1; fi
+      sleep 0.05
+      remaining=$((remaining - 1))
+    done`,
   );
   assertStatus(result, 0);
   const row = historyRecords(root)[0];
