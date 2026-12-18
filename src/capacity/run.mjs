@@ -31,7 +31,7 @@ export async function run({ project, phase, cpu, command }) {
   const root = mkdtempSync(join(tmpdir(), "devkit-capacity-"));
   const decision = join(root, "decision");
   const started = performance.now();
-  const metrics = startMetrics({ project, checkout, phase, cpu, budget });
+  const metrics = startMetrics({ project, checkout, phase, cpu, budget, id });
   let outcome = "failed";
   let cancelled;
   let admitted = false;
@@ -60,6 +60,7 @@ export async function run({ project, phase, cpu, command }) {
     const queued = !admitted && withdraw();
     child.kill(signal);
     // After admission the worker escalates against the actual program.
+    if (queued) metrics.withdrawn();
     if (queued)
       setTimeout(() => {
         if (!closed) child.kill("SIGKILL");
@@ -135,6 +136,7 @@ export async function run({ project, phase, cpu, command }) {
     reports = setInterval(report, 1000);
     deadline = setTimeout(() => {
       if (cancelled || !withdraw()) return;
+      metrics.withdrawn();
       outcome = "timeout";
       child.kill("SIGINT");
       setTimeout(() => {

@@ -172,6 +172,8 @@ async function latestRecord(root) {
 
 it("withdraws an expired request without starting the program", () => {
   const { root, env } = fixture();
+  const path = join(root, "land-metrics");
+  writeFileSync(path, "");
   const clock = writeScript(
     root,
     "clock.mjs",
@@ -195,7 +197,14 @@ it("withdraws an expired request without starting the program", () => {
     ],
     {
       cwd: root,
-      env: { ...env, FAKE_RELEASE_FILE: join(root, "release") },
+      env: {
+        ...env,
+        FAKE_RELEASE_FILE: join(root, "release"),
+        DEVKIT_LAND_CAPACITY_FILE: path,
+        DEVKIT_LAND_ACTIVE: "1",
+        DEVKIT_LAND_ROUND: "2",
+        DEVKIT_LAND_PHASE: "check",
+      },
       encoding: "utf8",
       timeout: 6000,
     },
@@ -205,6 +214,14 @@ it("withdraws an expired request without starting the program", () => {
   assert.equal(existsSync(join(root, "ran")), false);
   assert.equal(existsSync(env.FAKE_QUEUE_FILE), false);
   assert.equal(historyRecords(root)[0].outcome, "timeout");
+  const [pending, withdrawn] = readFileSync(path, "utf8")
+    .trim()
+    .split("\n")
+    .map((line) => JSON.parse(line));
+  assert.equal(pending.waitMs, null);
+  assert.equal(withdrawn.reservation, pending.reservation);
+  assert.equal(withdrawn.round, 2);
+  assert.ok(withdrawn.waitMs > 0);
 });
 
 it("samples a worker tree, keeps history private and excludes expired observations", () => {

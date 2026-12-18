@@ -7,6 +7,7 @@ import { it } from "node:test";
 import {
   assertStatus,
   bin,
+  devkit,
   gitIn,
   isolatedEnv,
   standIn,
@@ -21,6 +22,11 @@ function cleanEnv() {
   delete env.DEVKIT_CAPACITY_PROGRESS_FILE;
   delete env.DEVKIT_CAPACITY_ACTIVE;
   delete env.DEVKIT_LAND_ACTIVE;
+  delete env.DEVKIT_LAND_CAPACITY_FILE;
+  delete env.DEVKIT_LAND_METRICS_FILE;
+  delete env.DEVKIT_LAND_ROUND;
+  delete env.DEVKIT_LAND_PHASE;
+  delete env.DEVKIT_LAND_STEP_ID;
   return env;
 }
 
@@ -133,6 +139,77 @@ it("relays sanitized capacity notices live through a buffered Land check with la
     landing.child.kill("SIGKILL");
     await landing.done;
   }
+});
+
+it("records capacity waits by Land phase and reserves check metrics for the final check", () => {
+  const { root, main, feature, env, featureGit } = fixture();
+  writeFileSync(join(feature, "hk.pkl"), "// enable pre-commit\n");
+  writeFileSync(
+    join(feature, "devkit.toml"),
+    '[capacity]\nproject = "demo"\n[capacity.phases.app]\ncpu = 1\n',
+  );
+  featureGit("add", "hk.pkl", "devkit.toml");
+  featureGit("commit", "--amend", "--no-edit", "--no-verify");
+  standIn(root, "pitchfork", [
+    'if [ "$1" = resources ]; then',
+    `  echo '{"budget":{"cpu":14,"memory":null},"used":{"cpu":0,"memory":0},"granted":[],"queued":[]}'`,
+    "  exit 0",
+    "fi",
+    'while [ "$#" -gt 0 ] && [ "$1" != -- ]; do shift; done',
+    'shift && exec "$@"',
+  ]);
+  standIn(root, "mise", ['case "$*" in *pre-commit*) exec probe pre-commit ;; esac']);
+  standIn(root, "probe", [
+    "set -eu",
+    'test "$DEVKIT_LAND_PHASE" = "$1"',
+    'test "$DEVKIT_LAND_ROUND" = 1',
+    'test -f "$DEVKIT_LAND_CAPACITY_FILE"',
+    'test "$DEVKIT_LAND_CAPACITY_FILE" != "$HOME/inherited"',
+    'if [ "$1" = check ]; then',
+    '  test -f "$DEVKIT_LAND_METRICS_FILE"',
+    '  test "$DEVKIT_LAND_METRICS_FILE" != "$HOME/inherited"',
+    "  export DEVKIT_LAND_STEP_ID=app-tests",
+    "else",
+    '  test -z "${DEVKIT_LAND_METRICS_FILE+x}"',
+    "fi",
+    'exec "$NODE_BIN" "$DEVKIT_BIN" capacity run app -- true',
+  ]);
+  const result = devkit(
+    feature,
+    {
+      ...env,
+      PATH: `${root}:${env.PATH}`,
+      HOME: root,
+      XDG_STATE_HOME: root,
+      NODE_BIN: process.execPath,
+      DEVKIT_BIN: bin,
+      DEVKIT_LAND_CAPACITY_FILE: join(root, "inherited"),
+      DEVKIT_LAND_METRICS_FILE: join(root, "inherited"),
+      DEVKIT_LAND_ROUND: "99",
+      DEVKIT_LAND_PHASE: "inherited",
+    },
+    "land",
+    "--each",
+    "probe rebase",
+    "--",
+    "probe",
+    "check",
+  );
+  assertStatus(result, 0);
+  assert.match(result.stdout, /Capacity wait: /);
+  const row = JSON.parse(readFileSync(join(main, ".git", "devkit-land.jsonl"), "utf8"));
+  assert.deepEqual(
+    row.capacity.map(({ startMs, waitMs, ...fields }) => {
+      assert.ok(Number.isInteger(startMs) && startMs >= 0);
+      assert.ok(Number.isInteger(waitMs) && waitMs >= 0);
+      return fields;
+    }),
+    [
+      { round: 1, phase: "rebase" },
+      { round: 1, phase: "pre-commit" },
+      { round: 1, phase: "check", stepId: "app-tests" },
+    ],
+  );
 });
 
 it("refuses to acquire the Land Lock inside a capacity reservation", () => {

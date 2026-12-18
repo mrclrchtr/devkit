@@ -3,13 +3,14 @@ import { join } from "node:path";
 
 import { git } from "../git.mjs";
 import { plural } from "../text.mjs";
-import { isMetric } from "./metrics.mjs";
+import { capacityWait, estimates, median, seconds } from "./check-times.mjs";
+import { capacityMetric, checkMetric } from "./metrics.mjs";
 import { landWarning } from "./output.mjs";
 
-export const USAGE = "Usage: devkit land stats [--days <n>]";
+export const USAGE = "Usage: devkit land stats [--days <n>] [--attempts]";
 const HISTORY = "devkit-land.jsonl";
 
-const seconds = (ms) => `${(ms / 1000).toFixed(3)}s`;
+const showWait = (ms) => (ms === null ? "n/a" : seconds(ms));
 
 export function recordLand(common, stats, started, reporter) {
   const entry = {
@@ -29,7 +30,7 @@ export function recordLand(common, stats, started, reporter) {
   }
   const { elapsedMs, lockMs, checksMs } = entry;
   const check = checksMs.length ? seconds(checksMs.reduce((sum, ms) => sum + ms, 0)) : "not run";
-  return `Total: ${seconds(elapsedMs)} · Waiting: ${lockMs === null ? "not attempted" : seconds(lockMs)} · Execution: ${seconds(elapsedMs - (lockMs ?? 0))} · Check: ${check}`;
+  return `Total: ${seconds(elapsedMs)} · Waiting: ${lockMs === null ? "not attempted" : seconds(lockMs)} · Execution: ${seconds(elapsedMs - (lockMs ?? 0))} · Check: ${check} · Capacity wait: ${showWait(capacityWait(entry.capacity))}`;
 }
 
 const duration = (value) => Number.isSafeInteger(value) && value >= 0;
@@ -72,7 +73,14 @@ function history(common, days) {
       skipped++;
       continue;
     }
-    if (row.finished >= since && row.finished <= now) entries.push(row);
+    if (row.finished < since || row.finished > now) continue;
+    row.metrics = Array.isArray(row.metrics)
+      ? row.metrics.map((m) => checkMetric(m)).filter(Boolean)
+      : [];
+    row.capacity = Array.isArray(row.capacity)
+      ? row.capacity.map(capacityMetric).filter(Boolean)
+      : [];
+    entries.push(row);
   }
   if (skipped)
     console.warn(
@@ -86,12 +94,13 @@ function summarize(label, values) {
   if (!n) return `${label}: n=0`;
   const sorted = values.toSorted((a, b) => a - b);
   const mean = values.reduce((a, b) => a + b, 0) / n;
-  const median = (sorted[Math.floor((n - 1) / 2)] + sorted[Math.floor(n / 2)]) / 2;
   const p90 = sorted[Math.ceil(n * 0.9) - 1];
-  return `${label}: n=${n}, mean ${seconds(mean)}, median ${seconds(median)}, p90 ${seconds(p90)}`;
+  return `${label}: n=${n}, mean ${seconds(mean)}, median ${seconds(median(sorted))}, p90 ${seconds(p90)}`;
 }
 
 export function landStats(argv, log = console.log) {
+  const attempts = argv.includes("--attempts");
+  if (attempts) argv = argv.toSpliced(argv.indexOf("--attempts"), 1);
   const days = argv.length === 0 ? "14" : argv[1];
   if (
     (argv.length && (argv.length !== 2 || argv[0] !== "--days")) ||
@@ -111,6 +120,16 @@ export function landStats(argv, log = console.log) {
     ),
   );
   log(summarize("Land Lock wait", entries.map((row) => row.lockMs).filter(duration)));
+  const waits = entries.map((row) => capacityWait(row.capacity));
+  log(summarize("Capacity wait", waits.filter(duration)));
+  if (attempts) {
+    log("Finished (UTC) · Outcome · Elapsed · Land Lock wait · Capacity wait");
+    entries.forEach((row, i) =>
+      log(
+        `${new Date(row.finished).toISOString()} · ${row.outcome} · ${seconds(row.elapsedMs)} · ${showWait(row.lockMs)} · ${showWait(waits[i])}`,
+      ),
+    );
+  }
   log(`Main moved during ${plural(entries.filter((row) => row.mainMoved).length, "attempt")}`);
   for (const [outcome, rows] of Map.groupBy(entries, (row) => row.outcome)) {
     log(
@@ -135,19 +154,29 @@ export function landStats(argv, log = console.log) {
       .flatMap((row) => row.checksMs);
     if (runs.length) log(summarize(`Check (${selection})`, runs));
   }
-  const reports = entries.flatMap((row) =>
-    Array.isArray(row.metrics)
-      ? row.metrics.filter(isMetric).map((metric) => ({ row, metric }))
-      : [],
-  );
+  const reports = entries.flatMap((row) => row.metrics.map((metric) => ({ row, metric })));
   for (const [name, group] of Map.groupBy(reports, ({ metric }) => metric.name)) {
-    const executed = group.filter(({ metric }) => !metric.reused);
-    log(
-      summarize(
-        `${name} (reused ${group.length - executed.length}) executed`,
-        executed.map(({ metric }) => metric.durationMs),
-      ),
-    );
+    for (const [kind, records] of Map.groupBy(group, ({ metric }) => metric.kind ?? "legacy")) {
+      const executed = records.filter(
+        ({ metric }) => !metric.reused && metric.outcome !== "not-started",
+      );
+      const reused = records.filter(({ metric }) => metric.reused).length;
+      const prefix = kind === "step" ? "" : kind === "total" ? "Total: " : "Legacy: ";
+      log(
+        summarize(
+          `${prefix}${name} (reused ${reused}) executed`,
+          executed.map(({ metric }) => metric.durationMs),
+        ),
+      );
+      if (kind !== "legacy") {
+        const counts = (field) =>
+          Array.from(
+            Map.groupBy(records, ({ metric }) => metric[field]),
+            ([key, items]) => `${key} ${items.length}`,
+          ).join(", ");
+        log(`  Outcomes: ${counts("outcome")} · Reasons: ${counts("reason")}`);
+      }
+    }
     // A retry or repeated label must not count the same landing twice.
     const attempts = new Set(group.map(({ row }) => row));
     log(
@@ -157,4 +186,5 @@ export function landStats(argv, log = console.log) {
       ),
     );
   }
+  estimates(reports, log);
 }

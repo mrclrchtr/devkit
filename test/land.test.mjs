@@ -314,7 +314,7 @@ describe("devkit land stats", () => {
         const write = (fields) => fs.appendFileSync(path, JSON.stringify({
           name: "test:unit.v2_linux-x", durationMs: 1200, reused: false, ...fields
         }) + "\\n");
-        write({other: "secret"});
+        write({other: "secret", reservation: "secret"});
         write({name: "unsafe command"});
         write({name: "x".repeat(81)});
         write({durationMs: -1});
@@ -352,6 +352,103 @@ describe("devkit land stats", () => {
     const path = result.stdout.match(/^metrics-path=(.+)$/m)?.[1];
     assert.ok(path);
     assert.equal(existsSync(path), false);
+  });
+
+  it("retains a fully reused verification and estimates only comparable leaf checks", () => {
+    const { main, land } = fixture();
+    const history = join(main, ".git", "devkit-land.jsonl");
+    const step = {
+      name: "test:app",
+      context: "full",
+      kind: "step",
+      outcome: "passed",
+      durationMs: 0,
+      reused: true,
+      reason: "validated-reuse",
+    };
+    const total = { ...step, name: "verify:full", kind: "total" };
+    const rows = [step, { ...step, name: "lint" }, total];
+    const result = land(
+      "--",
+      process.execPath,
+      "-e",
+      `
+      const fs = require("node:fs");
+      const rows = ${JSON.stringify(rows)};
+      const report = row => fs.appendFileSync(process.env.DEVKIT_LAND_METRICS_FILE, JSON.stringify(row)+"\\n");
+      process.on("exit", () => report(rows.pop()));
+      for (const row of rows.slice(0,-1)) report(row);
+    `,
+    );
+    assertStatus(result, 0);
+    const entry = JSON.parse(readFileSync(history, "utf8"));
+    assert.deepEqual(
+      entry.metrics,
+      rows.map((row) => ({ ...row, round: 1 })),
+    );
+    const cold = land("stats");
+    assert.match(cold.stdout, /Estimated aggregate check time avoided: insufficient data/);
+    const wait = { round: 1, phase: "check", stepId: "app", startMs: 1000, waitMs: 200 };
+    const samples = [1000, 1200, 9000].map((durationMs) => ({
+      ...entry,
+      elapsedMs: 10000,
+      lockMs: 0,
+      capacity: [wait, { ...wait, startMs: 1100 }, { ...wait, stepId: "other", startMs: 1400 }],
+      metrics: [step, total].map((m) => ({
+        ...m,
+        round: 1,
+        durationMs,
+        reused: false,
+        stepId: m.kind === "step" ? "app" : undefined,
+        reason: "previous-failure",
+      })),
+    }));
+    const failed = {
+      ...samples[0],
+      metrics: [
+        { ...samples[0].metrics[0], outcome: "failed" },
+        { ...samples[0].metrics[0], context: "local" },
+        { ...samples[0].metrics[0], outcome: "not-started", reason: "not-run" },
+        { name: "test:app", reused: true, durationMs: 0 },
+      ],
+    };
+    writeFileSync(
+      history,
+      [entry, ...samples, failed].map((row) => JSON.stringify(row)).join("\n"),
+    );
+    const report = land("stats", "--attempts");
+    assertStatus(report, 0);
+    assert.match(report.stdout, /landed · 10.000s · 0.000s · 0.500s/);
+    assert.match(report.stdout, /Total: verify:full \(reused 1\) executed: n=3/);
+    assert.match(report.stdout, /Legacy: test:app \(reused 1\)/);
+    assert.match(report.stdout, /not-started 1/);
+    assert.match(report.stdout, /baseline: median 0.900s \(n=3\)/);
+    assert.match(report.stdout, /Estimated aggregate check time avoided: 0.900s/);
+    assert.match(report.stdout, /Estimated for 1 of 2 reused steps; 1 insufficient data/);
+  });
+
+  it("keeps partial failure telemetry bounded and missing admission distinct from zero", () => {
+    const { main, land } = fixture();
+    const result = land(
+      "--",
+      process.execPath,
+      "-e",
+      `
+      const fs=require("node:fs");
+      for(const row of [
+        {reservation:"id",round:1,phase:"check",startMs:123,waitMs:null,command:"secret"},
+        {name:"app",kind:"step",outcome:"failed",durationMs:42,reused:false,reason:"/secret",context:"/secret",stepId:"/secret"},
+        {name:"next",kind:"step",outcome:"not-started",durationMs:0,reused:false,reason:"not-run"}
+      ]) fs.appendFileSync(process.env.DEVKIT_LAND_METRICS_FILE,JSON.stringify(row)+"\\n");
+      process.exit(1);
+    `,
+    );
+    assertStatus(result, 1);
+    assert.match(result.stdout, /Capacity wait: n\/a/);
+    assert.doesNotMatch(readFileSync(join(main, ".git", "devkit-land.jsonl"), "utf8"), /secret/);
+    const report = land("stats");
+    assert.match(report.stdout, /failed 1 · Reasons: unknown 1/);
+    assert.match(report.stdout, /next \(reused 0\) executed: n=0/);
   });
 
   it("limits the window by completion time and ignores damaged records", () => {
@@ -605,7 +702,12 @@ describe("devkit land", () => {
 
     // Only the first check moves main.
     const moveOnce = `test -e ${marker} || { touch ${marker} && echo b > ${join(main, "b.txt")} && git -C ${main} add b.txt && git -C ${main} commit -q --no-verify -m 'feat: b'; }`;
-    const result = land("--", moveOnce);
+    const result = land(
+      "--",
+      `echo '{"name":"test","durationMs":1,"reused":false}' >> "$DEVKIT_LAND_METRICS_FILE"
+      printf '{"reservation":"r%s","round":%s,"phase":"check","startMs":%s00,"waitMs":10}\\n' "$DEVKIT_LAND_ROUND" "$DEVKIT_LAND_ROUND" "$DEVKIT_LAND_ROUND" >> "$DEVKIT_LAND_CAPACITY_FILE"
+      ${moveOnce}`,
+    );
 
     assert.equal(result.status, 0, result.stderr);
     assert.match(
@@ -615,6 +717,17 @@ describe("devkit land", () => {
     assert.equal(head(main), head(feature));
     assert.equal(git(main, "log", "--format=%s", "-2"), "feat: change a.txt\nfeat: b");
     const report = land("stats");
+    const entry = JSON.parse(readFileSync(join(main, ".git", "devkit-land.jsonl"), "utf8"));
+    assert.deepEqual(
+      entry.metrics.map((m) => m.round),
+      [1, 2],
+    );
+    assert.deepEqual(
+      entry.capacity.map((w) => w.round),
+      [1, 2],
+    );
+    assert.match(result.stdout, /Capacity wait: 0\.020s/);
+    assert.match(report.stdout, /Capacity wait: n=1, mean 0\.020s/);
     assert.match(report.stdout, /Main moved during 1 attempt/);
     assert.match(report.stdout, /landed: n=1/);
     assert.match(report.stdout, /Check \(override\): n=2/);

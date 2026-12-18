@@ -87,7 +87,7 @@ import {
 } from "./fast-forward.mjs";
 import { hostSnapshot, loadSampler } from "./host-snapshot.mjs";
 import { acquireLandLock } from "./lock.mjs";
-import { collectMetrics, openMetrics } from "./metrics.mjs";
+import { collectMetrics, openMetrics, startRound } from "./metrics.mjs";
 import { landOutput } from "./output.mjs";
 import { closeLandProgress, openLandProgress, relayLandProgress } from "./progress.mjs";
 import { undoneBaseCommits } from "./revert-guard.mjs";
@@ -323,14 +323,14 @@ const TIMEOUT_ADVICE = `Find what hangs, or raise --timeout or land.timeout in $
  * Run the check commands of the hk `pre-commit` hook on the files that differ
  * from `main`. A repository without `hk.pkl` has no such steps.
  */
-async function runPreCommit(timeout, log) {
+async function runPreCommit(timeout, log, env) {
   if (!existsSync(join(git(["rev-parse", "--show-toplevel"]), "hk.pkl"))) return;
   const args = ["exec", "--", "hk", "run", "pre-commit", "--check"];
   args.push("--from-ref", MAIN, "--to-ref", "HEAD");
   log(`→ pre-commit steps: mise ${args.join(" ")}`);
   const result = await runStep("mise", args, {
     timeoutMs: timeout * 60_000,
-    env: { ...process.env, DEVKIT_LAND_ACTIVE: "1" },
+    env,
   });
   if (result.error) {
     throw new Error(`mise could not start: ${result.error.message}; ${MAIN} unchanged.`);
@@ -371,7 +371,7 @@ function repositoryVariables() {
  * `--each` runs once per commit, so the rebase may take the time limit once per
  * commit.
  */
-async function rebase(each, timeout, commits, onto) {
+async function rebase(each, timeout, commits, onto, env) {
   // In a linked worktree `git rebase --exec` exports GIT_DIR, which sends the git
   // calls of the command, such as a test's `git init` of a fixture, to this
   // repository. The command runs in the worktree root, so git finds this
@@ -383,7 +383,7 @@ async function rebase(each, timeout, commits, onto) {
   // worktrees share, and applies them again after the rebase and its abort.
   const result = await runStep("git", ["rebase", "--autostash", onto, ...exec], {
     timeoutMs: limit * 60_000,
-    env: { ...process.env, DEVKIT_LAND_ACTIVE: "1" },
+    env,
   });
   if (result.error) {
     throw new Error(`git could not start: ${result.error.message}; ${MAIN} unchanged.`);
@@ -452,10 +452,8 @@ function checkDiagnosis(args, { checked, mainBase, cwd }, contextLines) {
 
 // The pipes hide the terminal from the check, so a terminal run keeps
 // its colors through FORCE_COLOR.
-async function runCheck({ check, compact, timeout, metrics, reporter }, context, log) {
+async function runCheck({ check, compact, timeout, metrics, reporter }, context, log, env) {
   const shell = check.length === 1;
-  const env = { ...process.env };
-  env.DEVKIT_LAND_ACTIVE = "1";
   if (process.stdout.isTTY) env.FORCE_COLOR = "1";
   if (metrics) env.DEVKIT_LAND_METRICS_FILE = metrics.path;
   // Do not let an inherited path hide the check's notices from land.
@@ -617,6 +615,7 @@ async function rebaseCheckAndFastForward(options, log, attemptStats) {
   }
   let attempt = 0;
   for (; ; attempt++) {
+    const phaseEnv = startRound(options.metrics, attempt + 1);
     attemptStats.outcome = "validate";
     options.reporter?.event("phase", { phase: "validate", attempt: attempt + 1 });
     if (base) assertMain(base);
@@ -646,6 +645,7 @@ async function rebaseCheckAndFastForward(options, log, attemptStats) {
         timeout,
         Number(git(["rev-list", "--count", `${MAIN}..HEAD`])),
         guardedBase ?? MAIN,
+        phaseEnv("rebase"),
       );
       if (expected) {
         tip = git(["rev-parse", "HEAD"]);
@@ -679,7 +679,7 @@ async function rebaseCheckAndFastForward(options, log, attemptStats) {
     }
 
     begin("pre-commit");
-    await runPreCommit(timeout, log).catch(checkFailure);
+    await runPreCommit(timeout, log, phaseEnv("pre-commit")).catch(checkFailure);
     assertClean("after the pre-commit steps", allow);
     if (base) assertMain(base);
     const checked = git(["rev-parse", "HEAD"]);
@@ -701,6 +701,7 @@ async function rebaseCheckAndFastForward(options, log, attemptStats) {
         options,
         { checked, mainBase, cwd: process.cwd(), common: options.common },
         log,
+        phaseEnv("check"),
       ).catch(checkFailure);
     } finally {
       attemptStats.checksMs.push(Math.round(performance.now() - started));
@@ -1124,7 +1125,7 @@ async function runLand(options, log, common, stats) {
     );
   } finally {
     lock.release();
-    if (metrics) stats.metrics = collectMetrics(metrics);
+    if (metrics) Object.assign(stats, collectMetrics(metrics));
   }
   if (issues === null) {
     log(`✓ Plan complete. Check skipped; ${MAIN} not fast-forwarded.`);

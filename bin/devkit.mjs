@@ -176,6 +176,10 @@ const argv = process.argv.slice(2);
 // A nested land must not pass the outer check's file to its hooks or checks.
 if (argv[0] === "land") {
   delete process.env.DEVKIT_LAND_METRICS_FILE;
+  delete process.env.DEVKIT_LAND_CAPACITY_FILE;
+  delete process.env.DEVKIT_LAND_ROUND;
+  delete process.env.DEVKIT_LAND_PHASE;
+  delete process.env.DEVKIT_LAND_STEP_ID;
   delete process.env.DEVKIT_LAND_FAILURE_REPORT;
 }
 try {

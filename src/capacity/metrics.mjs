@@ -1,18 +1,55 @@
+import { closeSync, constants, openSync, writeSync } from "node:fs";
+
+import { label as metricLabel } from "../land/metrics.mjs";
 import { appendRecord, readHistory } from "./history.mjs";
 import { createSampler, emptyMeasurement } from "./sampling.mjs";
 
-export function startMetrics({ project, checkout, phase, cpu, budget }) {
+// Report admission immediately: the command may be killed before finish().
+function landWait(id, requested) {
+  const env = process.env;
+  const path = env.DEVKIT_LAND_CAPACITY_FILE;
+  if (!path || env.DEVKIT_LAND_ACTIVE !== "1") return;
+  const phase = env.DEVKIT_LAND_PHASE;
+  const round = Number(env.DEVKIT_LAND_ROUND);
+  const idLabel = env.DEVKIT_LAND_STEP_ID;
+  const stepId = phase === "check" && metricLabel(idLabel) ? idLabel : undefined;
+  const report = (waitMs) => {
+    try {
+      const row = { reservation: id, phase, round, stepId, startMs: requested, waitMs };
+      const fd = openSync(
+        path,
+        constants.O_WRONLY | constants.O_APPEND | constants.O_NOFOLLOW | constants.O_NONBLOCK,
+      );
+      try {
+        writeSync(fd, JSON.stringify(row) + "\n");
+      } finally {
+        closeSync(fd);
+      }
+    } catch {
+      // Never recreate a removed file or fail the reservation on a telemetry error.
+    }
+  };
+  report(null);
+  return report;
+}
+
+export function startMetrics({ project, checkout, phase, cpu, budget, id }) {
   const requested = Date.now();
   const start = performance.now();
   const origin = process.env.DEVKIT_LAND_ACTIVE === "1" ? "land" : "standalone";
   const limit = process.env.DEVKIT_CAPACITY_WORKERS;
   const workers =
     /^[1-9]\d*$/.test(limit ?? "") && Number.isSafeInteger(Number(limit)) ? Number(limit) : null;
+  const report = landWait(id, requested);
   let admission;
   return {
+    withdrawn() {
+      report?.(Math.round(performance.now() - start));
+    },
     started(pid) {
       const started = Date.now();
       const waitMs = Math.round(performance.now() - start);
+      report?.(waitMs);
       admission = { started, waitMs, sampler: createSampler(pid) };
     },
     finish(outcome) {

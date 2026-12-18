@@ -118,7 +118,16 @@ in a Devkit checkout.
 
 `devkit capacity stats [--days <n>] [--json]` compares local requests over
 1–30 days (default 14). Land marks its rebase, pre-commit and final check
-with `DEVKIT_LAND_ACTIVE=1`.
+with `DEVKIT_LAND_ACTIVE=1`. For real attempts it also passes internal
+`DEVKIT_LAND_CAPACITY_FILE` (the private telemetry file),
+`DEVKIT_LAND_PHASE` (rebase, pre-commit or check) and `DEVKIT_LAND_ROUND`
+(one-based retry round). Preserve them through wrappers. A nested Land
+clears inherited channels. Only the final check gets the consumer metrics
+variable. See [step attribution](land.md#decisions-and-estimated-check-time)
+for optional `DEVKIT_LAND_STEP_ID`. Land records queue intervals through
+observed admission or withdrawal (including timeout or cancellation),
+not commands, samples or the full capacity record. Missing endpoints
+mean unknown wait. Independent capacity history is unchanged.
 `--json` returns `days`, the request count `records` and `profiles` with outcome
 counts, `timingMs` and `measurements` distributions (`n`, `median`, `p90`).
 Omitted checks and reused results are not fast executions. Failed requests

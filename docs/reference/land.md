@@ -432,6 +432,13 @@ time acquiring the Land Lock and execution (total minus wait). Check time
 includes all attempts at the final check and is part of execution, not extra.
 Preflight and cleanup also count as execution, not time holding the lock.
 
+Capacity wait is separate: the time with at least one reported request
+waiting across rebase, pre-commit and the final check, including retries.
+Two waits covering seconds 0–30 and 10–40 count as 40 seconds. Other checks
+may run during that time, so it is **not** subtracted from execution.
+No reports or an unfinished wait give `n/a`, not a measured zero. Lost
+reports and older wrappers can leave gaps. Host-load guards are not queues.
+
 Land already checks commit messages and runs pre-push before waiting. It does
 not run the final check speculatively: an arbitrary command can have side
 effects, and a clean rebase says nothing about unchanged test inputs. In one
@@ -445,13 +452,15 @@ check after it validates its inputs on the final tree.
 
 ## `devkit land stats`
 
-`devkit land stats [--days <n>]` summarizes attempts that finished in the
+`devkit land stats [--days <n>] [--attempts]` summarizes attempts that finished in the
 last `n` × 24 hours (positive integer, default 14) across all local worktrees.
 The report shows elapsed time overall, by worktree and by outcome, Land Lock acquisition
 time for attempts that reached it, and final check duration by selection
 (`configured` for `land.check`, `override` for a command after `--`).
 Times are in seconds, with sample count, mean, median and nearest-rank p90.
-Failures name the stage or reason. A branch already behind at startup is
+Use `--attempts` for one line per invocation with its completion time,
+outcome, elapsed time, Land Lock wait and capacity wait. Distributions
+omit missing measurements. Failures name the stage or reason. A branch already behind at startup is
 distinct from a detected move of `main` during an attempt. A retry inside
 one land counts as another check run, not another attempt. Separate
 invocations are never linked. Only the check knows which steps it reused;
@@ -487,6 +496,48 @@ Stats shows reuse counts and timings of executed checks per name. It also
 shows the elapsed time of whole land attempts reporting that name, once
 per attempt even for repeated names. Report a summary label such as
 `verify:full` to compare modes. Groups can overlap; do not sum them.
+
+### Decisions and estimated check time
+
+Existing three-field reports appear as Legacy. To report decisions, add
+`kind` (step or total) and `outcome` (passed, failed, interrupted or not-started).
+Emit one row per step per check run, even on a fully reused early exit,
+then a separate total. Set `reused` only for confirmed passed results,
+never for shadow candidates. Emit zero duration for reuse and unstarted
+steps. A failed or interrupted execution counts as executed; a step that
+never started does not. A reused total identifies a fully reused run.
+
+```json
+{"name":"test:app","kind":"step","context":"full","stepId":"app","durationMs":42000,"reused":false,"outcome":"passed","reason":"previous-failure"}
+{"name":"lint","kind":"step","context":"full","durationMs":0,"reused":true,"outcome":"passed","reason":"validated-reuse"}
+{"name":"verify:full","kind":"total","durationMs":43000,"reused":false,"outcome":"passed","reason":"prerequisite"}
+```
+
+Optional `reason` is one of validated-reuse, tree-changed, inputs-changed,
+environment-changed, context-changed, cache-disabled, mode-mismatch,
+missing-evidence, previous-failure, not-run (no prior execution),
+prerequisite or unknown. Only report causes you can establish. An execution
+alone proves no cause. For local diagnosis in devkit, run
+`hk check --all -S test -S test-node22 -S test-bun -v` to see hashed files
+and explicit hits, not a diff against the previous key. A different working
+directory can change the key even with identical inputs.
+
+Use a stable non-sensitive `context` for comparable work (for example
+`full` or `local`). For a step wrapping a reservation, set a unique
+`stepId` within the check run and pass the same value as
+`DEVKIT_LAND_STEP_ID` only to reservations timed inside that step.
+Both labels allow 1–48 ASCII letters, digits, underscores or hyphens.
+Never use paths, commands, errors or environment values as labels or reasons.
+
+Within the selected window, stats estimates each reused step at the median
+of at least three successful executions with the same name, context and
+selection. It subtracts the union of that step's identified queue waits,
+not those of parallel steps. Ambiguous waits, missing context, nonpositive
+samples, legacy reports, totals and reuse are not baselines. Do not report
+warm cache hits as executions. Stats shows the sample count, reports
+insufficient data below the minimum and sums only covered reuses, with
+coverage over explicitly reused steps. This estimates aggregate check time,
+not CPU savings or elapsed time saved: parallel steps can overlap.
 
 ## Reusing service checks after a rebase
 
