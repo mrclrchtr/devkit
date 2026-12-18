@@ -187,7 +187,8 @@ pnpm exec devkit worktree remove <N>
 
 Where supported, `--json` prints one final JSON document, `--jsonl` streams
 one JSON event per line, and `--compact` suppresses check logs without hiding
-progress or the result. See each command's `--help` for available options.
+progress or the result. See [CLI output](docs/reference/output.md) for supported
+formats and compatibility notes, or each command's `--help` for available options.
 
 | Command | Purpose |
 | --- | --- |
