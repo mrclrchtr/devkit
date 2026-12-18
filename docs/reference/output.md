@@ -22,7 +22,7 @@ these two options.
 | [`capacity status`, `capacity stats`](capacity.md) | Text or `--json` for a snapshot or an aggregate report. |
 | [`commits check`](commits.md#devkit-commits-check) | Text or `--json`. A rejection can produce a report with `ok: false` and exit 1. |
 | [`github issues publish`](github.md#devkit-github-issues-publish) | No flag needed: success prints a JSON map from issue keys to URLs. `--dry-run` prints a JSON plan; `--schema` prints the input schema. |
-| [`release plan`](release.md) | Text on stdout. When set, `GITHUB_OUTPUT` receives `mode`, `sha`, `version` and `unit`. The [CI workflow](https://github.com/mrclrchtr/devkit/blob/main/.github/workflows/ci.yml) reads all four. |
+| [`release plan`](release.md) | Text on stdout. When set, `GITHUB_OUTPUT` receives `mode`, `sha`, `version` and `unit`. |
 | [`land stats`](land.md#devkit-land-stats), [`doctor`](doctor.md), [`commit-msg`](commits.md), [`docs links`](docs-links.md) | Text reports or diagnostics. |
 | [`github run failures`](github.md#devkit-github-run-failures) | Text excerpts from failed jobs. |
 | [`release prepare`, `release create`, `release publish`](release.md) | Text describing release steps. |
