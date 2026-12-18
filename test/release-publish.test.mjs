@@ -230,7 +230,7 @@ describe("devkit release publish", () => {
           "packages/b/README.md": "# b\n\n[Contributing](../../CONTRIBUTING.md)\n",
         },
         null,
-        /The tarball of b is broken:\n {2}README\.md:3: \.\.\/\.\.\/CONTRIBUTING\.md is not in the tarball; ship it or link an absolute URL/,
+        /The tarball of b is broken:\n {2}README\.md:3: \.\.\/\.\.\/CONTRIBUTING\.md is not in the tarball\. Check whether/,
       ),
     );
 

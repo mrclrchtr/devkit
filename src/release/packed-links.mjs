@@ -44,7 +44,7 @@ export function packedLinkProblems(entries, read) {
         : posix.normalize(posix.join(posix.dirname(file), path)).replace(/\/+$/, "");
       if (resolved !== null && paths.has(resolved)) continue;
       problems.push(
-        `${name}:${line}: ${target} is not in the tarball; ship it or link an absolute URL`,
+        `${name}:${line}: ${target} is not in the tarball. Check whether the file should be included, the relative link is incorrect, or an absolute URL is appropriate.`,
       );
     }
   }

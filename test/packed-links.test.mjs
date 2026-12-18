@@ -28,10 +28,12 @@ describe("packedLinkProblems", () => {
       "package/docs/guide.md": "[repo](../../README.md) [bad](a%zz.md)\n",
     });
 
+    const guidance =
+      "Check whether the file should be included, the relative link is incorrect, or an absolute URL is appropriate.";
     assert.deepEqual(problems, [
-      "README.md:1: CONTRIBUTING.md is not in the tarball; ship it or link an absolute URL",
-      "README.md:3: /assets/logo.png is not in the tarball; ship it or link an absolute URL",
-      "docs/guide.md:1: ../../README.md is not in the tarball; ship it or link an absolute URL",
+      `README.md:1: CONTRIBUTING.md is not in the tarball. ${guidance}`,
+      `README.md:3: /assets/logo.png is not in the tarball. ${guidance}`,
+      `docs/guide.md:1: ../../README.md is not in the tarball. ${guidance}`,
       "docs/guide.md:1: a%zz.md is not a valid link; write % as %25",
     ]);
   });
