@@ -277,6 +277,46 @@ These are single wall-clock samples, not Land durations or a speed estimate.
 The failure stopped the full run early. No saving was observed in the passing
 pair. The second pair falsifies selection by the landing diff alone.
 
+### Warm Terraform cache
+
+**The full check passed with a stale Terraform result.** At `5137542`,
+only the assertion added for the experiment above read the report. This
+demonstrates a risk for undeclared inputs, not an existing dependency on
+that title.
+
+Use a disposable clone on macOS arm64 with mise 2026.12.10, hk 2.16.0,
+Pkl 0.33.1, Bun 1.4.6-canary.1 (e13b16bc7), Node 26.15.0, OpenTofu 1.13.11
+and the locked GitHub provider 6.13.0. Install dependencies with
+`bun install --frozen-lockfile`. Commit the assertion above as the base.
+Keep the same checkout and cache directory throughout:
+
+```bash
+export CI=false HK_CACHE=1 HK_CACHE_DIR="$(mktemp -d)"
+mise exec -- hk config dump  # verify cache_dir and empty skip lists
+HK_CACHE=0 mise exec -- hk check --all --quiet -S terraform
+mise exec -- hk check --all --quiet
+```
+
+The focused check passed (exit 0). During warm-up, a debug log showed
+`$ bun run --silent terraform:check`, but inherited debug logging broke
+an unrelated hook baseline test. The full check passed without file
+logging. Repeat the last command for each row below. For both passing
+rows, also repeat with `-v` instead of `--quiet` and `HK_QUIET` unset to
+see hk's decision. Commit each edit separately.
+
+| Tree | HK_CACHE | Exit | Terraform evidence |
+| --- | --- | --- | --- |
+| Unchanged base | 1 | 0 | `passed before, unchanged` |
+| Change only the title to `# Local checks across worktrees` | 1 | 0 | `passed before, unchanged` |
+| Same title commit | 0 | 1 | `main_only_moves_forward`: `Unexpected report title.` |
+| Also prepend a comment to `infra/env/prod/tests/github.tftest.hcl` | 1 | 1 | Same assertion failed |
+
+Both failures reported three passes and one failure. Changing the test
+file invalidated the result because it matches `infra/**`; changing the
+report did not. Review new file reads against `cache_inputs` before relying
+on reuse. If the inputs cannot be bounded, evaluate disabling the step's
+cache separately. This does not justify omitting Terraform in #111.
+
 ### How long would a review last?
 
 Keep the report-only candidate test above separate from review validity.
