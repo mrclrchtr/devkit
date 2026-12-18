@@ -195,7 +195,7 @@ function snapshot(directory, current, self) {
  * Take the lock at `path`, waiting while a live process holds it; take over the
  * lock of a process that no longer runs. Returns the phase reporter and release function.
  */
-export async function acquireLandLock(path, { branch, worktree, timeout }, log) {
+export async function acquireLandLock(path, { branch, worktree, timeout, onWait }, log) {
   const directory = path + ".status";
   const holder = {
     id: randomUUID(),
@@ -220,7 +220,10 @@ export async function acquireLandLock(path, { branch, worktree, timeout }, log) 
         removeStale(path, current);
         continue;
       }
-      if (!waitedFor) phase("waiting");
+      if (!waitedFor) {
+        phase("waiting");
+        onWait?.();
+      }
       const status = snapshot(directory, current, holder.id);
       const waited = Date.now() - started;
       const minutes = Math.floor(waited / 60_000);

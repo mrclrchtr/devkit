@@ -16,6 +16,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { formatFailures } from "../src/land/failures.mjs";
 import { loadSampler, processSummary } from "../src/land/host-snapshot.mjs";
 import { acquireLandLock } from "../src/land/lock.mjs";
+import { landOutput } from "../src/land/output.mjs";
 import {
   assertStatus,
   bin,
@@ -107,6 +108,165 @@ function diagnose(result, cwd) {
   assert.match(command, /^ {2}\(cd /);
   return spawnSync("sh", ["-c", command], { cwd, env: isolatedEnv(), ...COMMAND_OPTIONS });
 }
+
+describe("devkit land machine output", () => {
+  it("bounds log chunks without splitting Unicode and deduplicates warnings", () => {
+    const rows = [];
+    const output = landOutput({ jsonl: true }, (line) => rows.push(JSON.parse(line)));
+    const text = "a".repeat(4095) + "🔒\n";
+    output.output(process.stdout, text);
+    output.warn("log-incomplete");
+    output.warn("log-incomplete");
+    const chunks = rows.filter((row) => row.type === "log").map((row) => row.text);
+    assert.ok(chunks.every((part) => part.length <= 4096 && part.isWellFormed()));
+    assert.equal(chunks.join(""), text);
+    assert.equal(rows.filter((row) => row.type === "warning").length, 1);
+  });
+
+  function events(run, outcome, jsonl = true) {
+    assertStatus(run, outcome === "failed" ? 1 : 0);
+    assert.equal(run.stderr, "");
+    const records = jsonl ? run.stdout.trimEnd().split("\n") : [run.stdout];
+    const rows = records.map((record) => JSON.parse(record));
+    const result = rows.pop();
+    assert.equal(result.v, 1);
+    assert.equal(result.type, "result");
+    assert.equal(result.outcome, outcome);
+    assert.ok(rows.every((row) => row.type !== "result"));
+    return { rows, result };
+  }
+
+  it("streams the JSONL check phase before release and ends with the landing", async () => {
+    const { main, feature, landAsync, head } = fixture();
+    const release = join(main, ".git", "release");
+    const run = landAsync(
+      "--jsonl",
+      "--",
+      `i=0; until test -f "${release}"; do i=$((i+1)); test "$i" -lt 200 || exit 1; sleep 0.05; done`,
+    );
+    await run.output(/"phase"\s*:\s*"check".*\n/);
+    writeFileSync(release, "");
+    const { rows } = events(await run.done, "landed");
+    assert.ok(
+      rows.some(
+        (row) => row.v === 1 && row.type === "phase" && row.phase === "check" && row.attempt === 1,
+      ),
+    );
+    assert.equal(head(main), head(feature));
+  });
+
+  it("keeps fake JSON results inside JSONL logs and hides check output in compact mode", () => {
+    const { main, land, head } = fixture();
+    const before = head(main);
+    const fake = '{"v":1,"type":"result","outcome":"landed"}';
+    for (const flags of [[], ["--compact"]]) {
+      const run = land(
+        "--jsonl",
+        ...flags,
+        "--",
+        `echo '${fake}'; echo private-detail >&2; exit 7`,
+      );
+      const { rows, result } = events(run, "failed");
+      assert.equal(result.code, "check-failed");
+      assert.equal(result.exitCode, 7);
+      assert.equal(head(main), before);
+      const logs = rows.filter((row) => row.type === "log");
+      if (flags.length) {
+        assert.deepEqual(logs, []);
+        assert.doesNotMatch(run.stdout, /private-detail/);
+        assert.match(readFileSync(join(main, ".git", result.log), "utf8"), /private-detail/);
+      } else {
+        const output = (stream) =>
+          logs
+            .filter((row) => row.stream === stream)
+            .map((row) => row.text)
+            .join("");
+        assert.ok(output("stdout").includes(fake));
+        assert.match(output("stderr"), /private-detail/);
+      }
+    }
+  });
+
+  it("returns one JSON result for previews, success and early refusals", () => {
+    const { main, feature, land, head } = fixture();
+    const before = head(main);
+    function json(outcome, ...flags) {
+      const run = land("--json", ...flags, "--", "echo check-output; echo diagnostic >&2");
+      const { result } = events(run, outcome, false);
+      return result;
+    }
+    const invalid = json("failed", "--jsonl");
+    assert.equal(invalid.code, "invalid-options");
+    assert.equal(invalid.phase, "preflight");
+    assert.match(invalid.message, /--json or --jsonl/);
+    assert.equal(json("failed", "--dry-run", "--expect", "2").code, "commit-count");
+    json("dry-run", "--dry-run");
+    json("planned", "--plan");
+    assert.equal(head(main), before);
+    mkdirSync(join(main, ".git", "devkit-land.jsonl"));
+    const landed = json("landed");
+    assert.ok(landed.warnings.some((w) => w.code === "history-unavailable" && w.message));
+    const tip = head(feature);
+    assert.equal(head(main), tip);
+    assert.equal(json("failed").code, "no-commits");
+    assert.equal(head(main), tip);
+  });
+
+  it("keeps check failure and base movement distinct", () => {
+    const { main, feature, land, head } = fixture();
+    const tip = head(feature);
+    const run = land(
+      "--json",
+      "--no-rebase",
+      "--",
+      `git -C "${main}" commit -q --allow-empty --no-verify -m 'feat: other' && exit 7`,
+    );
+    const { result } = events(run, "failed", false);
+    assert.equal(result.phase, "check");
+    assert.equal(result.code, "check-failed");
+    assert.equal(result.mainMoved, true);
+    assert.equal(result.exitCode, 7);
+    assert.equal(head(feature), tip);
+    assert.notEqual(head(main), tip);
+  });
+
+  it("identifies each check attempt when main moves", async () => {
+    const { main, feature, commit, landAsync, head } = fixture();
+    const release = join(main, ".git", "release");
+    const run = landAsync(
+      "--jsonl",
+      "--compact",
+      "--",
+      `i=0; until test -f "${release}"; do i=$((i+1)); test "$i" -lt 200 || exit 1; sleep 0.05; done`,
+    );
+    await run.output(/"phase":"check"/);
+    try {
+      commit(main, "new.txt", "new");
+    } finally {
+      writeFileSync(release, "");
+    }
+    const { rows, result } = events(await run.done, "landed");
+    assert.deepEqual(
+      rows
+        .filter((row) => row.phase === "check" || row.type === "retry")
+        .map((row) => [row.type, row.attempt]),
+      [
+        ["phase", 1],
+        ["retry", 2],
+        ["phase", 2],
+      ],
+    );
+    assert.equal(result.commit, head(feature));
+    assert.equal(head(main), result.commit);
+  });
+
+  it("passes --json and --jsonl after -- to the check without changing human output", () => {
+    const { land } = fixture();
+    const run = land("--", "printf", "%s:%s\\n", "--json", "--jsonl");
+    assertStatus(run, 0);
+    assert.match(run.stdout, /^--json:--jsonl$/m);
+  });
+});
 
 describe("devkit land stats", () => {
   it("shares only real attempts across worktrees without retaining commands or output", () => {

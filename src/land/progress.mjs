@@ -8,10 +8,11 @@ import { closeSync, fstatSync, openSync, readSync, rmSync } from "node:fs";
 import { join } from "node:path";
 
 import { isSafeNotice, notice, PROGRESS_ENV } from "../capacity/progress.mjs";
+import { landWarning } from "./output.mjs";
 
 const MAX_PENDING_BYTES = 8192;
 
-export function openLandProgress(common, log) {
+export function openLandProgress(common, log, reporter) {
   const path = join(common, `devkit-land-progress-${randomUUID()}.tmp`);
   try {
     return {
@@ -20,9 +21,12 @@ export function openLandProgress(common, log) {
       offset: 0,
       pending: Buffer.alloc(0),
       log,
+      reporter,
     };
   } catch (error) {
-    console.warn(
+    landWarning(
+      reporter,
+      "progress-unavailable",
       `! Cannot create the land progress path (${error.code}); capacity notices from a buffered check may wait until it ends. Land result unchanged. Check Git common directory permissions.`,
     );
     return undefined;
@@ -78,7 +82,9 @@ export function closeLandProgress(progress) {
   try {
     rmSync(progress.path, { force: true });
   } catch (error) {
-    console.warn(
+    landWarning(
+      progress.reporter,
+      "progress-cleanup",
       `! Cannot remove the land progress path (${error.code}); Land result unchanged. Remove ${progress.path} if it remains.`,
     );
   }

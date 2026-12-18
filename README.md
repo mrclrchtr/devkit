@@ -185,6 +185,10 @@ pnpm exec devkit worktree remove <N>
 
 ## Commands
 
+Where supported, `--json` prints one final JSON document, `--jsonl` streams
+one JSON event per line, and `--compact` suppresses check logs without hiding
+progress or the result. See each command's `--help` for available options.
+
 | Command | Purpose |
 | --- | --- |
 | [`devkit doctor`](docs/reference/doctor.md) | Diagnose local configuration, tools, hooks and GitHub authentication. |

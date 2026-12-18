@@ -29,8 +29,11 @@ export function assertMain(expected) {
 export function assertMergeReady(target) {
   for (const ref of ["MERGE_HEAD", "CHERRY_PICK_HEAD"]) {
     if (runGit(["-C", target, "rev-parse", "--verify", "-q", ref]).status === 0) {
-      throw new Error(
-        `${ref} exists in ${target}; main unchanged. Finish or abort the operation before landing.`,
+      throw Object.assign(
+        new Error(
+          `${ref} exists in ${target}; main unchanged. Finish or abort the operation before landing.`,
+        ),
+        { failure: { code: "merge-in-progress" } },
       );
     }
   }
@@ -45,8 +48,11 @@ export function assertMergeReady(target) {
       "merge.verifySignatures",
     ]) !== "false"
   ) {
-    throw new Error(
-      "Guarded landing cannot enforce merge.verifySignatures; main unchanged. Rebase manually to remove any copies, then run all checks inside land without --no-rebase for Git signature verification.",
+    throw Object.assign(
+      new Error(
+        "Guarded landing cannot enforce merge.verifySignatures; main unchanged. Rebase manually to remove any copies, then run all checks inside land without --no-rebase for Git signature verification.",
+      ),
+      { failure: { code: "merge-signatures" } },
     );
   }
 }

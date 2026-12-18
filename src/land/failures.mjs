@@ -11,6 +11,8 @@ import {
 import { basename, join } from "node:path";
 import { stripVTControlCharacters } from "node:util";
 
+import { landWarning } from "./output.mjs";
+
 const MAX_REPORT = 256 * 1024;
 const MAX_SUMMARY = 1500;
 
@@ -91,7 +93,7 @@ export function formatFailures(steps, report, locations) {
 
 // Collect hk headers without holding the entire log in memory. Each pipe
 // can split a line independently, even in the middle of an ANSI sequence.
-export function checkEvidence(common, env, compact) {
+export function checkEvidence(common, env, compact, reporter) {
   const steps = new Set();
   const pending = new Map();
   let directory;
@@ -105,7 +107,9 @@ export function checkEvidence(common, env, compact) {
     env.DEVKIT_LAND_FAILURE_REPORT = join(directory, "failures.json");
   } catch (error) {
     log = undefined;
-    console.warn(
+    landWarning(
+      reporter,
+      "log-unavailable",
       `! Cannot open check log (${error.code}); streaming instead. Check Git directory permissions. Land result unchanged.`,
     );
   }
@@ -124,12 +128,15 @@ export function checkEvidence(common, env, compact) {
         writeFileSync(fd, chunk);
       } catch (error) {
         log = undefined;
-        console.warn(
+        landWarning(
+          reporter,
+          "log-incomplete",
           `! Check log incomplete (${error.code}); streaming instead. Check disk space. Land result unchanged.`,
         );
       }
     }
-    if (!compact || !log) target.write(chunk);
+    if (reporter) reporter.output(target, chunk);
+    else if (!compact || !log) target.write(chunk);
     const lines = ((pending.get(target) ?? "") + chunk).split("\n");
     pending.set(target, lines.pop().slice(0, 513));
     for (const line of lines) header(line);
@@ -145,6 +152,13 @@ export function checkEvidence(common, env, compact) {
       for (const line of pending.values()) header(line);
       const path = env.DEVKIT_LAND_FAILURE_REPORT;
       const report = path && readReport(path);
+      if (reporter) {
+        if (report === null) reporter.warn("invalid-report");
+        return {
+          ...(fd !== undefined ? { log: join(basename(directory), "check.log") } : {}),
+          ...(report ? { report: join(basename(directory), "failures.json") } : {}),
+        };
+      }
       const locations = [];
       // Keep unusually long or unsafe checkout names out of the summary.
       const display = (file) =>
@@ -157,7 +171,9 @@ export function checkEvidence(common, env, compact) {
       if (log) locations.push(`Full log: ${display(log)}`);
       return formatFailures(steps, report, locations);
     } catch (error) {
-      console.warn(
+      landWarning(
+        reporter,
+        "diagnostics-unavailable",
         `! Cannot finalize check diagnostics (${error.code}); inspect ${directory}. Land result unchanged.`,
       );
       return [];

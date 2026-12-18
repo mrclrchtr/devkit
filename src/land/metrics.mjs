@@ -2,6 +2,8 @@ import { randomUUID } from "node:crypto";
 import { closeSync, fstatSync, openSync, readSync, rmSync } from "node:fs";
 import { join } from "node:path";
 
+import { landWarning } from "./output.mjs";
+
 export function isMetric(value) {
   return (
     typeof value?.name === "string" &&
@@ -12,29 +14,31 @@ export function isMetric(value) {
   );
 }
 
-function warn(action, reason) {
-  console.warn(
+function warn(reporter, action, reason) {
+  landWarning(
+    reporter,
+    "metrics-unavailable",
     `! Cannot ${action} land metrics (${reason}); land result unchanged. Check the report size and Git common directory permissions.`,
   );
 }
 
-export function openMetrics(common) {
+export function openMetrics(common, reporter) {
   try {
     // Keep the original descriptor: never follow a replacement path after the check.
     const path = join(common, `devkit-land-${randomUUID()}.tmp`);
-    return { path, fd: openSync(path, "wx+", 0o600) };
+    return { path, reporter, fd: openSync(path, "wx+", 0o600) };
   } catch (error) {
-    warn("create", error.code);
+    warn(reporter, "create", error.code);
     return undefined;
   }
 }
 
-export function collectMetrics({ path, fd }) {
+export function collectMetrics({ path, fd, reporter }) {
   try {
     const { size } = fstatSync(fd);
     if (!size) return undefined;
     if (size > 256 * 1024) {
-      warn("read", "over 256 KiB");
+      warn(reporter, "read", "over 256 KiB");
       return undefined;
     }
     const buffer = Buffer.alloc(size);
@@ -53,18 +57,18 @@ export function collectMetrics({ path, fd }) {
     }
     return metrics;
   } catch (error) {
-    warn("read", error.code);
+    warn(reporter, "read", error.code);
     return undefined;
   } finally {
     try {
       closeSync(fd);
     } catch (error) {
-      warn("close", error.code);
+      warn(reporter, "close", error.code);
     }
     try {
       rmSync(path, { force: true });
     } catch (error) {
-      warn("remove", error.code);
+      warn(reporter, "remove", error.code);
     }
   }
 }

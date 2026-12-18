@@ -4,13 +4,14 @@ import { join } from "node:path";
 import { git } from "../git.mjs";
 import { plural } from "../text.mjs";
 import { isMetric } from "./metrics.mjs";
+import { landWarning } from "./output.mjs";
 
 export const USAGE = "Usage: devkit land stats [--days <n>]";
 const HISTORY = "devkit-land.jsonl";
 
 const seconds = (ms) => `${(ms / 1000).toFixed(3)}s`;
 
-export function recordLand(common, stats, started) {
+export function recordLand(common, stats, started, reporter) {
   const entry = {
     ...stats,
     finished: Date.now(),
@@ -20,7 +21,9 @@ export function recordLand(common, stats, started) {
     // One append per invocation: preflight failures can overlap a lock holder.
     appendFileSync(join(common, HISTORY), `${JSON.stringify(entry)}\n`, { mode: 0o600 });
   } catch (error) {
-    console.warn(
+    landWarning(
+      reporter,
+      "history-unavailable",
       `! Cannot append ${HISTORY} (${error.code}); land result unchanged. Check Git common directory permissions and free space.`,
     );
   }

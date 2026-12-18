@@ -74,12 +74,18 @@ export async function runStep(command, args, options) {
     Math.min(timeoutMs, MAX_DELAY_MS),
   );
   let output = "";
-  const collect = (target) => (chunk) => {
-    if (onOutput) onOutput(target, chunk);
-    else output = (output + chunk).slice(-KEPT_OUTPUT);
+  const collect = (target, source) => (chunk) => {
+    if (onOutput) {
+      onOutput(target, chunk);
+      // A slow JSONL consumer must not buffer an entire check in memory.
+      if (options.streamLogs && process.stdout.writableNeedDrain) {
+        source.pause();
+        process.stdout.once("drain", () => source.resume());
+      }
+    } else output = (output + chunk).slice(-KEPT_OUTPUT);
   };
-  child.stdout.setEncoding("utf8").on("data", collect(process.stdout));
-  child.stderr.setEncoding("utf8").on("data", collect(process.stderr));
+  child.stdout.setEncoding("utf8").on("data", collect(process.stdout, child.stdout));
+  child.stderr.setEncoding("utf8").on("data", collect(process.stderr, child.stderr));
 
   // `close` waits until every process that holds the output pipes has exited,
   // so the escalation also reaches those that ignore SIGTERM.

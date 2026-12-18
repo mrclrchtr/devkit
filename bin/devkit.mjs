@@ -92,6 +92,8 @@ const COMMANDS = {
   --each <command>   Run a command after each rebased commit.
   --no-rebase        Require current main and stop if it moves. Incompatible with --each.
   --allow-undo       Permit intentional reversals of recent main commits.
+  --json             Print the final result as JSON.
+  --jsonl            Stream progress, check logs and the result as JSON Lines.
   --compact          Keep check output in a log instead of streaming it.
   --retries <n>      Retry if main prevents fast-forward (default 1, none with --no-rebase).
   --timeout <min>    Limit each step in minutes.

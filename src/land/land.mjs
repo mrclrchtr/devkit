@@ -88,6 +88,7 @@ import {
 import { hostSnapshot, loadSampler } from "./host-snapshot.mjs";
 import { acquireLandLock } from "./lock.mjs";
 import { collectMetrics, openMetrics } from "./metrics.mjs";
+import { landOutput } from "./output.mjs";
 import { closeLandProgress, openLandProgress, relayLandProgress } from "./progress.mjs";
 import { undoneBaseCommits } from "./revert-guard.mjs";
 import { recordLand } from "./stats.mjs";
@@ -98,7 +99,7 @@ const DEFAULT_TIMEOUT_MINUTES = 15;
 const MAX_REVERSED_FILES = 20;
 
 export const USAGE =
-  'Usage: devkit land [--plan | --dry-run] [--expect <n>] [--no-rebase] [--each "<command>"] [--allow-undo] [--compact] [--retries <n>] [--timeout <min>] [-- <check command...>]';
+  'Usage: devkit land [--plan | --dry-run] [--expect <n>] [--no-rebase] [--each "<command>"] [--allow-undo] [--json | --jsonl] [--compact] [--retries <n>] [--timeout <min>] [-- <check command...>]';
 
 function parse(argv) {
   const separator = argv.indexOf("--");
@@ -114,6 +115,8 @@ function parse(argv) {
         expect: { type: "string" },
         each: { type: "string" },
         "allow-undo": { type: "boolean", default: false },
+        json: { type: "boolean" },
+        jsonl: { type: "boolean" },
         compact: { type: "boolean" },
         retries: { type: "string", default: "1" },
         timeout: { type: "string" },
@@ -123,6 +126,10 @@ function parse(argv) {
     }));
   } catch (error) {
     throw new Error(`${error.message}\n${USAGE}`, { cause: error });
+  }
+  if (values.json && values.jsonl) {
+    const message = "Choose either --json or --jsonl; main unchanged.";
+    throw Object.assign(new Error(message), { failure: { message } });
   }
   if (values.plan && values["dry-run"]) {
     throw new Error(`Choose either --plan or --dry-run; ${MAIN} unchanged.\n${USAGE}`);
@@ -153,6 +160,8 @@ function parse(argv) {
     retries: Number(values.retries),
     timeout: values.timeout === undefined ? undefined : Number(values.timeout),
     compact: values.compact,
+    json: values.json,
+    jsonl: values.jsonl,
   };
 }
 
@@ -236,8 +245,11 @@ function assertClean(when, allow) {
       ? ` besides unstaged local-only files of land.allow-dirty in ${CONFIG_FILE}`
       : "";
   const unstage = allow.length > 0 ? ", unstage," : "";
-  throw new Error(
-    `The worktree has uncommitted or untracked files ${when}${scope}; commit${unstage} or remove them first (they may belong to another session). ${MAIN} unchanged.\n${indent(entryLines(root, blocking))}`,
+  throw Object.assign(
+    new Error(
+      `The worktree has uncommitted or untracked files ${when}${scope}; commit${unstage} or remove them first (they may belong to another session). ${MAIN} unchanged.\n${indent(entryLines(root, blocking))}`,
+    ),
+    { failure: { code: "dirty-worktree" } },
   );
 }
 
@@ -440,7 +452,7 @@ function checkDiagnosis(args, { checked, mainBase, cwd }, contextLines) {
 
 // The pipes hide the terminal from the check, so a terminal run keeps
 // its colors through FORCE_COLOR.
-async function runCheck({ check, compact, timeout, metrics }, context, log) {
+async function runCheck({ check, compact, timeout, metrics, reporter }, context, log) {
   const shell = check.length === 1;
   const env = { ...process.env };
   env.DEVKIT_LAND_ACTIVE = "1";
@@ -448,13 +460,13 @@ async function runCheck({ check, compact, timeout, metrics }, context, log) {
   if (metrics) env.DEVKIT_LAND_METRICS_FILE = metrics.path;
   // Do not let an inherited path hide the check's notices from land.
   delete env[PROGRESS_ENV];
-  const progress = openLandProgress(context.common, log);
+  const progress = openLandProgress(context.common, log, reporter);
   if (progress) env[PROGRESS_ENV] = progress.path;
   // Windows reports zeroes rather than a load average.
   const load = process.platform === "win32" ? null : loadSampler();
   const timer = load ? setInterval(load.sample, 5_000).unref() : undefined;
   const relay = progress ? setInterval(() => relayLandProgress(progress), 100).unref() : undefined;
-  const evidence = checkEvidence(context.common, env, compact);
+  const evidence = checkEvidence(context.common, env, compact, reporter);
   let result;
   let summary;
   try {
@@ -464,6 +476,7 @@ async function runCheck({ check, compact, timeout, metrics }, context, log) {
       stdin: "inherit",
       env,
       onOutput: evidence.output,
+      streamLogs: reporter?.logs,
     });
   } finally {
     summary = evidence.finish(
@@ -475,6 +488,18 @@ async function runCheck({ check, compact, timeout, metrics }, context, log) {
   }
   const stopped = stopReason(result, `${timeout} min`);
   if (result.error || stopped || result.status !== 0) {
+    if (reporter) {
+      const code = result.error
+        ? "check-start"
+        : result.timedOut
+          ? "check-timeout"
+          : stopped
+            ? "check-interrupted"
+            : "check-failed";
+      throw Object.assign(new Error(code), {
+        failure: { code, exitCode: result.status, signal: result.signal, ...summary },
+      });
+    }
     const headline = result.error
       ? `Check could not start: ${result.error.message}; ${MAIN} unchanged.`
       : stopped
@@ -568,6 +593,7 @@ async function rebaseCheckAndFastForward(options, log, attemptStats) {
   function begin(phase) {
     attemptStats.outcome = phase;
     options.phase(phase);
+    options.reporter?.event("phase", { phase, attempt: attempt + 1 });
   }
   // A retry rebases again; name each small reverted commit only once.
   const noticed = new Set();
@@ -582,12 +608,17 @@ async function rebaseCheckAndFastForward(options, log, attemptStats) {
         assertMain(guardedBase);
       } catch (moved) {
         const detail = error.message.replace(/main( and this branch)? unchanged/, "nothing landed");
-        throw new Error(`${moved.message}\n${detail}`, { cause: moved });
+        throw Object.assign(new Error(`${moved.message}\n${detail}`, { cause: moved }), {
+          failure: error.failure,
+        });
       }
     }
     throw error;
   }
-  for (let attempt = 0; ; attempt++) {
+  let attempt = 0;
+  for (; ; attempt++) {
+    attemptStats.outcome = "validate";
+    options.reporter?.event("phase", { phase: "validate", attempt: attempt + 1 });
     if (base) assertMain(base);
     guardedBase = base ?? (expected ? currentMain() : undefined);
     if (expected) {
@@ -636,6 +667,7 @@ async function rebaseCheckAndFastForward(options, log, attemptStats) {
       }
       const fresh = undone.noticed.filter(({ entry }) => !noticed.has(entry));
       if (fresh.length > 0) {
+        options.reporter?.warn("possible-revert");
         log(
           [
             `! The branch reverses all lines of these recent commits on ${MAIN}; read why they were made (git show <sha>) and keep the revert only if it is intended:`,
@@ -707,13 +739,19 @@ async function rebaseCheckAndFastForward(options, log, attemptStats) {
     let merge;
     try {
       merge = guardedBase
-        ? await fastForward(target, guardedBase, checked, log)
+        ? await fastForward(
+            target,
+            guardedBase,
+            checked,
+            options.reporter ? () => options.reporter.warn("post-merge-failed") : log,
+          )
         : runGit(["-C", target, "merge", "--ff-only", checked]);
     } catch (error) {
       if (!expected || !(error instanceof MainMovedError)) throw error;
     }
     if (merge?.status === 0) {
       attemptStats.outcome = "landed";
+      if (options.reporter) options.reporter.commit = checked;
       return closedIssues(messages.split("\0"));
     }
     if (
@@ -731,6 +769,7 @@ async function rebaseCheckAndFastForward(options, log, attemptStats) {
         `${MAIN} did not fast-forward: ${moved}\nThe checked commit lacks them, so this branch is not landed${retries > 0 ? ` after ${retries === 1 ? "1 retry" : `${retries} retries`}` : ""}. Run land again.`,
       );
     }
+    options.reporter?.event("retry", { reason: "main-moved", attempt: attempt + 2 });
     log(`→ ${moved}\n→ retry ${attempt + 1} of ${retries}: rebase and check again`);
   }
 }
@@ -742,7 +781,7 @@ async function rebaseCheckAndFastForward(options, log, attemptStats) {
  * changes no file; a ref update that names the old commit leaves a branch that
  * moved meanwhile alone.
  */
-function returnToWorktreeBranch(landed, log) {
+function returnToWorktreeBranch(landed, log, reporter) {
   const stay = `the worktree stays on ${landed}`;
   /** @type {string | null} */
   let own = null;
@@ -758,12 +797,14 @@ function returnToWorktreeBranch(landed, log) {
     if (old) {
       const elsewhere = worktrees.find((worktree) => worktree.branch === own);
       if (elsewhere) {
+        reporter?.warn("worktree-branch-busy");
         log(
           `! The Worktree Branch ${own} is checked out in ${elsewhere.path}; ${stay}. Switch that worktree to another branch, then run git switch ${own} here.`,
         );
         return;
       }
       if (runGit(["merge-base", "--is-ancestor", old, landedCommit]).status !== 0) {
+        reporter?.warn("worktree-branch-diverged");
         log(
           `! The Worktree Branch ${own} has commits that ${MAIN} lacks, so land leaves it; ${stay}. Land or move them, then run git switch ${own}.`,
         );
@@ -778,6 +819,7 @@ function returnToWorktreeBranch(landed, log) {
       throw new Error(tail(`${switched.stdout}\n${switched.stderr}`, 20));
     }
   } catch (error) {
+    reporter?.warn("worktree-switch-failed");
     const name = own ?? "<repository>-wtN";
     log(
       `! Could not switch to the Worktree Branch ${name}${moved ? `, which now points at ${MAIN}` : ""}; ${MAIN} is landed, ${stay}. Fix the cause, then run git switch ${name}.\n${indent(error.message)}`,
@@ -788,12 +830,14 @@ function returnToWorktreeBranch(landed, log) {
   // `git branch -d` compares a branch that tracks a remote one with its
   // upstream, which lacks the rebased commits, so land checks `main` itself.
   if (runGit(["merge-base", "--is-ancestor", landed, MAIN]).status !== 0) {
+    reporter?.warn("branch-kept");
     log(`! ${landed} has commits that ${MAIN} lacks, so land keeps it; land them, then delete it.`);
     return;
   }
   const deleted = runGit(["branch", "-D", landed]);
   if (deleted.status === 0) log(`→ deleted ${landed}, which ${MAIN} contains`);
   else {
+    reporter?.warn("branch-delete-failed");
     log(
       `! Could not delete ${landed}; delete it with git branch -D ${landed}.\n${indent(tail(deleted.stderr, 20))}`,
     );
@@ -830,35 +874,74 @@ function sharedConfigDamage(common) {
   return damage;
 }
 
-function checkCommits(log) {
+function refusal(code, message) {
+  return Object.assign(new Error(message), { failure: { code } });
+}
+
+function checkCommits(log, reporter) {
   const { rejected } = rejectedMessages([`${MAIN}..HEAD`]);
   if (rejected.length > 0) {
-    throw new Error(
+    throw refusal(
+      "commit-message",
       `The commit-msg hook rejects these messages; reword them (git rebase -i ${MAIN}) and run land again. ${MAIN} unchanged.\n${rejected.join("\n")}`,
     );
   }
   const prePush = prePushResult(MAIN, "HEAD");
   if (prePush.failure) {
-    throw new Error(
+    throw refusal(
+      "pre-push",
       `The pre-push hook rejects the commits; fix the commits that it names (git rebase -i ${MAIN}), rotate a leaked secret, and run land again. ${MAIN} unchanged.\n${prePush.failure}`,
     );
   }
-  if (prePush.skipped) log(`! ${prePush.skipped}`);
+  if (prePush.skipped) {
+    reporter?.warn("pre-push-skipped");
+    log(`! ${prePush.skipped}`);
+  }
   const unitWarning = breakingAcrossUnits(MAIN, "HEAD");
-  if (unitWarning) log(`! ${unitWarning}`);
+  if (unitWarning) {
+    reporter?.warn("breaking-across-units");
+    log(`! ${unitWarning}`);
+  }
 }
 
 export async function land(argv, log = console.log) {
   const started = performance.now();
-  const options = parse(argv);
+  let reporter;
+  const stats = { outcome: "invalid-options" };
+  try {
+    const options = parse(argv);
+    reporter = landOutput(options, log);
+    stats.outcome = "preflight";
+    reporter?.event("phase", { phase: "preflight" });
+    await execute({ ...options, reporter }, reporter ? () => {} : log, stats, started);
+    reporter?.finish({
+      outcome: options.dryRun ? "dry-run" : options.plan ? "planned" : "landed",
+      commit: reporter.commit,
+    });
+  } catch (error) {
+    if (stats.outcome === "invalid-options") {
+      // Parsing failed before we had values. Only look at Land's own flags.
+      const separator = argv.indexOf("--");
+      const flags = separator < 0 ? argv : argv.slice(0, separator);
+      reporter = landOutput(
+        { json: flags.includes("--json"), jsonl: flags.includes("--jsonl"), compact: true },
+        log,
+      );
+    }
+    if (!reporter) throw error;
+    process.exitCode = 1;
+    reporter.fail(stats.outcome, error.failure, stats.mainMoved);
+  }
+}
+
+async function execute(options, log, stats, started) {
   const common = git(["rev-parse", "--path-format=absolute", "--git-common-dir"]);
-  const stats = {
-    outcome: "preflight",
+  Object.assign(stats, {
     mainMoved: false,
     selection: options.check ? "override" : "configured",
     checksMs: [],
     lockMs: null,
-  };
+  });
   try {
     await runLand(options, log, common, stats);
   } catch (error) {
@@ -868,7 +951,7 @@ export async function land(argv, log = console.log) {
     }
     throw error;
   } finally {
-    if (!options.plan && !options.dryRun) log(recordLand(common, stats, started));
+    if (!options.plan && !options.dryRun) log(recordLand(common, stats, started, options.reporter));
   }
 }
 
@@ -876,7 +959,8 @@ async function runLand(options, log, common, stats) {
   const defaults = loadConfig().land;
   const check = options.check ?? [defaults.check];
   if (!check[0]?.trim()) {
-    throw new Error(
+    throw refusal(
+      "check-required",
       `A non-empty check is required; ${MAIN} unchanged. Set land.check in ${CONFIG_FILE} or pass a command after --.\n${USAGE}`,
     );
   }
@@ -885,13 +969,15 @@ async function runLand(options, log, common, stats) {
   const timeout = options.timeout ?? defaults.timeout ?? DEFAULT_TIMEOUT_MINUTES;
   const branch = git(["branch", "--show-current"]);
   if (!branch || branch === MAIN) {
-    throw new Error(
+    throw refusal(
+      "invalid-branch",
       `Run land on a worktree branch other than ${MAIN}, not ${branch || "a detached HEAD"}.`,
     );
   }
   const damage = sharedConfigDamage(common);
   if (damage.length > 0) {
-    throw new Error(
+    throw refusal(
+      "git-config",
       [
         `The Git config that all worktrees share is damaged, as by a git init that inherited a hook's GIT_DIR; repair it and run land again. ${MAIN} unchanged.`,
         ...damage,
@@ -902,7 +988,7 @@ async function runLand(options, log, common, stats) {
   const worktree = git(["rev-parse", "--show-toplevel"]);
   stats.worktree = basename(worktree);
   const target = worktreeOf(MAIN);
-  if (!target) throw new Error(`No worktree has ${MAIN} checked out.`);
+  if (!target) throw refusal("missing-main", `No worktree has ${MAIN} checked out.`);
   const allow = defaults["allow-dirty"] ?? [];
   const kept = assertClean("before landing", allow);
   if (kept.length > 0) {
@@ -921,7 +1007,7 @@ async function runLand(options, log, common, stats) {
     `${start}..${head}`,
   ]);
   const count = commits ? commits.split("\n").length : 0;
-  if (count === 0) throw new Error(`${branch} has no commits ahead of ${MAIN}.`);
+  if (count === 0) throw refusal("no-commits", `${branch} has no commits ahead of ${MAIN}.`);
   if (options.plan && !base) {
     log(`→ plan: rebase ${branch} for real, but do not fast-forward ${MAIN}.`);
   }
@@ -934,7 +1020,7 @@ async function runLand(options, log, common, stats) {
       expected = reconcile(start, head, expect, count, options.noRebase);
     } catch (error) {
       log(listing);
-      throw error;
+      throw Object.assign(error, { failure: { code: "commit-count" } });
     }
     const labels = (entries) => indent(entries.map(({ label }) => label).join("\n"));
     log(
@@ -954,20 +1040,22 @@ async function runLand(options, log, common, stats) {
   if (base) {
     assertMergeReady(target);
     if (each) {
-      throw new Error(
+      throw refusal(
+        "each-without-rebase",
         "--no-rebase cannot run --each or land.each; main and this branch unchanged. Run all checks inside land without --no-rebase.",
       );
     }
   }
   if (expected) assertMergeReady(target);
-  if (!dryRun) checkCommits(log);
+  if (!dryRun) checkCommits(log, options.reporter);
 
   // Checked before the rebase, so neither it nor the checks run for a landing
   // whose fast-forward would fail. The rebase can only drop paths whose change
   // main already has, so this check may refuse too often but never too rarely.
   const blocking = blockingChanges(target, `${base ?? MAIN}...HEAD`);
   if (blocking.length > 0) {
-    throw new Error(
+    throw refusal(
+      "overlap",
       `Local changes in ${target} overlap files the branch changes, so ${MAIN} cannot fast-forward; ${MAIN} unchanged. ${blockingAdvice(blocking)}`,
     );
   }
@@ -983,23 +1071,34 @@ async function runLand(options, log, common, stats) {
   }
 
   if (process.env.DEVKIT_CAPACITY_ACTIVE === "1") {
-    throw new Error(
+    throw refusal(
+      "capacity-active",
       `Cannot acquire the Land Lock while DEVKIT_CAPACITY_ACTIVE=1 (inside a capacity reservation); ${MAIN} and this branch unchanged. Run land outside the capacity reservation, then run land again.`,
     );
   }
   const lockPath = join(common, "devkit-land.lock");
   stats.outcome = "lock";
+  options.reporter?.event("phase", { phase: "lock" });
   const waiting = performance.now();
   let lock;
   try {
-    lock = await acquireLandLock(lockPath, { branch, worktree, timeout }, log);
+    lock = await acquireLandLock(
+      lockPath,
+      {
+        branch,
+        worktree,
+        timeout,
+        onWait: () => options.reporter?.event("wait", { resource: "land-lock" }),
+      },
+      log,
+    );
   } finally {
     stats.lockMs = Math.round(performance.now() - waiting);
   }
   let issues;
   let metrics;
   try {
-    if (!options.plan) metrics = openMetrics(common);
+    if (!options.plan) metrics = openMetrics(common, options.reporter);
     issues = await rebaseCheckAndFastForward(
       {
         ...options,
@@ -1032,7 +1131,7 @@ async function runLand(options, log, common, stats) {
     return;
   }
   log(`✓ ${MAIN} is at ${git(["rev-parse", "--short", MAIN])}`);
-  returnToWorktreeBranch(branch, log);
+  returnToWorktreeBranch(branch, log, options.reporter);
   if (issues.length > 0) {
     const labels = defaults["remove-labels"] ?? [];
     log(

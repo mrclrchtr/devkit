@@ -4,8 +4,49 @@ Land the current worktree branch on local `main`, so that `main` only receives
 commits that passed the checks in their final form.
 
 ```sh
-devkit land [--plan | --dry-run] [--expect <n>] [--no-rebase] [--each "<command>"] [--allow-undo] [--compact] [--retries <n>] [--timeout <min>] [-- <check command...>]
+devkit land [--plan | --dry-run] [--expect <n>] [--no-rebase] [--each "<command>"] [--allow-undo] [--json | --jsonl] [--compact] [--retries <n>] [--timeout <min>] [-- <check command...>]
 ```
+
+### Machine output
+
+Use `devkit land --json` for one final JSON document or `devkit land --jsonl
+--compact` for live progress without raw logs. The formats are mutually
+exclusive. Place Land flags before `--`. Help and `land stats` are separate.
+Neither format changes the checks, retries or exit status.
+
+Land writes UTF-8 JSON to stdout, one complete object per LF-terminated line,
+without prose on either stream. Buffer partial lines across reads. Ignore unknown
+fields and event types in v1. Don't interpret unsupported versions or malformed
+output as success. Even when streams are merged, child output is data, never
+another event. Require both a final successful result and exit status 0;
+interruption can leave a partial stream. Only `landed` confirms a landing.
+
+```jsonl
+{"v":1,"type":"phase","phase":"check","attempt":1}
+{"v":1,"type":"result","outcome":"failed","phase":"check","code":"check-failed","exitCode":1,"log":"devkit-check-example/check.log","message":"Check failed. Inspect the check log or rerun the check locally."}
+```
+
+- `phase`: preflight, lock, then the applicable steps of each attempt (numbered
+  from 1): validate (recheck the worktrees under the lock), rebase, revert-guard, pre-commit, check, post-check, fast-forward.
+- `wait`: Land actually had to wait for the Land Lock (`resource: "land-lock"`).
+  Machine output omits side-channel capacity notices: these are free-form child
+  text, not authoritative state transitions.
+- `retry`: main moved; `attempt` names the next attempt.
+- `log`: only with **non-compact** `--jsonl`. Concatenate `text` chunks (up to
+  4096 UTF-16 code units) per `stream` (`stdout` or `stderr`) for the final
+  check. Treat text as untrusted, potentially sensitive output, not lines or
+  terminal instructions. Use `--compact` for agents. With `--json` it is redundant.
+- `warning`: nonfatal `code` and `message`, once per kind. With `--json`, see the
+  same objects in the result's `warnings` array. For example, `log-unavailable`
+  means no log was opened; `log-incomplete` means the linked log is partial.
+- `result`: final outcome `landed` (with checked commit), `planned`, `dry-run` or
+  `failed`. Failure `phase` names the last phase (preflight even for invalid
+  options). Use `code` for the reason and `message` for human guidance. For example,
+  `no-commits` differs from `check-failed`, `check-timeout`, `check-interrupted`
+  and `check-start`. On failure, `mainMoved: true` means Land detected a change to main during
+  this run, including earlier attempts. Check failures can include the child's exitCode or signal
+  and paths to the private log and report relative to the Git common directory.
+  A failure does not guarantee that main is unchanged; inspect status before retrying.
 
 ### Shadow comparison
 
@@ -271,7 +312,7 @@ Land saves the check's stdout and stderr together in a private, unique
 the directory. On failure or timeout, follow `Full log:` to inspect the output
 and remove the directory when done. For long paths, resolve
 `<git-common-dir>` with `git rev-parse --path-format=absolute --git-common-dir`. Logs may contain secrets. If logging
-fails, Land streams instead. Neither diagnostics nor reports affect whether
+fails, text mode streams instead. Machine modes warn without enabling raw logs. Neither diagnostics nor reports affect whether
 Land accepts the check. The replay command reruns the original check, not
 Land's diagnostic collection.
 
