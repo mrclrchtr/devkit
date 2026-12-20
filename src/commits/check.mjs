@@ -26,7 +26,7 @@ import { indent, plural, tail } from "../text.mjs";
 export const USAGE =
   "Usage: devkit commits check --from <commit> [--to <commit>] [--strict] [--json]";
 
-const hasHk = () => existsSync(join(git(["rev-parse", "--show-toplevel"]), "hk.pkl"));
+const hasHk = (root) => existsSync(join(root, "hk.pkl"));
 
 function runHk(args) {
   const result = spawnSync("mise", ["exec", "--", "hk", "run", ...args], {
@@ -45,11 +45,11 @@ function runHook(file, hk) {
 }
 
 /** The non-merge commits of `revisions` (rev-list arguments) whose message the hook rejects. */
-export function rejectedMessages(revisions) {
+export function rejectedMessages(revisions, root) {
   const shas = git(["rev-list", "--reverse", "--no-merges", ...revisions])
     .split("\n")
     .filter(Boolean);
-  const hk = hasHk();
+  const hk = hasHk(root);
   const directory = mkdtempSync(join(tmpdir(), "devkit-commits-"));
   try {
     const rejected = shas.flatMap((sha) => {
@@ -71,8 +71,8 @@ export function rejectedMessages(revisions) {
  * Returns `{ failure }` with the end of the hook's output when it rejects the
  * range, `{ skipped }` with the reason when no hook ran, or `{}`.
  */
-export function prePushResult(from, to) {
-  if (!hasHk()) return { skipped: "No hk.pkl, so no pre-push hook ran." };
+export function prePushResult(from, to, root) {
+  if (!hasHk(root)) return { skipped: "No hk.pkl, so no pre-push hook ran." };
   const result = runHk(["pre-push", "--from-ref", from, "--to-ref", to]);
   if (result.status === 0) return {};
   const output = `${result.stdout}\n${result.stderr}`;
@@ -94,10 +94,10 @@ export function prePushResult(from, to) {
  * unit runs no git-cliff. The check only advises, so a failure of it, such as
  * an invalid devkit.toml or a git-cliff that fails, is a warning too.
  */
-export function breakingAcrossUnits(from, to) {
+export function breakingAcrossUnits(from, to, root) {
   let unitsOf;
   try {
-    unitsOf = breakingUnits(from, to);
+    unitsOf = breakingUnits(from, to, root);
   } catch (error) {
     return `No commit was checked for breaking more than one Release Unit:\n${indent(error.message)}`;
   }
@@ -109,8 +109,7 @@ export function breakingAcrossUnits(from, to) {
 }
 
 /** The names of the Release Units each breaking commit of `from..to` counts for, by SHA. */
-function breakingUnits(from, to) {
-  const root = git(["rev-parse", "--show-toplevel"]);
+function breakingUnits(from, to, root) {
   const units = releaseUnits(loadConfig(root).release);
   const unitsOf = new Map();
   if (units.length < 2) return unitsOf;
@@ -170,12 +169,13 @@ export function commitsCheck(argv, log = console.log) {
     revisions = ["-1", values.to];
     from = isCommit(`${values.to}^`) ? `${values.to}^` : undefined;
   }
-  const { count, rejected } = rejectedMessages(revisions);
+  const root = git(["rev-parse", "--show-toplevel"]);
+  const { count, rejected } = rejectedMessages(revisions, root);
   const prePush =
     from === undefined
       ? { skipped: `${values.to} is a root commit, so no pre-push hook ran.` }
-      : prePushResult(from, values.to);
-  const unitWarning = from === undefined ? undefined : breakingAcrossUnits(from, values.to);
+      : prePushResult(from, values.to, root);
+  const unitWarning = from === undefined ? undefined : breakingAcrossUnits(from, values.to, root);
   if (values.json) {
     const ok = rejected.length === 0 && prePush.failure === undefined;
     log(

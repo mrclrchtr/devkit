@@ -236,8 +236,7 @@ function worktreeChanges(root, allow) {
  * one entry, whose age is that of its own modification time, so a large
  * untracked tree does not fill the list. Returns the local-only files.
  */
-function assertClean(when, allow) {
-  const root = git(["rev-parse", "--show-toplevel"]);
+function assertClean(when, allow, root) {
   const { blocking, kept } = worktreeChanges(root, allow);
   if (blocking.length === 0) return kept;
   const scope =
@@ -280,9 +279,8 @@ function changedPaths(...revisions) {
  * refuses a path that only the branch changed, which the rebase keeps, because
  * telling the two apart is not worth the risk to the user's file.
  */
-function assertKeptUntouched(allow) {
+function assertKeptUntouched(allow, root) {
   if (allow.length === 0) return;
-  const root = git(["rev-parse", "--show-toplevel"]);
   const kept = worktreeChanges(root, allow).kept.map((entry) => entry.path);
   if (kept.length === 0) return;
   const changed = changedPaths("HEAD", MAIN);
@@ -323,8 +321,8 @@ const TIMEOUT_ADVICE = `Find what hangs, or raise --timeout or land.timeout in $
  * Run the check commands of the hk `pre-commit` hook on the files that differ
  * from `main`. A repository without `hk.pkl` has no such steps.
  */
-async function runPreCommit(timeout, log, env) {
-  if (!existsSync(join(git(["rev-parse", "--show-toplevel"]), "hk.pkl"))) return;
+async function runPreCommit(timeout, log, env, root) {
+  if (!existsSync(join(root, "hk.pkl"))) return;
   const args = ["exec", "--", "hk", "run", "pre-commit", "--check"];
   args.push("--from-ref", MAIN, "--to-ref", "HEAD");
   log(`→ pre-commit steps: mise ${args.join(" ")}`);
@@ -371,13 +369,13 @@ function repositoryVariables() {
  * `--each` runs once per commit, so the rebase may take the time limit once per
  * commit.
  */
-async function rebase(each, timeout, commits, onto, env) {
+async function rebase(each, timeout, onto, env) {
   // In a linked worktree `git rebase --exec` exports GIT_DIR, which sends the git
   // calls of the command, such as a test's `git init` of a fixture, to this
   // repository. The command runs in the worktree root, so git finds this
   // repository by discovery without the variables.
   const exec = each ? ["--exec", `unset ${repositoryVariables().join(" ")}; ${each}`] : [];
-  const limit = each ? timeout * commits : timeout;
+  const limit = each ? timeout * Number(git(["rev-list", "--count", `${MAIN}..HEAD`])) : timeout;
   // The worktree is clean but for local-only files. --autostash sets their
   // changes aside in a commit of its own, not on the stash stack that all
   // worktrees share, and applies them again after the rebase and its abort.
@@ -587,7 +585,7 @@ function shadowComparison(checked, policy) {
  * the landed messages close, or null for a plan.
  */
 async function rebaseCheckAndFastForward(options, log, attemptStats) {
-  const { check, each, allowUndo, retries, timeout, branch, target, allow } = options;
+  const { check, each, allowUndo, retries, timeout, branch, target, allow, worktree } = options;
   function begin(phase) {
     attemptStats.outcome = phase;
     options.phase(phase);
@@ -636,17 +634,11 @@ async function rebaseCheckAndFastForward(options, log, attemptStats) {
     if (!base) {
       begin("rebase");
       const incoming = git(["rev-list", "--count", `HEAD..${MAIN}`]);
-      assertKeptUntouched(allow);
+      assertKeptUntouched(allow, worktree);
       log(
         `→ rebase ${branch} onto ${MAIN} (${plural(Number(incoming), "new commit")} on ${MAIN})${each ? `, running \`${each}\` after each commit` : ""}`,
       );
-      await rebase(
-        each,
-        timeout,
-        Number(git(["rev-list", "--count", `${MAIN}..HEAD`])),
-        guardedBase ?? MAIN,
-        phaseEnv("rebase"),
-      );
+      await rebase(each, timeout, guardedBase ?? MAIN, phaseEnv("rebase"));
       if (expected) {
         tip = git(["rev-parse", "HEAD"]);
         verifyReplay(guardedBase, tip, expected);
@@ -679,8 +671,8 @@ async function rebaseCheckAndFastForward(options, log, attemptStats) {
     }
 
     begin("pre-commit");
-    await runPreCommit(timeout, log, phaseEnv("pre-commit")).catch(checkFailure);
-    assertClean("after the pre-commit steps", allow);
+    await runPreCommit(timeout, log, phaseEnv("pre-commit"), worktree).catch(checkFailure);
+    assertClean("after the pre-commit steps", allow, worktree);
     if (base) assertMain(base);
     const checked = git(["rev-parse", "HEAD"]);
     if (expected && checked !== tip) {
@@ -711,7 +703,7 @@ async function rebaseCheckAndFastForward(options, log, attemptStats) {
     if (git(["rev-parse", "HEAD"]) !== checked) {
       throw new Error(`HEAD moved during the check; ${MAIN} unchanged. Run land again.`);
     }
-    assertClean("after the check", allow);
+    assertClean("after the check", allow, worktree);
     // Read before the fast-forward, which empties the range.
     const messages = git([
       "log",
@@ -782,7 +774,7 @@ async function rebaseCheckAndFastForward(options, log, attemptStats) {
  * changes no file; a ref update that names the old commit leaves a branch that
  * moved meanwhile alone.
  */
-function returnToWorktreeBranch(landed, log, reporter) {
+function returnToWorktreeBranch(landed, log, reporter, worktree) {
   const stay = `the worktree stays on ${landed}`;
   /** @type {string | null} */
   let own = null;
@@ -790,7 +782,7 @@ function returnToWorktreeBranch(landed, log, reporter) {
   let moved = false;
   try {
     const worktrees = listWorktrees();
-    own = worktreeBranch(git(["rev-parse", "--show-toplevel"]), worktrees);
+    own = worktreeBranch(worktree, worktrees);
     if (!own || own === landed) return;
     const ref = `refs/heads/${own}`;
     old = runGit(["rev-parse", "--verify", "--quiet", ref]).stdout.trim();
@@ -879,15 +871,15 @@ function refusal(code, message) {
   return Object.assign(new Error(message), { failure: { code } });
 }
 
-function checkCommits(log, reporter) {
-  const { rejected } = rejectedMessages([`${MAIN}..HEAD`]);
+function checkCommits(log, reporter, worktree) {
+  const { rejected } = rejectedMessages([`${MAIN}..HEAD`], worktree);
   if (rejected.length > 0) {
     throw refusal(
       "commit-message",
       `The commit-msg hook rejects these messages; reword them (git rebase -i ${MAIN}) and run land again. ${MAIN} unchanged.\n${rejected.join("\n")}`,
     );
   }
-  const prePush = prePushResult(MAIN, "HEAD");
+  const prePush = prePushResult(MAIN, "HEAD", worktree);
   if (prePush.failure) {
     throw refusal(
       "pre-push",
@@ -898,7 +890,7 @@ function checkCommits(log, reporter) {
     reporter?.warn("pre-push-skipped");
     log(`! ${prePush.skipped}`);
   }
-  const unitWarning = breakingAcrossUnits(MAIN, "HEAD");
+  const unitWarning = breakingAcrossUnits(MAIN, "HEAD", worktree);
   if (unitWarning) {
     reporter?.warn("breaking-across-units");
     log(`! ${unitWarning}`);
@@ -957,7 +949,8 @@ async function execute(options, log, stats, started) {
 }
 
 async function runLand(options, log, common, stats) {
-  const defaults = loadConfig().land;
+  const worktree = git(["rev-parse", "--show-toplevel"]);
+  const defaults = loadConfig(worktree).land;
   const check = options.check ?? [defaults.check];
   if (!check[0]?.trim()) {
     throw refusal(
@@ -986,15 +979,14 @@ async function runLand(options, log, common, stats) {
     );
   }
   const base = options.noRebase ? currentMain() : undefined;
-  const worktree = git(["rev-parse", "--show-toplevel"]);
   stats.worktree = basename(worktree);
   const target = worktreeOf(MAIN);
   if (!target) throw refusal("missing-main", `No worktree has ${MAIN} checked out.`);
   const allow = defaults["allow-dirty"] ?? [];
-  const kept = assertClean("before landing", allow);
+  const kept = assertClean("before landing", allow, worktree);
   if (kept.length > 0) {
     log(
-      `→ keep local-only files of land.allow-dirty out of the landing:\n${indent(entryLines(git(["rev-parse", "--show-toplevel"]), kept))}`,
+      `→ keep local-only files of land.allow-dirty out of the landing:\n${indent(entryLines(worktree, kept))}`,
     );
   }
 
@@ -1048,7 +1040,7 @@ async function runLand(options, log, common, stats) {
     }
   }
   if (expected) assertMergeReady(target);
-  if (!dryRun) checkCommits(log, options.reporter);
+  if (!dryRun) checkCommits(log, options.reporter, worktree);
 
   // Checked before the rebase, so neither it nor the checks run for a landing
   // whose fast-forward would fail. The rebase can only drop paths whose change
@@ -1062,7 +1054,7 @@ async function runLand(options, log, common, stats) {
   }
 
   if (dryRun) {
-    if (!base) assertKeptUntouched(allow);
+    if (!base) assertKeptUntouched(allow, worktree);
     if (base) assertMain(base);
     log(
       `→ would ${base ? `verify ${branch}` : `rebase ${branch} onto ${MAIN}`}${each ? ` with --each "${each}"` : ""} and fast-forward ${MAIN} in ${target}.`,
@@ -1115,6 +1107,7 @@ async function runLand(options, log, common, stats) {
         timeout,
         branch,
         target,
+        worktree,
         allow,
         revertExclude: defaults["revert-exclude"],
         metrics,
@@ -1133,7 +1126,7 @@ async function runLand(options, log, common, stats) {
     return;
   }
   log(`✓ ${MAIN} is at ${git(["rev-parse", "--short", MAIN])}`);
-  returnToWorktreeBranch(branch, log, options.reporter);
+  returnToWorktreeBranch(branch, log, options.reporter, worktree);
   if (issues.length > 0) {
     const labels = defaults["remove-labels"] ?? [];
     log(
