@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import {
   chmodSync,
+  cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -101,6 +102,39 @@ export function pushedRepository(root, env) {
   git("config", "user.name", "Devkit test");
   git("config", "user.email", "devkit@example.invalid");
   git("remote", "add", "origin", join(root, "origin.git"));
+  return repositoryTools(repo, git);
+}
+
+/** Cache pushed histories per suite. Each test owns both sides of every push. */
+export function pushedHistory() {
+  const seeds = suiteTemporaryDirectory("devkit-history-");
+  const histories = new Map();
+  return (root, env, commits) => {
+    // The complete input is a list of messages, text files and optional tags.
+    const key = JSON.stringify(commits);
+    let history = histories.get(key);
+    if (!history) {
+      const seed = mkdtempSync(join(seeds, "seed-"));
+      const { git, commit } = pushedRepository(seed, env);
+      const shas = commits.map(({ message, files, tag }) => {
+        const sha = commit(message, files);
+        if (tag) git("tag", tag);
+        return sha;
+      });
+      history = { seed, shas };
+      histories.set(key, history);
+    }
+    const repo = join(root, "repo");
+    const origin = join(root, "origin.git");
+    cpSync(join(history.seed, "repo"), repo, { recursive: true });
+    cpSync(join(history.seed, "origin.git"), origin, { recursive: true });
+    const git = gitIn(repo, env);
+    git("remote", "set-url", "origin", origin);
+    return { ...repositoryTools(repo, git), shas: [...history.shas] };
+  };
+}
+
+function repositoryTools(repo, git) {
   const write = (file, content) => {
     mkdirSync(join(repo, file, ".."), { recursive: true });
     writeFileSync(join(repo, file), content);

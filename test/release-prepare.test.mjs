@@ -8,7 +8,7 @@ import {
   devkit,
   isolatedEnv,
   PKL_UNIT_FILES,
-  pushedRepository,
+  pushedHistory,
   standIn,
   temporaryDirectory,
 } from "./helpers.mjs";
@@ -19,6 +19,7 @@ const PKL_DRAFT =
   "## [0.1.0](https://example.invalid/compare/...pkl-v0.1.0) (2026-12-04)\n\n* **pkl:** baseline";
 const PKL_PATTERN = "^pkl-v[0-9]+\\.[0-9]+\\.[0-9]+$";
 const NPM_PATTERN = "^v[0-9]+\\.[0-9]+\\.[0-9]+$";
+const repository = pushedHistory();
 
 /**
  * A repository on `main`, equal to `origin/main`, with package.json 1.0.0 tagged
@@ -56,19 +57,28 @@ function fixture({ files = {}, tag = true } = {}) {
   writeFileSync(join(root, "draft"), `${DRAFT}\n`);
   writeFileSync(join(root, "package-draft"), "## [1.1.0]\n\n### Features\n\n* **a:** two\n");
   const env = isolatedEnv(tools);
-  const { git, write, read, commit: commitFiles } = pushedRepository(root, env);
+  const {
+    git,
+    write,
+    read,
+    commit: commitFiles,
+  } = repository(root, env, [
+    {
+      message: "feat: one",
+      files: {
+        "package.json": '{\n  "name": "root",\n  "version": "1.0.0"\n}\n',
+        "CHANGELOG.md":
+          "# Changelog\n\n## [1.0.0](https://example.invalid) (2026-12-01)\n\n* one\n",
+        ...files,
+        "feat-one.txt": "feat: one\n",
+      },
+      tag: tag ? "v1.0.0" : undefined,
+    },
+    { message: "feat: two", files: { "feat-two.txt": "feat: two\n" } },
+  ]);
   // Commits a file named after the message unless `file` is null.
   const commit = (message, file = `${message.replace(/\W+/g, "-")}.txt`) =>
     commitFiles(message, file ? { [file]: `${message}\n` } : {});
-  write("package.json", '{\n  "name": "root",\n  "version": "1.0.0"\n}\n');
-  write(
-    "CHANGELOG.md",
-    "# Changelog\n\n## [1.0.0](https://example.invalid) (2026-12-01)\n\n* one\n",
-  );
-  for (const [file, content] of Object.entries(files)) write(file, content);
-  commit("feat: one");
-  if (tag) git("tag", "v1.0.0");
-  commit("feat: two");
   const prepare = (...args) => devkit(repo, env, "release", "prepare", ...args);
   const calls = () => {
     try {

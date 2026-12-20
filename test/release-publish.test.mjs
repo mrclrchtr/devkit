@@ -10,12 +10,13 @@ import {
   PKL_UNIT_FILES,
   pklCalls,
   pklStandIn,
-  pushedRepository,
+  pushedHistory,
   standIn,
   temporaryDirectory,
 } from "./helpers.mjs";
 
 const NOTES = "Notes.\n\n* two";
+const repository = pushedHistory();
 
 /**
  * A repository with bun.lock whose HEAD is the Release Commit `chore: release
@@ -73,13 +74,22 @@ function fixture(files = {}) {
     'echo "gh: Not Found (HTTP 404)" >&2; exit 1',
   ]);
   const env = { ...isolatedEnv(tools), GITHUB_REPOSITORY: "owner/repo" };
-  const { repo, git, commit } = pushedRepository(root, env);
-  const sha = commit("chore: release 1.1.0", {
-    "bun.lock": "{}\n",
-    "package.json": '{ "name": "@scope/root", "version": "1.1.0" }\n',
-    "CHANGELOG.md": `# Changelog\n\n## [1.1.0](https://example.invalid)\n\n${NOTES}\n`,
-    ...files,
-  });
+  const {
+    repo,
+    git,
+    commit,
+    shas: [sha],
+  } = repository(root, env, [
+    {
+      message: "chore: release 1.1.0",
+      files: {
+        "bun.lock": "{}\n",
+        "package.json": '{ "name": "@scope/root", "version": "1.1.0" }\n',
+        "CHANGELOG.md": `# Changelog\n\n## [1.1.0](https://example.invalid)\n\n${NOTES}\n`,
+        ...files,
+      },
+    },
+  ]);
   writeFileSync(join(root, "tagged"), sha);
   const publish = (...args) => devkit(repo, env, "release", "publish", ...args);
   const published = () =>
@@ -400,13 +410,21 @@ describe("devkit release publish", () => {
       const root = temporaryDirectory("devkit-release-publish-pkl-test-");
       pklStandIn(join(root, "bin"), root);
       const env = { ...isolatedEnv(join(root, "bin")), GITHUB_REPOSITORY: "owner/repo" };
-      const { repo, git, commit } = pushedRepository(root, env);
-      const sha = commit("chore(pkl): release 0.1.0", {
-        "package.json": '{ "name": "root", "version": "1.0.0" }\n',
-        "pkl/CHANGELOG.md": "# Changelog\n\n## 0.1.0\n\n* baseline\n",
-        ...PKL_UNIT_FILES,
-        ...files,
-      });
+      const {
+        repo,
+        git,
+        shas: [sha],
+      } = repository(root, env, [
+        {
+          message: "chore(pkl): release 0.1.0",
+          files: {
+            "package.json": '{ "name": "root", "version": "1.0.0" }\n',
+            "pkl/CHANGELOG.md": "# Changelog\n\n## 0.1.0\n\n* baseline\n",
+            ...PKL_UNIT_FILES,
+            ...files,
+          },
+        },
+      ]);
       const publish = (...args) => devkit(repo, env, "release", "publish", ...args);
       return { root, git, sha, publish };
     };

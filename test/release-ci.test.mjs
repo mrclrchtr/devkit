@@ -10,13 +10,14 @@ import {
   PKL_UNIT_FILES,
   pklCalls,
   pklStandIn,
-  pushedRepository,
+  pushedHistory,
   standIn,
   temporaryDirectory,
 } from "./helpers.mjs";
 
 const REPO = "owner/repo";
 const NOTES = "Curated notes.\n\n### Features\n\n* two";
+const repository = pushedHistory();
 
 /**
  * A repository whose `main` (pushed to `origin`) has `feat: one` with
@@ -83,15 +84,21 @@ function fixture() {
     "exit 1",
   ]);
   const env = { ...isolatedEnv(tools), GITHUB_REPOSITORY: REPO };
-  const { repo, git, commit } = pushedRepository(root, env);
+  const releaseFiles = (version) => ({
+    "package.json": `{ "name": "root", "version": "${version}" }\n`,
+    "CHANGELOG.md": `# Changelog\n\n## [${version}](https://example.invalid) (2026-12-04)\n\n${NOTES}\n`,
+  });
+  const {
+    repo,
+    git,
+    commit,
+    shas: [base, candidate],
+  } = repository(root, env, [
+    { message: "feat: one", files: { "package.json": '{ "name": "root", "version": "1.0.0" }\n' } },
+    { message: "chore: release 1.1.0", files: releaseFiles("1.1.0") },
+  ]);
   const release = (version, files = {}, message = `chore: release ${version}`) =>
-    commit(message, {
-      "package.json": `{ "name": "root", "version": "${version}" }\n`,
-      "CHANGELOG.md": `# Changelog\n\n## [${version}](https://example.invalid) (2026-12-04)\n\n${NOTES}\n`,
-      ...files,
-    });
-  const base = commit("feat: one", { "package.json": '{ "name": "root", "version": "1.0.0" }\n' });
-  const candidate = release("1.1.0");
+    commit(message, { ...releaseFiles(version), ...files });
   /** Commit the pkl Release Commit of `version` in a repository with the pkl unit. */
   const pklRelease = (version, files = {}, message = `chore(pkl): release ${version}`) =>
     commit(message, {
