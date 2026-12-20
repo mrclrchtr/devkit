@@ -18,10 +18,10 @@ For local full checks, put a Pitchfork build with [foreground reservations](http
 on `PATH`. The 2.39.0 release predates that commit, so use a local build
 until a release includes it. [Configure a positive Pitchfork CPU
 budget](docs/reference/capacity.md#opt-in) and verify it with
-`node bin/devkit.mjs capacity status`. Each uncached Node or Bun
-suite requests 14 units, so a budget of 14 admits one suite at a time
-across worktrees. This controls starts, not CPU use. CI and direct test
-commands run without a reservation.
+`node bin/devkit.mjs capacity status`. An uncached Node suite requests
+8 units and Bun requests 2. A budget of 10 lets them run together but
+queues a second Node suite. This controls starts, not CPU use. CI and
+direct test commands run without a reservation.
 
 `hk check --all` skips the tests and the `terraform` step when they passed
 before with the same declared inputs in this worktree. When changing what

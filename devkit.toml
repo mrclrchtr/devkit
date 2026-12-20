@@ -9,12 +9,12 @@ shadow-steps = ["test", "test-bun", "terraform"]
 [capacity]
 project = "devkit"
 
-# One full suite at a time on a supervisor with a 14-unit budget.
+# At budget 10, Node and Bun can overlap but two Node suites cannot.
 [capacity.phases.test]
-cpu = 14
+cpu = 8
 
 [capacity.phases.test-bun]
-cpu = 14
+cpu = 2
 
 [release]
 # The Hook Baseline's Pkl package is the pkl Release Unit (pkl-v* tags).
