@@ -34,6 +34,12 @@ Octalog already relay `DEVKIT_CAPACITY_PROGRESS_FILE` notices while wrappers
 buffer check output. A JSON Lines stream on buffered stdout would not reach
 them live. Keep the private file and its line limits.
 
+## Implementing streaming commands
+
+Reuse [src/output.mjs](../../src/output.mjs) for private logs and JSONL log
+framing. Use [src/process.mjs](../../src/process.mjs) for process groups,
+signal forwarding and backpressure when streaming child output.
+
 ## Proposed extensions
 
 These are follow-ups, not available options. Preserve existing text, JSON
