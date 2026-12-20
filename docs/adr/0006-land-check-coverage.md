@@ -28,7 +28,7 @@ this decision approves no omissions.
 ## Local reuse of test results
 
 **Amendment for devkit's local hk cache only.** The conditions above still
-apply to Land's check selection. Land selects all three runtime suites.
+apply to Land's check selection. Land selects all supported runtime suites.
 For these suites we
 accept reviewed, explicit hk cache inputs instead of requiring proof that
 no future test can read another file. This applies to standalone local

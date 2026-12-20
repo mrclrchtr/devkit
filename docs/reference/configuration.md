@@ -20,7 +20,7 @@ revert-exclude = ["**/.terraform.lock.hcl"]
 # Optional Land pilot: one literal repository-relative file and the names of
 # steps to report as possible omissions. Neither setting skips a check.
 shadow-path = "docs/benchmarks/local-checks.md"
-shadow-steps = ["test", "test-node22", "test-bun", "terraform"]
+shadow-steps = ["test", "test-bun", "terraform"]
 # Default for --timeout: minutes each step of a land may run (default 15).
 timeout = 30
 

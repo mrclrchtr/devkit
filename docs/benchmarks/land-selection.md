@@ -113,7 +113,7 @@ With hk 2.16.0, run this twice in the same worktree and look for
 `passed before, unchanged` on each suite. The first run may already be warm.
 
 ```sh
-hk check --all -S test -S test-node22 -S test-bun -v
+hk check --all -S test -S test-bun -v
 ```
 
 | Revision | Distinct files hashed across the suites | Warm hits | Warm elapsed |

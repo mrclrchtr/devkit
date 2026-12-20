@@ -533,7 +533,7 @@ environment-changed, context-changed, cache-disabled, mode-mismatch,
 missing-evidence, previous-failure, not-run (no prior execution),
 prerequisite or unknown. Only report causes you can establish. An execution
 alone proves no cause. For local diagnosis in devkit, run
-`hk check --all -S test -S test-node22 -S test-bun -v` to see hashed files
+`hk check --all -S test -S test-bun -v` to see hashed files
 and explicit hits, not a diff against the previous key. A different working
 directory can change the key even with identical inputs.
 

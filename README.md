@@ -32,7 +32,7 @@ devkit assumes the standard stack of [mise](https://mise.jdx.dev),
 [hk](https://hk.jdx.dev), GitHub Actions, and Conventional Commits
 ([ADR 0001](https://github.com/mrclrchtr/devkit/blob/main/docs/adr/0001-standard-stack.md)),
 and a trunk named `main`. The package manager (pnpm, Bun, or npm) and the
-runtime (Node.js ≥ 22.12 or Bun) are the repository's choice. A repository
+runtime (Node.js ≥ 26.15.0 or Bun) are the repository's choice. A repository
 without `package.json`, such as a Gradle or Maven project, pins Node.js and
 devkit in mise instead
 ([Hook Baseline](docs/reference/hook-baseline.md#without-packagejson)).

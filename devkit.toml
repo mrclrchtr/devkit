@@ -4,16 +4,13 @@ check = "mise exec -- hk check --all --quiet"
 remove-labels = ["claimed"]
 # Measure report-only landings without changing the check.
 shadow-path = "docs/benchmarks/local-checks.md"
-shadow-steps = ["test", "test-node22", "test-bun", "terraform"]
+shadow-steps = ["test", "test-bun", "terraform"]
 
 [capacity]
 project = "devkit"
 
 # One full suite at a time on a supervisor with a 14-unit budget.
 [capacity.phases.test]
-cpu = 14
-
-[capacity.phases.test-node22]
 cpu = 14
 
 [capacity.phases.test-bun]

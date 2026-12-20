@@ -95,9 +95,9 @@ Keep the repository's other excludes. Check: area 3 installs the current devkit 
 
 Target: a devDependency at the exact current version (`npm view @mrclrchtr/devkit@latest version`). Pass `@mrclrchtr/devkit@<target>` to `pnpm add -D --save-exact`, `bun add -d --exact`, or `npm install -D --save-exact`.
 
-A repository that gets its first `package.json` here pins its runtime and package manager first, in `[tools]` of the mise configuration at what `mise latest <tool>` prints: `node` (22.12.0 or newer) and `pnpm` or `bun`; npm comes with `node`. Then it runs `mise install` and the install command through `mise exec --`. An existing repository keeps how it provides them.
+A repository that gets its first `package.json` here pins its runtime and package manager first, in `[tools]` of the mise configuration at what `mise latest <tool>` prints: `node` (26.15.0 or newer) and `pnpm` or `bun`; npm comes with `node`. Then it runs `mise install` and the install command through `mise exec --`. An existing repository keeps how it provides them. If it runs devkit on Node.js, verify that its version satisfies devkit's `engines.node` before installing.
 
-A repository that stays without `package.json` (step 2): `[tools]` in the mise configuration pins `node` (an existing pin, or an exact version 22.12.0 or newer) and `"npm:@mrclrchtr/devkit"` at the exact current version, followed by `mise install`; see `docs/reference/hook-baseline.md`, section "Without package.json".
+A repository that stays without `package.json` (step 2): `[tools]` in the mise configuration pins `node` (an exact version 26.15.0 or newer) and `"npm:@mrclrchtr/devkit"` at the exact current version, followed by `mise install`; see `docs/reference/hook-baseline.md`, section "Without package.json".
 
 `devkit.toml` holds only values that differ from the defaults; `docs/reference/configuration.md` lists the keys. Without such values there is no file. Commit the CLI upgrade before adding new tables or keys: older versions reject unknown settings. Verify support in the installed version's reference or its release notes, not just on `main`.
 

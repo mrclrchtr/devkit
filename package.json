@@ -19,7 +19,7 @@
     "src"
   ],
   "engines": {
-    "node": ">=22.12"
+    "node": ">=26.15.0"
   },
   "scripts": {
     "test": "node --test",
@@ -37,7 +37,7 @@
     "yaml": "2.9.1"
   },
   "devDependencies": {
-    "@types/node": "22.20.8",
+    "@types/node": "26.6.12",
     "@types/semver": "7.8.0",
     "renovate": "45.32.2",
     "typescript": "7.0.2"

@@ -161,8 +161,8 @@ steps = (devkit.steps) {
       echo 'import { appendFileSync } from "node:fs"; appendFileSync(".git/" + process.argv[4], "x");' > bin/devkit.mjs
       git add .
       check_runs() {
-        hk check --all -S test -S test-node22 -S test-bun
-        for suite in test test-node22 test-bun; do
+        hk check --all -S test -S test-bun
+        for suite in test test-bun; do
           runs=0
           if test -f ".git/$suite"; then runs=$(wc -c < ".git/$suite"); fi
           if test "$runs" -ne "$1"; then
@@ -277,7 +277,7 @@ local ciLikeEnv = new Mapping<String, String> {
   ["GITHUB_SHA"] = "0123456789abcdef0123456789abcdef01234567"
 }
 
-// All three runtimes run the same tests. Before changing their inputs, see
+// Both runtimes run the same tests. Before changing their inputs, see
 // docs/adr/0006-land-check-coverage.md (local reuse) and the cache probes
 // in docs/benchmarks/land-selection.md.
 local testInputs = List(
@@ -330,15 +330,6 @@ hooks = (devkit.hooks("bun install --frozen-lockfile --no-progress")) {
     steps {
       ["test"] {
         check = suite("test", "bun run --silent test")
-        env = ciLikeEnv
-        stomp = true
-        cache = true
-        cache_inputs = testInputs
-      }
-      // The oldest Node.js version in package.json engines, and Bun, which the README
-      // supports: the canary from mise.toml until a stable release has `bun lint`.
-      ["test-node22"] {
-        check = suite("test-node22", "mise exec node@22.12.0 -- node --test")
         env = ciLikeEnv
         stomp = true
         cache = true
