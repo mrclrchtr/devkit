@@ -203,7 +203,7 @@ Optional features, only with approval in step 2 and verified support in the inst
 
 Target, in `AGENTS.md` or `CLAUDE.md`, whichever the repository has (`AGENTS.md` when it has neither):
 
-- Open the workflow with a short overview: devkit manages Git worktrees, checks commits and repository setup, and lands changes on local `main`. For GitHub Actions projects, include `<pm> exec devkit ci stats` (job and step timings) once in that overview if the installed CLI lists it. Point agents to `<pm> exec devkit --help` for available commands and `<pm> exec devkit <command> --help` for options. Use the repository's actual invocation throughout.
+- Open the workflow with a short overview: devkit manages Git worktrees, checks commits and repository setup, and lands changes on local `main`. For GitHub Actions projects, include `<pm> exec devkit ci stats --workflow <file>` (job and step timings) once in that overview if the installed CLI lists it. Replace `<file>` with the repository's CI workflow filename. Point agents to `<pm> exec devkit --help` for available commands and `<pm> exec devkit <command> --help` for options. Use the repository's actual invocation throughout.
 - For configuration and workflow details, point agents to the bundled `node_modules/@mrclrchtr/devkit/docs/reference/`. For a mise-only install, tell them to find `docs/reference/` under `mise where npm:@mrclrchtr/devkit` instead.
 - Work in a Numbered Worktree: `<pm> exec devkit worktree add`; in an existing one, first `git merge --ff-only main`, then run `<pm> exec devkit status` once when installed. Account for existing commits and local changes before starting work.
 - Seek independent design review before implementing architecture decisions that are expensive to reverse.
