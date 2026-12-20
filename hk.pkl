@@ -336,7 +336,8 @@ hooks = (devkit.hooks("bun install --frozen-lockfile --no-progress")) {
         cache_inputs = testInputs
       }
       ["test-bun"] {
-        check = suite("test-bun", "bun test")
+        // Run files in parallel, not tests sharing a fixture within a file.
+        check = suite("test-bun", "bun test --parallel=2")
         env = ciLikeEnv
         stomp = true
         cache = true
