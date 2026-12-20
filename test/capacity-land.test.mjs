@@ -17,25 +17,12 @@ import {
 
 const progressUrl = new URL("../src/capacity/progress.mjs", import.meta.url).href;
 
-function cleanEnv() {
-  const env = isolatedEnv();
-  delete env.DEVKIT_CAPACITY_PROGRESS_FILE;
-  delete env.DEVKIT_CAPACITY_ACTIVE;
-  delete env.DEVKIT_LAND_ACTIVE;
-  delete env.DEVKIT_LAND_CAPACITY_FILE;
-  delete env.DEVKIT_LAND_METRICS_FILE;
-  delete env.DEVKIT_LAND_ROUND;
-  delete env.DEVKIT_LAND_PHASE;
-  delete env.DEVKIT_LAND_STEP_ID;
-  return env;
-}
-
 /** A repository with `main` checked out and a linked worktree on `feature`, one commit ahead. */
 function fixture() {
   const root = temporaryDirectory("devkit-capacity-land-");
   const main = join(root, "main");
   const feature = join(root, "feature");
-  const env = cleanEnv();
+  const env = isolatedEnv();
   const at = (cwd) => gitIn(cwd, env);
   const mainGit = at(main);
   const featureGit = at(feature);
@@ -251,7 +238,7 @@ it("lets a standalone buffered wrapper see sanitized notices before the child ex
       `,
     ],
     {
-      env: { ...cleanEnv(), DEVKIT_CAPACITY_PROGRESS_FILE: path },
+      env: { ...isolatedEnv(), DEVKIT_CAPACITY_PROGRESS_FILE: path },
       stdio: ["ignore", "pipe", "pipe"],
     },
   );
@@ -278,7 +265,7 @@ it("lets a standalone buffered wrapper see sanitized notices before the child ex
       "-e",
       `import { notice } from ${JSON.stringify(progressUrl)}; notice("Waiting alone");`,
     ],
-    { env: cleanEnv(), encoding: "utf8", timeout: 60_000 },
+    { env: isolatedEnv(), encoding: "utf8", timeout: 60_000 },
   );
   assertStatus(direct, 0);
   assert.match(direct.stderr, /Waiting alone/);

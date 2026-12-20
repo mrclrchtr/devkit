@@ -119,8 +119,6 @@ function fixture() {
   mkdirSync(home, { recursive: true });
   mkdirSync(state, { recursive: true });
   const env = { ...isolatedEnv(root), HOME: home, XDG_STATE_HOME: state };
-  delete env.DEVKIT_CAPACITY_ACTIVE;
-  delete env.DEVKIT_CAPACITY_PROGRESS_FILE;
   gitIn(root, env)("init", "-q");
   writeFileSync(
     join(root, "devkit.toml"),
