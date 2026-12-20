@@ -599,7 +599,8 @@ describe("devkit release create", () => {
       assert.equal(posts().length, 4);
     });
 
-    it("finishes the draft of a failed upload on a rerun", () => {
+    // Both release attempts and their Git calls share Bun's default five-second budget.
+    it("finishes the draft of a failed upload on a rerun", { timeout: 15_000 }, () => {
       const { root, pklRelease, create, posts } = fixture();
       const sha = pklRelease("0.1.0");
       writeFileSync(join(root, "fail-upload"), "");
