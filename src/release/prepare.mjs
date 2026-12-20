@@ -110,7 +110,14 @@ function selectVersion(root, unit, requested, current, previous) {
       ? current
       : runTool(
           root,
-          ["git-cliff", "--bumped-version", ...unit.cliffArgs],
+          [
+            "git-cliff",
+            "--bumped-version",
+            // Path filters can hide the tag on an empty Release Commit from git-cliff.
+            // Keep its fallback base tag on the current branch, like latestVersion.
+            ...(previous ? ["--use-branch-tags", `${unit.tag(previous)}..HEAD`] : []),
+            ...unit.cliffArgs,
+          ],
           UNCHANGED,
           unit.cliffEnv,
         )

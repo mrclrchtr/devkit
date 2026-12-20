@@ -93,7 +93,7 @@ describe("devkit release prepare", () => {
       `# Changelog\n\n${DRAFT}\n\n## [1.0.0](https://example.invalid) (2026-12-01)\n\n* one\n`,
     );
     assert.deepEqual(calls(), [
-      "exec -- git-cliff --bumped-version",
+      "exec -- git-cliff --bumped-version --use-branch-tags v1.0.0..HEAD",
       "exec -- git-cliff v1.0.0..HEAD --tag v1.1.0 --strip all",
     ]);
     assert.match(
@@ -376,7 +376,7 @@ describe("devkit release prepare", () => {
       "when git-cliff fails",
       refuses(({ root }) => {
         writeFileSync(join(root, "fail-git-cliff"), "");
-      }, /git-cliff --bumped-version failed\. Nothing changed\.\n.*git-cliff broke/),
+      }, /git-cliff --bumped-version --use-branch-tags v1\.0\.0\.\.HEAD failed\. Nothing changed\.\n.*git-cliff broke/),
     );
 
     it(
@@ -446,7 +446,7 @@ describe("devkit release prepare", () => {
 
       assert.equal(result.status, 0, result.stderr);
       assert.deepEqual(calls(), [
-        `exec -- git-cliff --bumped-version --include-path pkl/** --tag-pattern ${PKL_PATTERN}`,
+        `exec -- git-cliff --bumped-version --use-branch-tags pkl-v0.1.0..HEAD --include-path pkl/** --tag-pattern ${PKL_PATTERN}`,
         `exec -- git-cliff pkl-v0.1.0..HEAD --tag pkl-v0.1.1 --strip all --include-path pkl/** --tag-pattern ${PKL_PATTERN}`,
       ]);
       assert.match(
@@ -456,15 +456,18 @@ describe("devkit release prepare", () => {
       assert.match(result.stdout, /- Previous tag: pkl-v0\.1\.0\n- Commits: pkl-v0\.1\.0\.\.HEAD/);
     });
 
-    it("leaves the pkl directory and tags out of the npm unit", () => {
-      const { read, prepare, calls } = fixture({ files: PKL_UNIT_FILES });
+    it("passes the empty npm Release Commit's tag as the bump range with pkl excluded", () => {
+      const { read, git, commit, prepare, calls } = fixture({ files: PKL_UNIT_FILES, tag: false });
+      commit("chore: release 1.0.0", null);
+      git("tag", "v1.0.0");
+      commit("feat: three");
 
       const result = prepare();
 
       assert.equal(result.status, 0, result.stderr);
       assert.equal(JSON.parse(read("package.json")).version, "1.1.0");
       assert.deepEqual(calls(), [
-        `exec -- git-cliff --bumped-version --exclude-path pkl/** --tag-pattern ${NPM_PATTERN}`,
+        `exec -- git-cliff --bumped-version --use-branch-tags v1.0.0..HEAD --exclude-path pkl/** --tag-pattern ${NPM_PATTERN}`,
         `exec -- git-cliff v1.0.0..HEAD --tag v1.1.0 --strip all --exclude-path pkl/** --tag-pattern ${NPM_PATTERN}`,
       ]);
     });
