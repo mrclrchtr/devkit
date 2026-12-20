@@ -1,0 +1,11 @@
+#!/bin/sh
+test "$*" = "-A -o pcpu= -o ucomm=" || exit 1
+echo 'private diagnostic' >&2
+echo '80 node
+50 busy
+50 busy
+1 vitest
+0 vitest'
+echo '99 /private/tool
+90 node --private
+70 TOKEN=private'

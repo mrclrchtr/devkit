@@ -1898,13 +1898,8 @@ describe("devkit land", () => {
   it("groups busy processes without disclosing paths or arguments on check failure", () => {
     const { main, land, head } = fixture();
     const before = head(main);
-    const tools = temporaryDirectory("devkit-ps-");
-    standIn(tools, "ps", [
-      'test "$*" = "-A -o pcpu= -o ucomm=" || exit 1',
-      "echo 'private diagnostic' >&2",
-      "echo '80 node\n50 busy\n50 busy\n1 vitest\n0 vitest'",
-      "echo '99 /private/tool\n90 node --private\n70 TOKEN=private'",
-    ]);
+    // On busy macOS hosts a freshly written script can exceed the probe's 500 ms timeout.
+    const tools = join(import.meta.dirname, "fixtures", "busy-processes");
     const result = land({ env: isolatedEnv(tools) }, "--", "echo original; exit 7");
     assertStatus(result, 1);
     assert.match(result.stderr, /Check failed \(exit 7\); main unchanged\./);
