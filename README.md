@@ -206,6 +206,7 @@ formats and compatibility notes, or each command's `--help` for available option
 | [`devkit commits check`](docs/reference/commits.md#devkit-commits-check) | Check the commits of a range against the repository's hooks, as CI does. |
 | [`devkit docs links`](docs/reference/docs-links.md) | Check the links and repository paths in Markdown files. |
 | [`devkit github issues publish`](docs/reference/github.md#devkit-github-issues-publish) | Publish and verify a batch of sub-issues with dependencies. |
+| [`devkit ci stats`](docs/reference/github.md#devkit-ci-stats) | Compare GitHub Actions job and step timings. |
 | [`devkit github run watch`](docs/reference/github.md#devkit-github-run-watch) | Wait for a GitHub Actions run and print its result in one line. |
 | [`devkit github run failures`](docs/reference/github.md#devkit-github-run-failures) | Print the failure excerpts of a failed run. |
 | [`devkit release prepare`](docs/reference/release.md#devkit-release-prepare) | Prepare a release in the working tree: version, draft notes, manifests. |

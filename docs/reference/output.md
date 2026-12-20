@@ -13,6 +13,7 @@ these two options.
 | Command | Output and compatibility requirements |
 | --- | --- |
 | [`land`](land.md#machine-output) | Text, `--json` or `--jsonl`. Use `--jsonl --compact` for progress without raw check logs. `--compact` also works with text and is redundant with `--json`. |
+| [`ci stats`](github.md#devkit-ci-stats) | Job and step timings as text or `--json`. |
 | [`github run watch`](github.md#devkit-github-run-watch) | Text or `--json` after waiting. Neither reports live progress. See the exit cases below. |
 | [`worktree add`](worktree.md) | Text or `--json`. On success the object contains `number`, `path`, `branch` and `base`. Setup output goes to stderr in JSON mode. |
 | [`worktree setup`, `worktree remove`](worktree.md) | Text. Setup repeats the initialization used by add. |

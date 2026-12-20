@@ -43,6 +43,31 @@ check the PID in `batch.state.json.lock`. Remove the lock file and any leftover
 `batch.state.json.<uuid>.tmp` files only after confirming no publisher is running
 and checking for newly created issues.
 
+## `devkit ci stats`
+
+Read GitHub Actions metadata with authenticated `gh` (Actions read access) in
+`GITHUB_REPOSITORY` or the repository from `gh repo view`. No logs are downloaded.
+
+```sh
+devkit ci stats --workflow <file|id> [--limit <n>] [--run <id>] [--json]
+```
+
+- Always supply the workflow file name or numeric ID, even with `--run`, to
+  make the comparison group explicit across repositories.
+- `--limit` samples the latest 1–100 completed runs (default 20), across branches
+  and events. Only the latest attempt of each run is measured.
+- `--run` compares a completed run with runs created before it, excluding later
+  attempts restarted at or after its creation. Overlapping first attempts count.
+  The sample can be smaller than the limit after filtering. Jobs and steps with the largest delays relative to their median come first.
+- `--json` returns the report as JSON instead of text. Unknown values are `null`.
+
+Runner labels approximate runner type, not hardware. Each job or step contributes
+its own successful, timed observations. With fewer than 20 samples the nearest-rank
+p95 is the maximum. Only a `timed_out` conclusion confirms a timeout; `cancelled`
+remains a cancellation. GitHub does not report configured timeouts in job metadata.
+Elapsed time spans run start to last update. Runner-minutes sum non-skipped jobs,
+including parallel work and unsuccessful jobs, and do not represent charges.
+
 ## `devkit github run failures`
 
 Print the failure excerpts of the failed jobs of a GitHub Actions workflow run.
