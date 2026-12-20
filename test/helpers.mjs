@@ -12,7 +12,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach } from "node:test";
+import { after, afterEach } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 
@@ -32,6 +32,13 @@ export async function waitFor(predicate, message, timeoutMs = 15_000) {
     if (Date.now() - started > timeoutMs) throw new Error(message);
     await sleep(25);
   }
+}
+
+/** Call during suite registration for fixtures shared across tests. */
+export function suiteTemporaryDirectory(prefix) {
+  const directory = realpathSync(mkdtempSync(join(tmpdir(), prefix)));
+  after(() => rmSync(directory, { recursive: true, force: true }));
+  return directory;
 }
 
 /** A temporary directory, removed after the current test. */

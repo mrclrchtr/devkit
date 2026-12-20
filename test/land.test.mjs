@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import {
   chmodSync,
+  cpSync,
   existsSync,
   mkdirSync,
   readFileSync,
@@ -25,6 +26,7 @@ import {
   devkit,
   isolatedEnv,
   standIn,
+  suiteTemporaryDirectory,
   temporaryDirectory,
 } from "./helpers.mjs";
 
@@ -40,6 +42,9 @@ function running(pid) {
     return false;
   }
 }
+
+const seed = suiteTemporaryDirectory("devkit-land-seed-");
+let seedReady = false;
 
 /**
  * A repository with `main` checked out and a linked worktree on `feature`, one
@@ -60,12 +65,21 @@ function fixture({ repository = "main", worktree = "feature", branch = "feature"
     git(cwd, "add", file);
     git(cwd, "commit", "-q", "--no-verify", "-m", message);
   };
-  git(root, "init", "-q", "-b", "main", main);
-  git(main, "config", "user.name", "Land test");
-  git(main, "config", "user.email", "land@example.invalid");
-  commit(main, "a.txt", "base\n");
-  git(main, "worktree", "add", "-q", "-b", branch, feature);
-  commit(feature, "a.txt", "feature\n");
+  // Copy only the initial history. Linked worktrees store absolute paths,
+  // so Git must create each one in its final location.
+  if (!seedReady) {
+    git(seed, "init", "-q", "-b", "main");
+    git(seed, "config", "user.name", "Land test");
+    git(seed, "config", "user.email", "land@example.invalid");
+    commit(seed, "a.txt", "base\n");
+    git(seed, "switch", "-q", "-c", "feature");
+    commit(seed, "a.txt", "feature\n");
+    git(seed, "switch", "-q", "main");
+    seedReady = true;
+  }
+  cpSync(seed, main, { recursive: true });
+  if (branch !== "feature") git(main, "branch", "-m", "feature", branch);
+  git(main, "worktree", "add", "-q", feature, branch);
   // A leading object adds environment variables for this call.
   const land = (...args) => {
     const extra = typeof args[0] === "object" ? args.shift().env : {};
