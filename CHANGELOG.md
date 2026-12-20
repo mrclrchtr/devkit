@@ -1,5 +1,45 @@
 # Changelog
 
+## [5.0.0](https://github.com/mrclrchtr/devkit/compare/v4.0.0...v5.0.0) (2026-12-20)
+
+This release raises the Node.js minimum, queues concurrent landings in order, and helps you spot overlapping work and slow checks.
+
+**Hook Baseline:** `pkl-v2.3.3` at release time. [Check for newer releases](https://github.com/mrclrchtr/devkit/blob/main/pkl/CHANGELOG.md).
+
+### ⚠ BREAKING CHANGES
+
+- devkit now requires Node.js 26.15.0 or newer, or Bun. Update Node.js pins in local toolchains, wrappers and CI jobs that run devkit before upgrading. Bun users need no changes.
+
+### `devkit land`
+
+- Waiting worktrees now take turns in registration order and show their queue position. Upgrade all local worktrees to prevent older clients from jumping the queue. [#127](https://github.com/mrclrchtr/devkit/issues/127)
+- Use `--json` for the final result or `--jsonl --compact` for live progress without raw check logs. Wrappers can distinguish a successful preview from an actual landing. [#133](https://github.com/mrclrchtr/devkit/issues/133)
+- `land stats --attempts` separates lock waits from capacity waits for each attempt. When checks report reuse decisions, stats shows why steps ran or were reused and estimates how much check time reuse avoided. [#129](https://github.com/mrclrchtr/devkit/issues/129)
+
+### Worktrees
+
+- `devkit status` warns when another local worktree changes the same path or a different file in the same workspace package. Warnings include uncommitted changes and never block landing. [#126](https://github.com/mrclrchtr/devkit/issues/126)
+- Worktree commands now handle checkout paths containing line breaks.
+
+### `devkit capacity`
+
+- When a CPU budget appears to be missing, diagnostics now suggest comparing the supervisor used by the failing check with the one in your shell before configuring another budget. [#122](https://github.com/mrclrchtr/devkit/issues/122)
+- CPU estimates now explain when the configured weight already matches usage and when sampling may have missed short-lived processes.
+
+### `devkit release`
+
+- `release prepare` now calculates the version from the latest tag for the selected unit even when that tag points to an empty Release Commit.
+- Broken-link diagnostics for npm tarballs now suggest checking the relative link as well as the package contents.
+
+### `devkit ci stats`
+
+- Compare GitHub Actions job and step timings with `devkit ci stats --workflow <file>`. Add `--run <id>` to see which jobs and steps slowed down most compared with earlier runs. [#132](https://github.com/mrclrchtr/devkit/issues/132)
+
+### Setup and automation
+
+- The setup skill now checks existing work before proposing changes and points agents to the installed CLI help and bundled reference. [#117](https://github.com/mrclrchtr/devkit/issues/117)
+- The new [CLI output reference](https://github.com/mrclrchtr/devkit/blob/v5.0.0/docs/reference/output.md) explains which formats wrappers can rely on and where live progress can pause. [#135](https://github.com/mrclrchtr/devkit/issues/135)
+
 ## [4.0.0](https://github.com/mrclrchtr/devkit/compare/v3.1.0...v4.0.0) (2026-12-17)
 
 Land now summarizes failed checks automatically, and local capacity statistics show CPU usage by worker limit.
