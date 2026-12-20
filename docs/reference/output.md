@@ -5,8 +5,7 @@ parsing it: a document can span lines. Check the exit status too. A command
 can return useful JSON on failure or fail before it has a result to print.
 
 Use `--jsonl` when a caller needs to act before the command finishes.
-`--compact` controls log volume, not the format. Only Land currently supports
-these two options.
+`--compact` controls log volume, not the format.
 
 ## Current support
 
@@ -15,8 +14,8 @@ these two options.
 | [`land`](land.md#machine-output) | Text, `--json` or `--jsonl`. Use `--jsonl --compact` for progress without raw check logs. `--compact` also works with text and is redundant with `--json`. |
 | [`ci stats`](github.md#devkit-ci-stats) | Job and step timings as text or `--json`. |
 | [`github run watch`](github.md#devkit-github-run-watch) | Text or `--json` after waiting. Neither reports live progress. See the exit cases below. |
-| [`worktree add`](worktree.md) | Text or `--json`. On success the object contains `number`, `path`, `branch` and `base`. Setup output goes to stderr in JSON mode. |
-| [`worktree setup`, `worktree remove`](worktree.md) | Text. Setup repeats the initialization used by add. |
+| [`worktree add`](worktree.md) | Text, `--json` or `--jsonl`. JSON success keeps `number`, `path`, `branch` and `base`; failures now return an object too. Use `--jsonl --compact` for live progress without child logs. |
+| [`worktree setup`, `worktree remove`](worktree.md) | Text. Setup repeats the initialization used by add and supports `--compact`. |
 | [`worktree behind`](worktree.md) | Text or `--json`. SuPi and Octalog read `behind` and `overlap` directly. Keep each overlap's `commit`, `subject` and `files`. With `--fail`, being behind exits 1 even with JSON. |
 | [`status`, `worktree list`](worktree.md) | Text or `--json`: one status object including sibling comparisons or an array of worktrees, respectively. |
 | [`capacity run`](capacity.md#live-progress-through-buffered-checks) | Queue notices go to stderr or a private progress file, separate from the program's output. |
@@ -69,15 +68,3 @@ Report the search, status changes and transient GitHub errors without
 repeating unchanged polls. Status events alone need no compact mode.
 [GitHub CLI's compact watch](https://cli.github.com/manual/gh_run_watch)
 filters displayed steps rather than streaming structured events.
-
-### 2. Create a worktree ([#137](https://github.com/mrclrchtr/devkit/issues/137))
-
-SuPi and Octalog both use `worktree add`. Callers that merge stdout and
-stderr still receive all installation and setup logs with `--json`.
-
-Report creation, installation, setup and the final result with `--jsonl`.
-Let `--compact` suppress verbose child logs while retaining progress and
-actionable errors. If setup fails after creation, identify the remaining
-worktree and preserve the existing instructions to retry setup or remove
-the worktree. Evaluate compact text output for `worktree setup` through the
-same setup path.

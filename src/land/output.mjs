@@ -1,3 +1,5 @@
+import { logChunks } from "../output.mjs";
+
 // Only Land-owned descriptions belong in diagnostics. In particular, a thrown
 // message can contain commands, commit subjects or arbitrary child output.
 const advice = {
@@ -87,13 +89,7 @@ export function landOutput({ json, jsonl, compact }, write) {
     output(target, chunk) {
       if (!logs) return;
       const stream = target === process.stdout ? "stdout" : "stderr";
-      // A child can write a single line of arbitrary length.
-      for (let start = 0; start < chunk.length;) {
-        let end = Math.min(start + 4096, chunk.length);
-        if (end < chunk.length && /[\uD800-\uDBFF]/.test(chunk[end - 1])) end--;
-        event("log", { stream, text: chunk.slice(start, end) });
-        start = end;
-      }
+      logChunks(stream, chunk, send);
     },
     finish(fields) {
       send({

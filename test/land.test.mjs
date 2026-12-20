@@ -24,6 +24,7 @@ import {
   bin,
   COMMAND_OPTIONS,
   devkit,
+  events as parseEvents,
   isolatedEnv,
   standIn,
   suiteTemporaryDirectory,
@@ -141,14 +142,8 @@ describe("devkit land machine output", () => {
   function events(run, outcome, jsonl = true) {
     assertStatus(run, outcome === "failed" ? 1 : 0);
     assert.equal(run.stderr, "");
-    const records = jsonl ? run.stdout.trimEnd().split("\n") : [run.stdout];
-    const rows = records.map((record) => JSON.parse(record));
-    const result = rows.pop();
-    assert.equal(result.v, 1);
-    assert.equal(result.type, "result");
-    assert.equal(result.outcome, outcome);
-    assert.ok(rows.every((row) => row.type !== "result"));
-    return { rows, result };
+    if (!jsonl) assert.equal(run.stdout.trimEnd().split("\n").length, 1);
+    return parseEvents(run.stdout, outcome);
   }
 
   it("streams the JSONL check phase before release and ends with the landing", async () => {

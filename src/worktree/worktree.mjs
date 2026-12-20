@@ -26,6 +26,7 @@ import { loadConfig } from "../config.mjs";
 import { git, listWorktrees, runGit } from "../git.mjs";
 import { readHolder } from "../land/lock.mjs";
 import { plural, tail } from "../text.mjs";
+import { worktreeOutput } from "./output.mjs";
 import { compareSiblings, printSiblings } from "./siblings.mjs";
 
 const MAIN = "main";
@@ -38,8 +39,8 @@ const INSTALLS = [
   ["package-lock.json", "npm ci"],
 ];
 
-export const ADD_USAGE = "Usage: devkit worktree add [--base <ref>] [--json]";
-export const SETUP_USAGE = "Usage: devkit worktree setup";
+export const ADD_USAGE = "Usage: devkit worktree add [--base <ref>] [--json | --jsonl] [--compact]";
+export const SETUP_USAGE = "Usage: devkit worktree setup [--compact]";
 export const LIST_USAGE = "Usage: devkit worktree list [--json]";
 export const STATUS_USAGE = "Usage: devkit status [--json]";
 export const REMOVE_USAGE = "Usage: devkit worktree remove <N> [--force]";
@@ -87,13 +88,10 @@ function run(program, args, cwd, env, json = false) {
   return result.status === 0;
 }
 
-/** Run a shell command in the worktree, through mise when the worktree configures it. */
-function runIn(root, command, env, json = false) {
-  const mise = MISE_CONFIGS.some((file) => existsSync(join(root, file)));
-  const ok = mise
-    ? run("mise", ["-C", root, "exec", "--", "sh", "-c", command], root, env, json)
-    : run("sh", ["-c", command], root, env, json);
-  if (!ok) throw new Error(`\`${command}\` failed in ${root}.`);
+function shellCommand(root, command) {
+  return MISE_CONFIGS.some((file) => existsSync(join(root, file)))
+    ? ["mise", ["-C", root, "exec", "--", "sh", "-c", command]]
+    : ["sh", ["-c", command]];
 }
 
 const hookEnvironment = (mainRoot, number) => ({
@@ -106,51 +104,65 @@ export function installCommand(root) {
   return INSTALLS.find(([lockfile]) => existsSync(join(root, lockfile)))?.[1];
 }
 
-function setup(root, mainRoot, number, log, json = false) {
-  const commands = loadConfig(root).worktree.setup ?? [];
+async function setup(root, mainRoot, number, output, json = false) {
   const env = hookEnvironment(mainRoot, number);
+  const execute = (program, args) =>
+    output.streaming ? output.run(program, args, root, env) : run(program, args, root, env, json);
+  const commands = loadConfig(root).worktree.setup ?? [];
   for (const file of MISE_CONFIGS.filter((file) => existsSync(join(root, file)))) {
-    if (!run("mise", ["trust", join(root, file)], root, env, json)) {
+    output.phase("trust", output.streaming ? `mise trust ${file}` : "");
+    if (!(await execute("mise", ["trust", join(root, file)]))) {
       throw new Error(`mise trust ${file} failed.`);
     }
   }
+  async function shell(command) {
+    const [program, args] = shellCommand(root, command);
+    if (!(await execute(program, args))) throw new Error(`\`${command}\` failed in ${root}.`);
+  }
   const install = installCommand(root);
-  for (const command of install ? [install, ...commands] : commands) {
-    log(`→ ${command}`);
-    runIn(root, command, env, json);
+  if (install) {
+    output.phase("install", install);
+    await shell(install);
+  }
+  for (const [index, command] of commands.entries()) {
+    output.phase("setup", command, { step: index + 1, total: commands.length });
+    await shell(command);
   }
 }
 
-export function setupWorktree(argv, log = console.log) {
-  options(argv, {}, SETUP_USAGE);
+export async function setupWorktree(argv, log = console.log) {
+  const { values } = options(argv, { options: { compact: { type: "boolean" } } }, SETUP_USAGE);
   const root = git(["rev-parse", "--show-toplevel"]);
   const [main, ...linked] = listWorktrees();
   const number = worktreeNumber(basename(root));
   if (!number || root !== `${main.path}-wt${number}` || !linked.some((w) => w.path === root)) {
     throw new Error("Nothing changed. Run devkit worktree setup in a Numbered Worktree.");
   }
+  const output = worktreeOutput({ json: false, jsonl: false, compact: values.compact }, log);
+  output.startLog();
   try {
-    setup(root, main.path, number, log);
+    await setup(root, main.path, number, output);
   } catch (error) {
-    throw new Error(
-      `${error.message}\nThe worktree remains at ${root}; fix the cause and rerun devkit worktree setup there.`,
-      { cause: error },
+    return output.fail(
+      new Error(
+        `${error.message}\nThe worktree remains at ${root}; fix the cause and rerun devkit worktree setup there.`,
+        { cause: error },
+      ),
+      null,
+      null,
     );
   }
-  log(`✓ Set up ${root}`);
+  output.success(`✓ Set up ${root}`, null);
 }
 
-export function addWorktree(argv, log = console.log) {
-  const { values } = options(
-    argv,
-    { options: { base: { type: "string", default: MAIN }, json: { type: "boolean" } } },
-    ADD_USAGE,
-  );
+function nextWorktree(base) {
   const worktrees = listWorktrees();
   const mainRoot = worktrees[0].path;
   const prefix = basename(mainRoot);
-  if (runGit(["rev-parse", "--verify", "--quiet", `${values.base}^{commit}`]).status !== 0) {
-    throw new Error(`Unknown base commit: ${values.base}`);
+  if (runGit(["rev-parse", "--verify", "--quiet", `${base}^{commit}`]).status !== 0) {
+    throw Object.assign(new Error(`Unknown base commit: ${base}`), {
+      worktreeCode: "unknown-base",
+    });
   }
 
   const taken = new Set(worktrees.map((worktree) => worktreeNumber(basename(worktree.path))));
@@ -164,25 +176,91 @@ export function addWorktree(argv, log = console.log) {
   };
   let number = 1;
   while (!free(number)) number += 1;
-  const name = `${prefix}-wt${number}`;
-  const path = join(dirname(mainRoot), name);
+  const branch = `${prefix}-wt${number}`;
+  return { mainRoot, number, branch, path: join(dirname(mainRoot), branch), base };
+}
 
-  // Skip the hk hooks: a post-checkout hook would run before mise trusts the worktree.
-  git(["worktree", "add", "-b", name, path, values.base], {
-    env: { ...process.env, HK: "0" },
-  });
-  const root = realpathSync(path);
-  const rest = `${root} exists on branch ${name}; fix the cause and run \`devkit worktree setup\` there, or run \`devkit worktree remove ${number} --force\`.`;
+// Git can create the branch before checkout fails, or keep the checkout after
+// a failing hook. Never infer ownership or recommend force-removal on a race.
+function inspectCreation({ path, branch }) {
   try {
-    setup(root, mainRoot, number, values.json ? console.error : log, Boolean(values.json));
+    if (listWorktrees().some((w) => w.path === path && w.branch === branch) && existsSync(path)) {
+      return { path, branch };
+    }
+    if (runGit(["show-ref", "--verify", "--quiet", `refs/heads/${branch}`]).status === 0)
+      return { branch };
+  } catch {
+    // Preserve the original failure and ask the caller to inspect Git.
+  }
+  return {};
+}
+
+export async function addWorktree(argv, log = console.log) {
+  let values;
+  try {
+    ({ values } = options(
+      argv,
+      {
+        options: {
+          base: { type: "string", default: MAIN },
+          json: { type: "boolean" },
+          jsonl: { type: "boolean" },
+          compact: { type: "boolean" },
+        },
+      },
+      ADD_USAGE,
+    ));
+    if (values.json && values.jsonl) throw new Error("Choose either --json or --jsonl.");
   } catch (error) {
-    throw new Error(`${error.message}\n${rest}`, { cause: error });
+    const flags = argv.includes("--") ? argv.slice(0, argv.indexOf("--")) : argv;
+    const output = worktreeOutput(
+      { json: flags.includes("--json"), jsonl: flags.includes("--jsonl"), compact: true },
+      log,
+    );
+    return output.fail(Object.assign(error, { worktreeCode: "invalid-options" }), null, null);
   }
-  if (values.json) {
-    log(JSON.stringify({ number, path: root, branch: name, base: values.base }));
-    return;
+  const output = worktreeOutput(values, log);
+  output.phase("preflight");
+  let target;
+  let created;
+  try {
+    target = nextWorktree(values.base);
+    const { mainRoot, ...worktree } = target;
+    const { number, path, branch, base } = worktree;
+    output.startLog();
+    output.phase("create", values.compact ? `Create ${path}` : "");
+    // Skip hk: post-checkout runs before mise trusts the new worktree.
+    const args = ["worktree", "add", "-b", branch, path, base];
+    const env = { ...process.env, HK: "0" };
+    if (output.streaming) {
+      if (!(await output.run("git", args, process.cwd(), env)))
+        throw new Error(`git worktree add failed for ${path}.`);
+    } else git(args, { env });
+    created = worktree;
+    output.event({ type: "created", ...created });
+    await setup(path, mainRoot, number, output, Boolean(values.json));
+  } catch (error) {
+    if (!created) {
+      if (!target) return output.fail(error, null, null);
+      const failure = new Error(
+        `${error.message}\nInspect git worktree list and git branch for ${target.branch} before retrying.`,
+        { cause: error },
+      );
+      return output.fail(failure, null, null, inspectCreation(target));
+    }
+    const { path, branch, number } = created;
+    const retry = "devkit worktree setup";
+    const remove = `devkit worktree remove ${number} --force`;
+    const rest = `${path} exists on branch ${branch}; fix the cause and run \`${retry}\` there, or run \`${remove}\`.`;
+    return output.fail(new Error(`${error.message}\n${rest}`, { cause: error }), created, {
+      retry: { cwd: path, command: retry },
+      remove: { cwd: target.mainRoot, command: remove },
+    });
   }
-  log(`✓ Created ${root} on branch ${name} (from ${values.base})`);
+  output.success(
+    `✓ Created ${created.path} on branch ${created.branch} (from ${created.base})`,
+    created,
+  );
 }
 
 // Keep raw NUL-delimited paths, including leading spaces. Only probes for a
@@ -510,7 +588,9 @@ export function removeWorktree(argv, log = console.log) {
 
   for (const command of loadConfig(root).worktree.teardown ?? []) {
     log(`→ ${command}`);
-    runIn(root, command, hookEnvironment(main.path, number));
+    const [program, args] = shellCommand(root, command);
+    if (!run(program, args, root, hookEnvironment(main.path, number)))
+      throw new Error(`\`${command}\` failed in ${root}.`);
   }
   git(["-C", main.path, "worktree", "remove", ...(values.force ? ["--force"] : []), root], { env });
   log(`✓ Removed worktree ${root}`);

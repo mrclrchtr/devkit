@@ -8,8 +8,8 @@ Branch. After a landing from another branch,
 ```sh
 devkit status [--json]
 devkit worktree list [--json]
-devkit worktree add [--base <ref>] [--json]
-devkit worktree setup
+devkit worktree add [--base <ref>] [--json | --jsonl] [--compact]
+devkit worktree setup [--compact]
 devkit worktree remove <N> [--force]
 devkit worktree behind [--fail] [--json]
 ```
@@ -36,7 +36,7 @@ devkit worktree behind [--fail] [--json]
   installs the dependencies its lockfile names (`pnpm-lock.yaml`, `bun.lock`,
   `package-lock.json`) without rewriting it, and runs the `setup` commands of
   `devkit.toml`. `--json` returns `{ number, path, branch, base }` with the
-  selected base ref. Progress and setup output go to stderr.
+  selected base ref. Progress and setup output go to stderr unless compact.
 - **`setup`** repeats mise trust, installation and the configured setup
   commands in the current Numbered Worktree, for example after fixing
   a failed install. It does not create a worktree or switch branches.
@@ -77,6 +77,62 @@ devkit worktree behind [--fail] [--json]
   or `remove`. `add` sets `HK=0` for Git worktree creation. Read-only
   status and diff queries set `GIT_OPTIONAL_LOCKS=0` to avoid taking the
   index lock.
+
+## Creation progress and recovery
+
+Use `devkit worktree add --jsonl --compact` for live progress without child output.
+Choose either `--json` or `--jsonl`. Check the exit status as well as the result.
+With `--json`, failure now prints a failure object on stdout instead of leaving
+it empty. The success object has not changed.
+
+As with [Land](land.md#machine-output), JSON Lines writes one UTF-8 object
+per LF on stdout, without prose on either stream. Buffer partial lines,
+ignore unknown v1 fields and events, and require a final successful result
+and exit 0. An interruption can leave an incomplete stream.
+
+```jsonl
+{"v":1,"type":"phase","phase":"preflight"}
+{"v":1,"type":"phase","phase":"create"}
+{"v":1,"type":"created","number":3,"path":"/repo-wt3","branch":"repo-wt3","base":"main"}
+{"v":1,"type":"phase","phase":"setup","step":1,"total":1}
+{"v":1,"type":"result","outcome":"created","number":3,"path":"/repo-wt3","branch":"repo-wt3","base":"main"}
+```
+
+- `created` identifies the checkout **before** initialization. It does not
+  confirm success. After creation, applicable phases are `trust`, `install`
+  and `setup` (one-based step and total).
+- `log` carries untrusted child output, never events. Concatenate `text`
+  chunks (up to 4096 UTF-16 code units) by `stream` (`stdout` or `stderr`).
+  Compact mode omits these records.
+- Failure results have `outcome: "failed"`, `phase`, `code`, `message`, `path`
+  and `recovery`. Preflight codes are `invalid-options`, `unknown-base` or
+  `preflight-failed`. On `create-failed`, inspect Git: a branch or checkout
+  may remain and could belong to another run. Do not infer ownership from
+  the observed path or branch. A null path means no confirmed checkout. Recovery is null
+  until creation succeeds. Failure results can also include the failed setup
+  `step` and `total`, a child `exitCode` or `signal`, and a compact `log` path.
+- After `trust-failed`, `install-failed` or `setup-failed`, the checkout
+  remains. Run `recovery.retry.command` in `recovery.retry.cwd` after fixing
+  the cause. Alternatively, `recovery.remove` supplies the command and
+  working directory for forced removal, which **discards local changes**.
+
+### Compact logs
+
+For `add` and `setup`, `--compact` writes child output to a private
+`devkit-worktree-*/setup.log` under the Git common directory. Success removes
+the directory. On failure, resolve `log` against
+`git rev-parse --path-format=absolute --git-common-dir` or follow the text
+path. Logs may contain secrets. Delete the directory after diagnosis.
+An interrupted run may leave an unreported `devkit-worktree-*` directory.
+Check for leftover logs after an interruption.
+Logging failures do not change the result. Text falls back to streaming;
+machine modes warn without enabling raw logs (a JSONL `warning` event or a
+JSON warning on stderr).
+
+With `--compact` or `--jsonl`, child processes inherit stdin but run without
+a controlling terminal. Use default text for interactive setup. Devkit forwards
+SIGINT, SIGTERM and SIGHUP to the active process group and kills remaining
+group members after at most ten seconds.
 
 ## Sibling worktrees in status
 

@@ -59,12 +59,12 @@ const COMMANDS = {
   "worktree setup": [
     setupWorktree,
     SETUP_USAGE,
-    "Repeat installation and setup in the current numbered worktree.",
+    "Repeat installation and setup in the current numbered worktree. --compact keeps child output in a private log on failure.",
   ],
   "worktree add": [
     addWorktree,
     ADD_USAGE,
-    "Create and initialize a numbered worktree. --base selects its starting commit.",
+    "Create and initialize a numbered worktree. --base selects its starting commit. --json prints one result; --jsonl streams progress and the result. --compact suppresses child output and retains a private log on failure.",
   ],
   "worktree remove": [
     removeWorktree,

@@ -19,6 +19,19 @@ import { fileURLToPath } from "node:url";
 
 export const bin = fileURLToPath(new URL("../bin/devkit.mjs", import.meta.url));
 
+export function events(output, outcome) {
+  const rows = output
+    .trimEnd()
+    .split("\n")
+    .map((line) => JSON.parse(line));
+  for (const row of rows) assert.equal(row.v, 1);
+  const result = rows.pop();
+  assert.equal(result.type, "result");
+  assert.equal(result.outcome, outcome);
+  assert.ok(rows.every((row) => row.type !== "result"));
+  return { rows, result };
+}
+
 const directories = [];
 
 afterEach(() => {

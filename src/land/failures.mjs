@@ -1,16 +1,8 @@
-import {
-  closeSync,
-  constants,
-  fstatSync,
-  mkdtempSync,
-  openSync,
-  readSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+import { closeSync, constants, fstatSync, openSync, readSync } from "node:fs";
 import { basename, join } from "node:path";
 import { stripVTControlCharacters } from "node:util";
 
+import { privateLog } from "../output.mjs";
 import { landWarning } from "./output.mjs";
 
 const MAX_REPORT = 256 * 1024;
@@ -96,22 +88,19 @@ export function formatFailures(steps, report, locations) {
 export function checkEvidence(common, env, compact, reporter) {
   const steps = new Set();
   const pending = new Map();
-  let directory;
-  let fd;
-  let log;
   delete env.DEVKIT_LAND_FAILURE_REPORT;
-  try {
-    directory = mkdtempSync(join(common, "devkit-check-"));
-    log = join(directory, "check.log");
-    fd = openSync(log, "wx", 0o600);
-    env.DEVKIT_LAND_FAILURE_REPORT = join(directory, "failures.json");
-  } catch (error) {
-    log = undefined;
-    landWarning(
-      reporter,
-      "log-unavailable",
-      `! Cannot open check log (${error.code}); streaming instead. Check Git directory permissions. Land result unchanged.`,
-    );
+  const log = privateLog(common, "devkit-check-", "check.log", warn);
+  const { directory } = log;
+  if (log.available) env.DEVKIT_LAND_FAILURE_REPORT = join(directory, "failures.json");
+
+  function warn(code, error) {
+    let message;
+    if (code === "log-unavailable")
+      message = `! Cannot open check log (${error.code}); streaming instead. Check Git directory permissions.`;
+    else if (code === "log-incomplete")
+      message = `! Check log incomplete (${error.code}); streaming instead. Check disk space.`;
+    else message = `! Cannot finalize check diagnostics (${error.code}); inspect ${directory}.`;
+    landWarning(reporter, code, `${message} Land result unchanged.`);
   }
 
   function header(line) {
@@ -123,39 +112,24 @@ export function checkEvidence(common, env, compact, reporter) {
   }
 
   function output(target, chunk) {
-    if (log) {
-      try {
-        writeFileSync(fd, chunk);
-      } catch (error) {
-        log = undefined;
-        landWarning(
-          reporter,
-          "log-incomplete",
-          `! Check log incomplete (${error.code}); streaming instead. Check disk space. Land result unchanged.`,
-        );
-      }
-    }
+    log.write(chunk);
     if (reporter) reporter.output(target, chunk);
-    else if (!compact || !log) target.write(chunk);
+    else if (!compact || !log.available) target.write(chunk);
     const lines = ((pending.get(target) ?? "") + chunk).split("\n");
     pending.set(target, lines.pop().slice(0, 513));
     for (const line of lines) header(line);
   }
 
   function finish(failed) {
+    if (!log.finish(failed) || !failed) return [];
     try {
-      if (fd !== undefined) closeSync(fd);
-      if (!failed) {
-        if (directory) rmSync(directory, { recursive: true, force: true });
-        return [];
-      }
       for (const line of pending.values()) header(line);
       const path = env.DEVKIT_LAND_FAILURE_REPORT;
       const report = path && readReport(path);
       if (reporter) {
         if (report === null) reporter.warn("invalid-report");
         return {
-          ...(fd !== undefined ? { log: join(basename(directory), "check.log") } : {}),
+          ...(log.path ? { log: log.path } : {}),
           ...(report ? { report: join(basename(directory), "failures.json") } : {}),
         };
       }
@@ -168,14 +142,10 @@ export function checkEvidence(common, env, compact, reporter) {
       if (report === null)
         locations.push("Ignored invalid failure report. Check the v1 format and 256 KiB limit.");
       if (report) locations.push(`Report: ${display(path)}`);
-      if (log) locations.push(`Full log: ${display(log)}`);
+      if (log.available) locations.push(`Full log: ${display(join(directory, "check.log"))}`);
       return formatFailures(steps, report, locations);
     } catch (error) {
-      landWarning(
-        reporter,
-        "diagnostics-unavailable",
-        `! Cannot finalize check diagnostics (${error.code}); inspect ${directory}. Land result unchanged.`,
-      );
+      warn("diagnostics-unavailable", error);
       return [];
     }
   }

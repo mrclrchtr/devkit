@@ -1,10 +1,13 @@
 import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
 import {
   existsSync,
   mkdirSync,
   readdirSync,
   readFileSync,
   renameSync,
+  statSync,
   unlinkSync,
   writeFileSync,
 } from "node:fs";
@@ -13,11 +16,14 @@ import { describe, it } from "node:test";
 
 import {
   assertStatus,
+  bin,
   devkit as runDevkit,
+  events,
   gitIn,
   isolatedEnv,
   standIn,
   temporaryDirectory,
+  waitFor,
 } from "./helpers.mjs";
 
 /** A repository `repo` on `main` whose devkit.toml records setup and teardown runs. */
@@ -119,6 +125,169 @@ describe("devkit worktree", () => {
     assertStatus(devkit(main, "setup"), 1);
     assert.equal(existsSync(join(main, ".setup")), false);
     assert.equal(existsSync(join(main, ".installed")), false);
+  });
+
+  for (const interrupt of [false, true]) {
+    const action = interrupt ? "stops setup on SIGTERM" : "frames noisy output on merged streams";
+    it(`streams creation before setup finishes and ${action}`, async () => {
+      const { main, root, env, tools, commit } = fixture();
+      const path = join(root, "repo-wt1");
+      const fake = '{"v":1,"type":"result","outcome":"failed"}';
+      standIn(tools, "mise", ['if test "$1" = trust; then exit 0; fi', 'shift 4; exec "$@"']);
+      standIn(tools, "npm", [`echo '${fake}'`, "printf '%10000s' x >&2"]);
+      standIn(tools, "gate", [
+        `trap 'touch stopped; exit 1' TERM`,
+        "touch ready",
+        "i=0; until test -f release; do i=$((i+1)); test $i -lt 400 || exit 1; sleep 0.05; done",
+      ]);
+      commit(main, "mise.toml", "");
+      commit(main, "package-lock.json", "{}");
+      commit(main, "devkit.toml", `[worktree]\nsetup = ['gate']\n`);
+      const child = spawn(
+        "sh",
+        ["-c", 'exec "$@" 2>&1', "sh", process.execPath, bin, "worktree", "add", "--jsonl"],
+        { cwd: main, env },
+      );
+      const done = once(child, "close");
+      let output = "";
+      child.stdout.setEncoding("utf8").on("data", (text) => {
+        output += text;
+      });
+      try {
+        await waitFor(
+          () => existsSync(join(path, "ready")) && /"phase"\s*:\s*"setup".*\n/.test(output),
+          "No live setup phase",
+        );
+        const live = output
+          .slice(0, output.lastIndexOf("\n"))
+          .split("\n")
+          .map((line) => JSON.parse(line));
+        assert.deepEqual(
+          live
+            .filter((row) => row.type !== "log")
+            .map((row) => (row.type === "phase" ? row.phase : row.type)),
+          ["preflight", "create", "created", "trust", "install", "setup"],
+        );
+        assert.equal(live.find((row) => row.type === "created").path, path);
+        if (interrupt) {
+          child.kill("SIGTERM");
+          await waitFor(() => existsSync(join(path, "stopped")), "Setup did not receive SIGTERM");
+        }
+      } finally {
+        if (existsSync(path)) writeFileSync(join(path, "release"), "");
+        await done;
+      }
+      if (interrupt) {
+        assert.equal(child.exitCode, 1, output);
+        const { result } = events(output, "failed");
+        assert.equal(result.signal, "SIGTERM");
+        assert.equal(result.path, path);
+        return;
+      }
+      assert.equal(child.exitCode, 0, output);
+      const { rows, result } = events(output, "created");
+      assert.equal(result.path, path);
+      const logs = (stream) =>
+        rows
+          .filter((row) => row.type === "log" && row.stream === stream)
+          .map((row) => row.text)
+          .join("");
+      assert.ok(logs("stdout").includes(fake));
+      assert.ok(logs("stderr").includes("x".padStart(10000)));
+    });
+  }
+
+  it("reports preflight failures without creating a checkout or branch", () => {
+    const { main, devkit, git } = fixture();
+    const before = git(main, "worktree", "list");
+    const conflict = devkit(main, "add", "--json", "--jsonl");
+    assertStatus(conflict, 1);
+    assert.equal(JSON.parse(conflict.stdout).code, "invalid-options");
+    const noValue = devkit(main, "add", "--jsonl", "--base");
+    assertStatus(noValue, 1);
+    assert.match(events(noValue.stdout, "failed").result.message, /--base/);
+    const missing = devkit(main, "add", "--jsonl", "--base", "missing");
+    assertStatus(missing, 1);
+    const { result } = events(missing.stdout, "failed");
+    assert.equal(result.code, "unknown-base");
+    assert.equal(result.path, null);
+    assert.equal(result.recovery, null);
+    assert.equal(git(main, "worktree", "list"), before);
+    assert.equal(git(main, "branch", "--list", "repo-wt1"), "");
+  });
+
+  it("reports a checkout left by a failing post-checkout hook without running setup", () => {
+    const { main, devkit, git, tools } = fixture();
+    standIn(tools, "post-checkout", ["exit 1"]);
+    git(main, "config", "core.hooksPath", tools);
+    const run = devkit(main, "add", "--jsonl");
+    assertStatus(run, 1);
+    const { result } = events(run.stdout, "failed");
+    assert.equal(result.code, "create-failed");
+    assert.equal(result.path, `${main}-wt1`);
+    assert.equal(result.recovery, null);
+    assert.equal(existsSync(join(result.path, ".setup")), false);
+  });
+
+  it("streams only text on log failure and warns without changing success", () => {
+    const { main, devkit, tools, commit } = fixture();
+    commit(main, "package-lock.json", "{}");
+    standIn(tools, "npm", ["echo private-detail"]);
+    standIn(tools, "git", [
+      'if test "$*" = "rev-parse --path-format=absolute --git-common-dir"; then echo /dev/null; exit 0; fi',
+      'PATH=${PATH#*:} exec git "$@"',
+    ]);
+    const run = devkit(main, "add", "--jsonl", "--compact");
+    assertStatus(run, 0);
+    const { rows, result } = events(run.stdout, "created");
+    assert.ok(rows.some((row) => row.type === "warning" && row.code === "log-unavailable"));
+    assert.doesNotMatch(run.stdout + run.stderr, /private-detail/);
+    const retry = devkit(result.path, "setup", "--compact");
+    assertStatus(retry, 0);
+    assert.match(retry.stdout, /private-detail/);
+    assert.match(retry.stderr, /Cannot open setup log/);
+  });
+
+  it("keeps recovery actionable in JSON and saves only failed compact logs", () => {
+    const { main, tools, devkit, commit, git } = fixture();
+    commit(main, "package-lock.json", "{}");
+    standIn(tools, "npm", ["echo private-detail >&2", "exit 7"]);
+    for (const [number, format] of [
+      [1, "--json"],
+      [2, "--jsonl"],
+    ]) {
+      const run = devkit(main, "add", format, "--compact");
+      assertStatus(run, 1);
+      assert.doesNotMatch(run.stdout + run.stderr, /private-detail/);
+      const { rows, result } =
+        format === "--json" ? { result: JSON.parse(run.stdout) } : events(run.stdout, "failed");
+      if (rows) {
+        assert.ok(rows.every((row) => row.type !== "log"));
+        assert.ok(rows.some((row) => row.type === "phase" && row.phase === "install"));
+      }
+      assert.equal(result.outcome, "failed");
+      const path = `${main}-wt${number}`;
+      assert.equal(result.code, "install-failed");
+      assert.equal(result.path, path);
+      assert.equal(git(path, "branch", "--show-current"), `repo-wt${number}`);
+      assert.deepEqual(result.recovery, {
+        retry: { cwd: path, command: "devkit worktree setup" },
+        remove: { cwd: main, command: `devkit worktree remove ${number} --force` },
+      });
+      assert.match(result.log, /^devkit-worktree-[^/]+\/setup\.log$/);
+      const log = join(main, ".git", result.log);
+      assert.equal(statSync(log).mode & 0o077, 0);
+      assert.match(readFileSync(log, "utf8"), /private-detail/);
+    }
+    const logs = () =>
+      readdirSync(join(main, ".git")).filter((name) => name.startsWith("devkit-worktree-"));
+    const before = logs();
+    standIn(tools, "npm", ["echo private-detail"]);
+    const retry = devkit(`${main}-wt2`, "setup", "--compact");
+    assertStatus(retry, 0);
+    assert.doesNotMatch(retry.stdout + retry.stderr, /private-detail/);
+    assert.equal(readFileSync(`${main}-wt2/.setup`, "utf8"), `setup 2 ${main}\n`);
+    assert.deepEqual(logs(), before);
   });
 
   it("shows unlanded commits in a clean worktree and counts those beyond the preview", () => {
