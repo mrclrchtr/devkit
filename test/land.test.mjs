@@ -125,6 +125,15 @@ function diagnose(result, cwd) {
   return spawnSync("sh", ["-c", command], { cwd, env: isolatedEnv(), ...COMMAND_OPTIONS });
 }
 
+function events(run, outcome, jsonl = true) {
+  assertStatus(run, outcome === "failed" ? 1 : 0);
+  assert.equal(run.stderr, "");
+  if (!jsonl) assert.equal(run.stdout.trimEnd().split("\n").length, 1);
+  const parsed = parseEvents(run.stdout, outcome);
+  if (outcome !== "landed") assert.ok(!("issueFollowUp" in parsed.result));
+  return parsed;
+}
+
 describe("devkit land machine output", () => {
   it("bounds log chunks without splitting Unicode and deduplicates warnings", () => {
     const rows = [];
@@ -138,13 +147,6 @@ describe("devkit land machine output", () => {
     assert.equal(chunks.join(""), text);
     assert.equal(rows.filter((row) => row.type === "warning").length, 1);
   });
-
-  function events(run, outcome, jsonl = true) {
-    assertStatus(run, outcome === "failed" ? 1 : 0);
-    assert.equal(run.stderr, "");
-    if (!jsonl) assert.equal(run.stdout.trimEnd().split("\n").length, 1);
-    return parseEvents(run.stdout, outcome);
-  }
 
   it("streams the JSONL check phase before release and ends with the landing", async () => {
     const { main, feature, landAsync, head } = fixture();
@@ -197,6 +199,44 @@ describe("devkit land machine output", () => {
     }
   });
 
+  for (const format of ["--json", "--jsonl"]) {
+    it(`reports closing references and the dependent query in compact ${format}`, () => {
+      const { main, feature, commit, land, head } = fixture();
+      commit(
+        feature,
+        "devkit.toml",
+        "[land]\nremove-labels = ['claimed', 'in progress']\n",
+        "fix: private subject\n\nCloses #8, fixes Other/lib#8",
+      );
+      commit(feature, "b.txt", "b\n", "feat: b\n\nResolves #8, closes other/lib#8, refs #9");
+      const before = head(main);
+      for (const [flag, outcome] of [
+        ["--dry-run", "dry-run"],
+        ["--plan", "planned"],
+      ]) {
+        const preview = land(format, "--compact", flag, "--expect", "3", "--", "true");
+        events(preview, outcome, format === "--jsonl");
+        assert.equal(head(main), before);
+      }
+      const run = land(format, "--compact", "--expect", "3", "--", "echo private-log");
+      const { result } = events(run, "landed", format === "--jsonl");
+      assert.equal(head(main), result.commit);
+      assert.doesNotMatch(run.stdout, /private/);
+      assert.deepEqual(result.issueFollowUp, {
+        issues: [
+          { repo: null, number: 8 },
+          { repo: "Other/lib", number: 8 },
+        ],
+        removeLabels: ["claimed", "in progress"],
+        openDependents: {
+          command: ["gh", "issue", "view"],
+          json: "blocking",
+          jq: '.blocking.nodes[] | select(.state == "OPEN") | .url',
+        },
+      });
+    });
+  }
+
   it("returns one JSON result for previews, success and early refusals", () => {
     const { main, feature, land, head } = fixture();
     const before = head(main);
@@ -215,6 +255,9 @@ describe("devkit land machine output", () => {
     assert.equal(head(main), before);
     mkdirSync(join(main, ".git", "devkit-land.jsonl"));
     const landed = json("landed");
+    assert.deepEqual(landed.issueFollowUp.issues, []);
+    assert.deepEqual(landed.issueFollowUp.removeLabels, []);
+    assert.ok(landed.issueFollowUp.openDependents);
     assert.ok(landed.warnings.some((w) => w.code === "history-unavailable" && w.message));
     const tip = head(feature);
     assert.equal(head(main), tip);
@@ -241,7 +284,8 @@ describe("devkit land machine output", () => {
   });
 
   it("identifies each check attempt when main moves", async () => {
-    const { main, feature, commit, landAsync, head } = fixture();
+    const { main, feature, commit, git, landAsync, head } = fixture();
+    git(feature, "commit", "--amend", "-qm", "feat: feature\n\nCloses #42");
     const release = join(main, ".git", "release");
     const run = landAsync(
       "--jsonl",
@@ -251,7 +295,7 @@ describe("devkit land machine output", () => {
     );
     await run.output(/"phase":"check"/);
     try {
-      commit(main, "new.txt", "new");
+      commit(main, "new.txt", "new", "feat: other\n\nCloses #99");
     } finally {
       writeFileSync(release, "");
     }
@@ -267,6 +311,7 @@ describe("devkit land machine output", () => {
       ],
     );
     assert.equal(result.commit, head(feature));
+    assert.deepEqual(result.issueFollowUp.issues, [{ repo: null, number: 42 }]);
     assert.equal(head(main), result.commit);
   });
 
@@ -2049,6 +2094,27 @@ describe("devkit land", () => {
     assert.equal(head(main), mainBefore);
   });
 
+  it("rounds shared moves only for the reported reversal counts", () => {
+    const { main, feature, git, commit, land, head } = fixture();
+    commit(main, "other.txt", "shared\nshared\n");
+    commit(main, "big.txt", `${lines}\nshared\n`);
+    const before = head(main);
+    git(feature, "rebase", "-q", "main");
+    git(feature, "rm", "big.txt", "other.txt");
+    commit(feature, "moved.txt", "shared\n");
+    const run = land("--json", "--expect", "2", "--", "true");
+    const { result } = events(run, "failed", false);
+    assert.deepEqual(result.reverts, [
+      {
+        commit: before,
+        files: ["big.txt"],
+        omittedFiles: 0,
+        total: { undone: 12.67, lines: 13 },
+      },
+    ]);
+    assert.equal(head(main), before);
+  });
+
   it("explains a one-sided refusal and limits its file list", () => {
     const { main, feature, git, commit, land, head } = fixture();
     commit(main, "old.txt", `${lines}\n`);
@@ -2070,6 +2136,22 @@ describe("devkit land", () => {
     );
     assert.match(refused.stderr, /29\.txt\n {4}… and 2 more/);
     assert.doesNotMatch(refused.stderr, /(?:30|31|old)\.txt/);
+    for (const format of ["--json", "--jsonl"]) {
+      const run = land(format, "--compact", "--", "true");
+      const { result } = events(run, "failed", format === "--jsonl");
+      assert.equal(result.code, "revert-guard");
+      assert.match(result.message, /git merge-base HEAD main.*--allow-undo/);
+      assert.doesNotMatch(run.stdout, /replace examples/);
+      assert.deepEqual(result.reverts, [
+        {
+          commit: mainBefore,
+          files: Array.from({ length: 20 }, (_, i) => `${i + 10}.txt`),
+          omittedFiles: 2,
+          total: { undone: 22, lines: 34 },
+          side: { name: "added", undone: 22, lines: 22 },
+        },
+      ]);
+    }
     assert.equal(head(main), mainBefore);
   });
 

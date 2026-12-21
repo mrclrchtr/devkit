@@ -52,6 +52,65 @@ interruption can leave a partial stream. Only `landed` confirms a landing.
   and paths to the private log and report relative to the Git common directory.
   A failure does not guarantee that main is unchanged; inspect status before retrying.
 
+#### Revert refusals
+
+When the guard refuses a reversal, the final `failed` result has
+`code: "revert-guard"` and a `reverts` array for the last attempt only.
+Each entry names the full commit ID (not the subject), up to 20 contributing
+paths and the number of additional paths omitted. The guard examines at most
+30 recent non-merge commits. For example, one entry might be:
+
+```json
+{
+  "commit": "0123456789abcdef0123456789abcdef01234567",
+  "files": ["src/example.mjs"],
+  "omittedFiles": 0,
+  "total": { "undone": 12, "lines": 16 },
+  "side": { "name": "deleted", "undone": 12, "lines": 12 }
+}
+```
+
+`total` counts reversed and countable lines across both sides. Only when
+the total alone would not block landing does `side` identify the decisive
+`added` or `deleted` lines of the commit. Shared moves can give fractional
+`undone` counts. Land rounds them to two decimal places after deciding.
+
+#### Issue follow-up
+
+Only a final `landed` result includes `issueFollowUp`, in both formats
+including compact mode. A preview, plan or failure omits it, even if
+finalization failed after main moved. Example field value:
+
+```json
+{
+  "issues": [{ "repo": null, "number": 8 }, { "repo": "other/lib", "number": 9 }],
+  "removeLabels": ["claimed"],
+  "openDependents": {
+    "command": ["gh", "issue", "view"],
+    "json": "blocking",
+    "jq": ".blocking.nodes[] | select(.state == \"OPEN\") | .url"
+  }
+}
+```
+
+`issues` lists closing references from the landed range in order, once per
+repository and number (case-insensitive). A null repository means an unqualified
+local reference. With no references, `issues` is empty; both other fields
+remain present. `removeLabels` lists configured labels to remove (default: none).
+Land neither contacts GitHub nor closes issues or removes labels.
+
+To list open dependents, append the issue number to `command`, add `-R` and
+the repository when non-null, then pass `--json` and `--jq` with the supplied
+values. For example:
+
+```sh
+gh issue view 8 --json blocking --jq '.blocking.nodes[] | select(.state == "OPEN") | .url'
+gh issue view 9 -R other/lib --json blocking --jq '.blocking.nodes[] | select(.state == "OPEN") | .url'
+```
+
+[GitHub CLI 2.108.0](https://github.com/cli/cli/blob/v2.108.0/api/query_builder.go)
+requests only the first 50 dependencies before filtering for open issues.
+
 ### Shadow comparison
 
 Set both `land.shadow-path` and a non-empty `land.shadow-steps` list in

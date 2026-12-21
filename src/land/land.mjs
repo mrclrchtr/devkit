@@ -74,7 +74,13 @@ import { CONFIG_FILE, loadConfig } from "../config.mjs";
 import { git, listWorktrees, runGit, worktreeOf } from "../git.mjs";
 import { indent, plural, tail } from "../text.mjs";
 import { worktreeBranch } from "../worktree/worktree.mjs";
-import { blockedCommand, closeCommand, closedIssues, issueName } from "./closing-refs.mjs";
+import {
+  blockedCommand,
+  closeCommand,
+  closedIssues,
+  issueName,
+  openDependents,
+} from "./closing-refs.mjs";
 import { dirtyLines, statusEntries } from "./dirty.mjs";
 import { reconcile, verifyReplay } from "./expected.mjs";
 import { checkEvidence } from "./failures.mjs";
@@ -511,15 +517,26 @@ async function runCheck({ check, compact, timeout, metrics, reporter }, context,
 /** A "<sha> <subject>" line with the SHA shortened to nine characters. */
 const short = (entry) => `${entry.slice(0, 9)}${entry.slice(40)}`;
 
-function refusalLines({ entry, files, total, side }) {
-  // Shared moves can give a commit a fractional count. Round only for display.
+function refusalEvidence({ entry, files, total, side }) {
+  // Shared moves can give a commit a fractional count. Round only for reporting, after the guard has decided.
+  const count = (value) => ({ ...value, undone: Number(value.undone.toFixed(2)) });
+  return {
+    commit: entry.split(" ", 1)[0],
+    files: files.slice(0, MAX_REVERSED_FILES),
+    omittedFiles: Math.max(0, files.length - MAX_REVERSED_FILES),
+    total: count(total),
+    ...(side && { side: count(side) }),
+  };
+}
+
+function refusalLines(refused) {
+  const { files, omittedFiles, total, side } = refusalEvidence(refused);
   const count = ({ undone, lines, name = "countable" }) =>
-    `    ${Number(undone.toFixed(2))}/${lines} ${name} lines reversed`;
-  const output = [`  ${short(entry)}`, count(total)];
+    `    ${undone}/${lines} ${name} lines reversed`;
+  const output = [`  ${short(refused.entry)}`, count(total)];
   if (side) output.push(count(side));
-  for (const file of files.slice(0, MAX_REVERSED_FILES)) output.push(`    ${file}`);
-  if (files.length > MAX_REVERSED_FILES)
-    output.push(`    … and ${files.length - MAX_REVERSED_FILES} more`);
+  for (const file of files) output.push(`    ${file}`);
+  if (omittedFiles) output.push(`    … and ${omittedFiles} more`);
   return output;
 }
 
@@ -649,6 +666,15 @@ async function rebaseCheckAndFastForward(options, log, attemptStats) {
       begin("revert-guard");
       const undone = undoneBaseCommits(MAIN, options.revertExclude);
       if (undone.refused.length > 0) {
+        if (options.reporter) {
+          throw Object.assign(new Error("Revert refused"), {
+            failure: {
+              message:
+                "The branch reverses recent commits. Land left main unchanged. Rebuild the branch on git merge-base HEAD main and land again; use --allow-undo only if the revert is intended.",
+              reverts: undone.refused.map(refusalEvidence),
+            },
+          });
+        }
         throw new Error(
           [
             `The branch reverts most of these commits on ${MAIN}; ${MAIN} unchanged:`,
@@ -906,10 +932,16 @@ export async function land(argv, log = console.log) {
     reporter = landOutput(options, log);
     stats.outcome = "preflight";
     reporter?.event("phase", { phase: "preflight" });
-    await execute({ ...options, reporter }, reporter ? () => {} : log, stats, started);
+    const issueFollowUp = await execute(
+      { ...options, reporter },
+      reporter ? () => {} : log,
+      stats,
+      started,
+    );
     reporter?.finish({
       outcome: options.dryRun ? "dry-run" : options.plan ? "planned" : "landed",
       commit: reporter.commit,
+      issueFollowUp,
     });
   } catch (error) {
     if (stats.outcome === "invalid-options") {
@@ -936,7 +968,7 @@ async function execute(options, log, stats, started) {
     lockMs: null,
   });
   try {
-    await runLand(options, log, common, stats);
+    return await runLand(options, log, common, stats);
   } catch (error) {
     if (error instanceof MainMovedError || error.cause instanceof MainMovedError) {
       stats.mainMoved = true;
@@ -1127,8 +1159,9 @@ async function runLand(options, log, common, stats) {
   }
   log(`✓ ${MAIN} is at ${git(["rev-parse", "--short", MAIN])}`);
   returnToWorktreeBranch(branch, log, options.reporter, worktree);
+  const labels = defaults["remove-labels"] ?? [];
+  if (options.reporter) return { issues, removeLabels: labels, openDependents };
   if (issues.length > 0) {
-    const labels = defaults["remove-labels"] ?? [];
     log(
       [
         `→ landed commits close ${issues.map(issueName).join(", ")}; comment on each issue with the outcome and its impact, then close it:`,

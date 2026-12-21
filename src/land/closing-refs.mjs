@@ -52,9 +52,17 @@ export function closeCommand(issue, labels = []) {
   return `${close} && gh issue edit ${target} ${remove}`;
 }
 
+export const openDependents = {
+  command: ["gh", "issue", "view"],
+  json: "blocking",
+  jq: '.blocking.nodes[] | select(.state == "OPEN") | .url',
+};
+
 /**
  * The shell command that lists the URLs of the open issues that `issue` blocks
  * through GitHub's issue dependencies, also those in other repositories.
  */
-export const blockedCommand = (issue) =>
-  `gh issue view ${targetOf(issue)} --json blocking --jq ${quote('.blocking.nodes[] | select(.state == "OPEN") | .url')}`;
+export function blockedCommand(issue) {
+  const { command, json, jq } = openDependents;
+  return `${command.join(" ")} ${targetOf(issue)} --json ${json} --jq ${quote(jq)}`;
+}
