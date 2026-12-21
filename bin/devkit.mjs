@@ -86,12 +86,14 @@ const COMMANDS = {
     LAND_USAGE,
     `Rebase onto local main, check the final tip and fast-forward main.
 
-  --dry-run          Preview without rebasing or running checks.
+  --dry-run          Preview all reversal matches without locking, rebasing or running hooks or checks.
   --plan             Really rebase unless --no-rebase is set. Run hooks but skip the final check and fast-forward.
   --expect <n>       Expect n intended commits (default 1, unrestricted in --dry-run).
   --each <command>   Run a command after each rebased commit.
   --no-rebase        Require current main and stop if it moves. Incompatible with --each.
-  --allow-undo       Permit intentional reversals of recent main commits.
+  --allow-undo       Permit all reversals of recent main commits.
+  --allow-undo-commit <sha>
+                     Permit reversing one main commit (unique ID, 4+ hex digits). Repeat per commit.
   --json             Print the final result as JSON.
   --jsonl            Stream progress, check logs and the result as JSON Lines.
   --compact          Keep check output in a log instead of streaming it.

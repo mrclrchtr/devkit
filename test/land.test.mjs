@@ -237,6 +237,131 @@ describe("devkit land machine output", () => {
     });
   }
 
+  it("reports the same reversals in JSON and JSONL previews and identifies the refusal", () => {
+    const { main, feature, git, commit, land, head } = fixture();
+    commit(main, "big.txt", `${lines}\n`);
+    const big = head(main);
+    commit(main, "small.txt", "small fix\n");
+    const small = head(main);
+    git(feature, "rebase", "-q", "main");
+    git(feature, "restore", "--source=main", "--staged", "--worktree", "a.txt");
+    git(feature, "rm", "big.txt", "small.txt");
+    git(feature, "commit", "-q", "--amend", "--no-edit");
+
+    for (const format of ["--json", "--jsonl"]) {
+      const run = land(format, "--dry-run", "--", "true");
+      const { result, rows } = events(run, "dry-run", format === "--jsonl");
+      const preview = (result.warnings ?? rows).find((w) => w.code === "revert-preview");
+      assert.deepEqual(
+        preview.reverts.sort((a, b) => a.files[0].localeCompare(b.files[0])),
+        [
+          {
+            commit: big,
+            files: ["big.txt"],
+            total: { lines: 12, undone: 12 },
+            omittedFiles: 0,
+            kind: "refused",
+          },
+          {
+            commit: small,
+            files: ["small.txt"],
+            total: { lines: 1, undone: 1 },
+            omittedFiles: 0,
+            kind: "noticed",
+          },
+        ],
+      );
+    }
+    const { result } = events(land("--json", "--", "true"), "failed", false);
+    assert.equal(result.code, "revert-guard");
+    assert.ok(result.reverts.some((r) => r.commit === big));
+    assert.equal(head(main), small);
+  });
+
+  it("rejects invalid or mixed undo approvals and warns about unused ones", () => {
+    const { main, feature, git, commit, land, head } = fixture();
+    commit(main, "unrelated.txt", "keep this\n");
+    const before = head(main);
+    const tip = head(feature);
+    const approve = "--allow-undo-commit";
+    const blob = git(main, "rev-parse", "HEAD:a.txt");
+    for (const value of [before.slice(0, 3), before + "0", "main", "f".repeat(40), blob, tip]) {
+      const { result } = events(land("--json", approve, value, "--", "true"), "failed", false);
+      assert.equal(result.code, "invalid-undo-approval", value);
+      assert.equal(result.approval, value);
+      if (value === tip) assert.match(result.message, /remove stale approvals/);
+    }
+    const mixed = land("--json", "--allow-undo", approve, before, "--", "true");
+    assert.equal(events(mixed, "failed", false).result.code, "invalid-options");
+    assert.equal(head(main), before);
+    assert.equal(head(feature), tip);
+
+    const unused = land("--json", approve, before, "--", "true");
+    const { result } = events(unused, "landed", false);
+    assert.deepEqual(result.warnings.find((w) => w.code === "unused-undo-approval").commits, [
+      before,
+    ]);
+  });
+
+  it("reports approvals first unused on a retry alongside earlier unused approvals", () => {
+    const { main, feature, git, commit, land, head } = fixture();
+    commit(main, "keep.txt", "keep this\n");
+    const unused = head(main);
+    commit(main, "remove.txt", `${lines}\n`);
+    const removed = head(main);
+    git(feature, "rebase", "-q", "main");
+    git(feature, "rm", "remove.txt");
+    git(feature, "commit", "-q", "--amend", "--no-edit");
+
+    const run = land(
+      "--jsonl",
+      "--allow-undo-commit",
+      unused,
+      "--allow-undo-commit",
+      removed,
+      "--",
+      `cd "${main}" && if test -f remove.txt; then git rm remove.txt && git commit -m 'feat: remove file'; fi`,
+    );
+    const { rows } = events(run, "landed");
+    const warnings = rows.filter((row) => row.code === "unused-undo-approval");
+    assert.deepEqual(
+      warnings.map((w) => w.commits),
+      [[unused, removed]],
+    );
+  });
+
+  it("rejects a four-digit prefix shared by two commits on main", () => {
+    const { main, feature, git, land, head } = fixture();
+    // Fixed tree, identity and messages give both SHA-1 commits the prefix 8323.
+    const tree = git(main, "rev-parse", "HEAD^{tree}");
+    const who = "Land test <land@example.invalid> 1700000000 +0000";
+    const parents = [2, 236].map((n) => {
+      const raw = `tree ${tree}\nauthor ${who}\ncommitter ${who}\n\nfeat: ${n}\n`;
+      writeFileSync(join(main, ".git", "raw"), raw);
+      const id = git(main, "hash-object", "-w", "-t", "commit", ".git/raw");
+      assert.ok(id.startsWith("8323"));
+      return id;
+    });
+    const merge = git(
+      main,
+      "commit-tree",
+      tree,
+      "-p",
+      "HEAD",
+      "-p",
+      parents[0],
+      "-p",
+      parents[1],
+      "-m",
+      "feat: merge",
+    );
+    git(main, "merge", "--ff-only", merge);
+    git(feature, "rebase", "-q", "main");
+    const run = land("--json", "--allow-undo-commit", "8323", "--", "true");
+    assert.equal(events(run, "failed", false).result.code, "invalid-undo-approval");
+    assert.equal(head(main), merge);
+  });
+
   it("returns one JSON result for previews, success and early refusals", () => {
     const { main, feature, land, head } = fixture();
     const before = head(main);
@@ -2033,6 +2158,75 @@ describe("devkit land", () => {
     assert.equal(head(main), head(feature));
   });
 
+  it("does not preview main-only additions as reversals on a behind branch", () => {
+    const { main, feature, git, commit, land, head } = fixture();
+    writeFileSync(join(feature, "a.txt"), "base\nfeature\n");
+    git(feature, "commit", "-q", "-a", "--amend", "--no-edit");
+    commit(main, "main-only.txt", `${lines}\n`);
+    const before = head(feature);
+    const preview = land("--dry-run", "--", "true");
+    assertStatus(preview, 0);
+    assert.doesNotMatch(preview.stdout, /main-only\.txt/);
+    assert.match(preview.stdout, /A rebase may change/);
+    const json = land("--dry-run", "--json", "--", "true");
+    assertStatus(json, 0);
+    const warning = JSON.parse(json.stdout).warnings.find((w) => w.code === "revert-preview");
+    assert.equal(warning.behind, true);
+    assert.deepEqual(warning.reverts, []);
+    assert.equal(head(feature), before);
+  });
+
+  it("approves only the named reversals and still reports unrelated small ones", () => {
+    const { main, feature, git, commit, land, head } = fixture();
+    commit(main, "first.txt", `${lines}\n`);
+    const first = head(main);
+    commit(main, "second.txt", `${lines}\n`);
+    const second = head(main);
+    commit(main, "small.txt", "small fix\n");
+    const before = head(main);
+    git(feature, "rebase", "-q", "main");
+    git(feature, "rm", "first.txt", "second.txt", "small.txt");
+    git(feature, "commit", "-q", "--amend", "--no-edit");
+
+    const approve = "--allow-undo-commit";
+    const short = git(main, "rev-parse", "--short=4", first);
+    const refused = land(approve, short, "--", "true");
+    assertStatus(refused, 1);
+    assert.ok(refused.stderr.includes(`${second.slice(0, 9)} feat: change second.txt`));
+    assert.ok(refused.stderr.includes(`${approve} ${second}`));
+    assert.doesNotMatch(refused.stderr, /feat: change first\.txt/);
+    assert.match(refused.stdout, /feat: change small\.txt/);
+    assert.equal(head(main), before);
+
+    const allowed = land(approve, short, approve, second, "--", "true");
+    assertStatus(allowed, 0);
+    assert.ok(allowed.stdout.includes(`${before.slice(0, 9)} feat: change small.txt`));
+    assert.equal(head(main), head(feature));
+  });
+
+  it("requires a fresh approval when main deletes the same lines again during the check", () => {
+    const { main, feature, git, commit, land, head } = fixture();
+    commit(main, "old.txt", `${lines}\n`);
+    git(main, "revert", "--no-edit", "HEAD");
+    const approved = head(main);
+    git(feature, "rebase", "-q", "main");
+    // Keep the feature edit in the patch so rebase cannot skip it as a cherry-pick.
+    writeFileSync(join(feature, "old.txt"), `${lines}\n`);
+    git(feature, "add", "old.txt");
+    git(feature, "commit", "-q", "--amend", "--no-edit");
+    const run = land(
+      "--allow-undo-commit",
+      approved,
+      "--",
+      `cd "${main}" && git revert --no-edit HEAD && git revert --no-edit HEAD`,
+    );
+    assertStatus(run, 1);
+    assert.match(run.stdout, /retry 1 of 1/);
+    assert.equal(git(main, "rev-parse", "HEAD~2"), approved);
+    assert.ok(run.stderr.includes(`--allow-undo-commit ${head(main)}`));
+    assert.equal(existsSync(join(main, "old.txt")), false);
+  });
+
   it("excludes generated files from both sides of the revert guard only", () => {
     const { main, feature, git, commit, land, head } = fixture();
     const lock = "infra/.terraform.lock.hcl";
@@ -2057,6 +2251,13 @@ describe("devkit land", () => {
     writeFileSync(join(feature, "code.txt"), `${lines}\n`);
     git(feature, "add", "code.txt");
     commit(feature, "devkit.toml", '[land]\nrevert-exclude = ["**/.terraform.lock.hcl"]\n');
+    const preview = land("--dry-run", "--expect", "3", "--", "true");
+    assertStatus(preview, 0);
+    assert.match(
+      preview.stdout,
+      /Revert preview[\s\S]*12\/12 countable lines reversed\n {4}code\.txt/,
+    );
+    assert.doesNotMatch(preview.stdout.split("Revert preview").at(-1), /\.terraform\.lock\.hcl/);
     const refused = land("--expect", "3", "--", "true");
     assertStatus(refused, 1);
     assert.match(refused.stderr, /12\/12 countable lines reversed\n {4}code\.txt/);

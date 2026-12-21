@@ -29,7 +29,8 @@ const advice = {
   "behind-main": "Rebase onto main and rerun verification before landing.",
   lock: "Cannot acquire the Land Lock. Check devkit status and Git directory permissions.",
   rebase: "Rebase failed. Inspect git status and resolve conflicts before retrying.",
-  "revert-guard": "Review the changes against main for unintended reversals before retrying.",
+  "revert-guard":
+    "The branch reverses recent commits. Land left main unchanged. Rebuild the branch on git merge-base HEAD main or retry with --allow-undo-commit <sha> for each intentional reversal.",
   "pre-commit": "Pre-commit failed. Run the pre-commit steps and inspect git status.",
   "check-failed": "Check failed. Inspect the check log or rerun the check locally.",
   "check-timeout": "Check timed out. Inspect the log and review --timeout.",
@@ -51,6 +52,11 @@ const warningAdvice = {
   "progress-unavailable": "Cannot create progress file. Check Git directory permissions.",
   "progress-cleanup": "Cannot remove progress file. Inspect the Git common directory.",
   "history-unavailable": "Cannot save history. Check Git directory permissions and free space.",
+  "revert-preview":
+    "Preview only. If main is ahead, rebasing can change the result. Land checks again.",
+  "revert-preview-unavailable":
+    "Cannot preview reversals. Check the common ancestor and Git history before landing.",
+  "unused-undo-approval": "No reversal matched an approved commit. Review --allow-undo-commit.",
   "possible-revert": "Possible unintended revert. Review the changes against main.",
   "post-merge-failed": "Post-merge failed. Rerun the hook in the main worktree.",
   "worktree-branch-busy": "Worktree Branch in use. Inspect git worktree list.",
@@ -80,9 +86,13 @@ export function landOutput({ json, jsonl, compact }, write) {
   return {
     logs,
     event,
-    warn(code) {
+    warn(code, details = {}) {
       if (warnings.has(code)) return;
-      const warning = { code, message: `${warningAdvice[code]} Land result unchanged.` };
+      const warning = {
+        code,
+        ...details,
+        message: `${warningAdvice[code]} Land result unchanged.`,
+      };
       warnings.set(code, warning);
       event("warning", warning);
     },

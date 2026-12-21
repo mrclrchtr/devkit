@@ -188,26 +188,41 @@ export function fullyUndoesSmallCommit(result) {
   return lines > 0 && added.undone + deleted.undone >= lines - ROUNDING && !undoesCommit(result);
 }
 
-/** Recent reversals with their contributing files and, for refusals, the counts. */
-export function undoneBaseCommits(base, exclude = []) {
+/** Compare the branch patch and recent history from the same base. */
+export function undoneBaseCommits(base, exclude = [], tip = "HEAD") {
   // Filter both patches so excluded lines cannot dilute a revert or count as moves.
   const paths = exclude.map((pattern) => `:(top,exclude,glob)${pattern}`);
-  const branchPatch = git(["diff", ...DIFF_OPTIONS, base, "HEAD", "--", ...paths]);
-  if (branchPatch === "") return { refused: [], noticed: [] };
-  const entries = git(["log", base, "-n", String(RECENT_COMMITS), "--no-merges", "--format=%H %s"])
+  const branchPatch = git(["diff", ...DIFF_OPTIONS, base, tip, "--", ...paths]);
+  if (!branchPatch) return [];
+  const entries = git([
+    "log",
+    base,
+    "-n",
+    String(RECENT_COMMITS),
+    "--no-merges",
+    "--no-show-signature",
+    "--format=%H%x00%s",
+  ])
     .split("\n")
-    .filter(Boolean);
-  const patches = entries.map((entry) =>
-    git(["show", "--format=", ...DIFF_OPTIONS, entry.slice(0, entry.indexOf(" ")), "--", ...paths]),
+    .filter(Boolean)
+    .map((entry) => {
+      const [commit, subject] = entry.split("\0");
+      return { commit, subject };
+    });
+  const patches = entries.map(({ commit }) =>
+    git(["show", "--format=", ...DIFF_OPTIONS, commit, "--", ...paths]),
   );
   const results = undoneLines(patches, branchPatch);
-  const refused = [];
-  const noticed = [];
+  const reversals = [];
   for (const [index, result] of results.entries()) {
-    const entry = entries[index];
     const reason = refusal(result);
-    if (reason) refused.push({ entry, files: result.files, ...reason });
-    else if (fullyUndoesSmallCommit(result)) noticed.push({ entry, files: result.files });
+    const entry = { ...entries[index], files: result.files };
+    if (reason) reversals.push({ ...entry, kind: "refused", ...reason });
+    else if (fullyUndoesSmallCommit(result)) {
+      const { added, deleted } = result;
+      const total = { lines: added.lines + deleted.lines, undone: added.undone + deleted.undone };
+      reversals.push({ ...entry, kind: "noticed", total });
+    }
   }
-  return { refused, noticed };
+  return reversals;
 }

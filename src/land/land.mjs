@@ -4,7 +4,7 @@
  * that has it checked out. Every step must pass, so `main` only receives
  * checked commits. With --plan the default rebase is real, but
  * land stops after the pre-commit steps, before the check and fast-forward.
- * --dry-run only inspects the local worktrees and lists the proposed landing.
+ * --dry-run inspects the worktrees and previews reversals from the merge base.
  *
  * A worktree with uncommitted or untracked files is refused, except for the
  * local-only files that `allow-dirty` in the `[land]` table of `devkit.toml`
@@ -28,7 +28,8 @@
  * `--each` runs without the repository-local Git variables, such as `GIT_DIR`,
  * that `git rebase --exec` exports in a linked worktree. After
  * the rebase it refuses a branch that reverts recent commits on `main`, and
- * names small ones it reverts completely, unless `--allow-undo` is given, and
+ * names small ones it reverts completely, except those approved individually
+ * with `--allow-undo-commit` or together with `--allow-undo`, and
  * runs the read-only steps of the repository's hk `pre-commit` hook on the
  * files the branch changes (commits made with `--no-verify` skipped them too).
  *
@@ -105,7 +106,7 @@ const DEFAULT_TIMEOUT_MINUTES = 15;
 const MAX_REVERSED_FILES = 20;
 
 export const USAGE =
-  'Usage: devkit land [--plan | --dry-run] [--expect <n>] [--no-rebase] [--each "<command>"] [--allow-undo] [--json | --jsonl] [--compact] [--retries <n>] [--timeout <min>] [-- <check command...>]';
+  'Usage: devkit land [--plan | --dry-run] [--expect <n>] [--no-rebase] [--each "<command>"] [--allow-undo | --allow-undo-commit <sha>...] [--json | --jsonl] [--compact] [--retries <n>] [--timeout <min>] [-- <check command...>]';
 
 function parse(argv) {
   const separator = argv.indexOf("--");
@@ -120,6 +121,7 @@ function parse(argv) {
         "no-rebase": { type: "boolean", default: false },
         expect: { type: "string" },
         each: { type: "string" },
+        "allow-undo-commit": { type: "string", multiple: true, default: [] },
         "allow-undo": { type: "boolean", default: false },
         json: { type: "boolean" },
         jsonl: { type: "boolean" },
@@ -136,6 +138,9 @@ function parse(argv) {
   if (values.json && values.jsonl) {
     const message = "Choose either --json or --jsonl; main unchanged.";
     throw Object.assign(new Error(message), { failure: { message } });
+  }
+  if (values["allow-undo"] && values["allow-undo-commit"].length) {
+    throw new Error(`Choose either --allow-undo or --allow-undo-commit; main unchanged.\n${USAGE}`);
   }
   if (values.plan && values["dry-run"]) {
     throw new Error(`Choose either --plan or --dry-run; ${MAIN} unchanged.\n${USAGE}`);
@@ -162,6 +167,7 @@ function parse(argv) {
     dryRun: values["dry-run"],
     expect: values.expect === undefined ? undefined : Number(values.expect),
     each: values.each,
+    undoIds: values["allow-undo-commit"],
     allowUndo: values["allow-undo"],
     retries: Number(values.retries),
     timeout: values.timeout === undefined ? undefined : Number(values.timeout),
@@ -514,14 +520,50 @@ async function runCheck({ check, compact, timeout, metrics, reporter }, context,
   }
 }
 
-/** A "<sha> <subject>" line with the SHA shortened to nine characters. */
-const short = (entry) => `${entry.slice(0, 9)}${entry.slice(40)}`;
+function invalidApproval(id, message) {
+  return Object.assign(new Error(message), {
+    failure: { code: "invalid-undo-approval", approval: id, message },
+  });
+}
 
-function refusalEvidence({ entry, files, total, side }) {
+function approvedCommits(ids, base) {
+  const approved = new Set();
+  for (const id of ids) {
+    // Resolve once across all object types. A tag must not authorize its target.
+    const commit =
+      id.length <= base.length && /^[a-f0-9]{4,}$/i.test(id)
+        ? git(["rev-parse", `--disambiguate=${id.toLowerCase()}`])
+        : "";
+    if (!commit || commit.includes("\n") || git(["cat-file", "-t", commit]) !== "commit") {
+      throw invalidApproval(
+        id,
+        `Invalid --allow-undo-commit ${id}; main unchanged. Use a unique hexadecimal commit ID from main (at least four digits).`,
+      );
+    }
+    approved.add(commit);
+  }
+  assertApprovedOnMain(approved, base);
+  return approved;
+}
+
+function assertApprovedOnMain(approved, base) {
+  for (const commit of approved) {
+    if (runGit(["merge-base", "--is-ancestor", commit, base]).status !== 0) {
+      throw invalidApproval(
+        commit,
+        `Cannot verify --allow-undo-commit ${commit} on main. Nothing landed. Review main and remove stale approvals.`,
+      );
+    }
+  }
+}
+
+const short = ({ commit, subject }) => `${commit.slice(0, 9)} ${subject}`;
+
+function refusalEvidence({ commit, files, total, side }) {
   // Shared moves can give a commit a fractional count. Round only for reporting, after the guard has decided.
   const count = (value) => ({ ...value, undone: Number(value.undone.toFixed(2)) });
   return {
-    commit: entry.split(" ", 1)[0],
+    commit,
     files: files.slice(0, MAX_REVERSED_FILES),
     omittedFiles: Math.max(0, files.length - MAX_REVERSED_FILES),
     total: count(total),
@@ -529,15 +571,96 @@ function refusalEvidence({ entry, files, total, side }) {
   };
 }
 
-function refusalLines(refused) {
+function reversalLines(refused) {
   const { files, omittedFiles, total, side } = refusalEvidence(refused);
   const count = ({ undone, lines, name = "countable" }) =>
     `    ${undone}/${lines} ${name} lines reversed`;
-  const output = [`  ${short(refused.entry)}`, count(total)];
+  const output = [`  ${short(refused)}`, count(total)];
   if (side) output.push(count(side));
   for (const file of files) output.push(`    ${file}`);
   if (omittedFiles) output.push(`    … and ${omittedFiles} more`);
   return output;
+}
+
+function previewReversals(base, head, exclude, reporter, log) {
+  let matches;
+  let ancestor;
+  try {
+    ancestor = git(["merge-base", "--all", base, head]);
+    // With criss-cross merges Git can pick either ancestor for a three-dot diff.
+    if (ancestor && !ancestor.includes("\n")) matches = undoneBaseCommits(ancestor, exclude, head);
+  } catch {
+    // Failure of the advisory check must not change the result of a dry run.
+  }
+  if (!matches) {
+    reporter?.warn("revert-preview-unavailable");
+    log("! Revert preview unavailable. Check the common ancestor and Git history before landing.");
+    return;
+  }
+  if (matches.length || base !== ancestor) {
+    reporter?.warn("revert-preview", {
+      behind: base !== ancestor,
+      reverts: matches.map((match) => ({ ...refusalEvidence(match), kind: match.kind })),
+    });
+    if (matches.length) log("! Revert preview before approvals:");
+    for (const match of matches) {
+      log(
+        [
+          match.kind === "refused" ? "  Likely refusal:" : "  Small reversal:",
+          ...reversalLines(match),
+        ].join("\n"),
+      );
+    }
+    log(
+      base !== ancestor
+        ? "  A rebase may change the result. Land checks again before landing."
+        : "  Preview only. Land checks again before landing.",
+    );
+  }
+}
+
+function enforceReversals({ approved, revertExclude, reporter, unused }, noticed, log) {
+  const base = currentMain();
+  assertApprovedOnMain(approved, base);
+  // Even an approved reversal can affect the move calculation for another commit.
+  const matches = undoneBaseCommits(base, revertExclude);
+  const unmatched = [...approved].filter(
+    (commit) => !unused.has(commit) && !matches.some((match) => match.commit === commit),
+  );
+  if (unmatched.length) {
+    for (const commit of unmatched) {
+      unused.add(commit);
+      log(
+        `! Unused --allow-undo-commit ${commit}: no matching reversal. Review the approval before retrying.`,
+      );
+    }
+  }
+  const pending = matches.filter(({ commit }) => !approved.has(commit));
+  const fresh = pending.filter(({ kind, commit }) => kind === "noticed" && !noticed.has(commit));
+  if (fresh.length) {
+    reporter?.warn("possible-revert");
+    log(
+      [
+        `! The branch reverses all lines of these recent commits on ${MAIN}; read why they were made (git show <sha>) and keep the revert only if it is intended:`,
+        ...fresh.map((entry) => `  ${short(entry)}\n    ${entry.files.join(", ")}`),
+      ].join("\n"),
+    );
+    for (const { commit } of fresh) noticed.add(commit);
+  }
+  const refused = pending.filter(({ kind }) => kind === "refused");
+  if (refused.length) {
+    const message = [
+      `The branch reverts most of these commits on ${MAIN}; ${MAIN} unchanged:`,
+      ...refused.flatMap((entry) => [
+        ...reversalLines(entry),
+        `    If intentional: --allow-undo-commit ${entry.commit}`,
+      ]),
+      `A squash or amend onto a ${MAIN} that moved carries their reverse. Review with git show <sha>. Rebuild the branch on git merge-base HEAD ${MAIN} or approve only intentional reversals.`,
+    ].join("\n");
+    throw Object.assign(new Error(message), {
+      failure: { code: "revert-guard", reverts: refused.map(refusalEvidence) },
+    });
+  }
 }
 
 /** The error of a failed fast-forward onto a `main` that did not move. */
@@ -664,36 +787,7 @@ async function rebaseCheckAndFastForward(options, log, attemptStats) {
 
     if (!allowUndo) {
       begin("revert-guard");
-      const undone = undoneBaseCommits(MAIN, options.revertExclude);
-      if (undone.refused.length > 0) {
-        if (options.reporter) {
-          throw Object.assign(new Error("Revert refused"), {
-            failure: {
-              message:
-                "The branch reverses recent commits. Land left main unchanged. Rebuild the branch on git merge-base HEAD main and land again; use --allow-undo only if the revert is intended.",
-              reverts: undone.refused.map(refusalEvidence),
-            },
-          });
-        }
-        throw new Error(
-          [
-            `The branch reverts most of these commits on ${MAIN}; ${MAIN} unchanged:`,
-            ...undone.refused.flatMap(refusalLines),
-            `A squash or amend onto a ${MAIN} that moved carries their reverse. Rebuild the branch on git merge-base HEAD ${MAIN} and land again; if the revert is intended, add --allow-undo.`,
-          ].join("\n"),
-        );
-      }
-      const fresh = undone.noticed.filter(({ entry }) => !noticed.has(entry));
-      if (fresh.length > 0) {
-        options.reporter?.warn("possible-revert");
-        log(
-          [
-            `! The branch reverses all lines of these recent commits on ${MAIN}; read why they were made (git show <sha>) and keep the revert only if it is intended:`,
-            ...fresh.map(({ entry, files }) => `  ${short(entry)}\n    ${files.join(", ")}`),
-          ].join("\n"),
-        );
-        for (const { entry } of fresh) noticed.add(entry);
-      }
+      enforceReversals(options, noticed, log);
     }
 
     begin("pre-commit");
@@ -1023,6 +1117,7 @@ async function runLand(options, log, common, stats) {
   }
 
   const start = base ?? currentMain();
+  const approved = approvedCommits(options.undoIds, start);
   const head = git(["rev-parse", "HEAD"]);
   const commits = git([
     "log",
@@ -1072,7 +1167,8 @@ async function runLand(options, log, common, stats) {
     }
   }
   if (expected) assertMergeReady(target);
-  if (!dryRun) checkCommits(log, options.reporter, worktree);
+  if (dryRun) previewReversals(start, head, defaults["revert-exclude"], options.reporter, log);
+  else checkCommits(log, options.reporter, worktree);
 
   // Checked before the rebase, so neither it nor the checks run for a landing
   // whose fast-forward would fail. The rebase can only drop paths whose change
@@ -1123,6 +1219,7 @@ async function runLand(options, log, common, stats) {
   }
   let issues;
   let metrics;
+  const unused = new Set();
   try {
     if (!options.plan) metrics = openMetrics(common, options.reporter);
     issues = await rebaseCheckAndFastForward(
@@ -1141,6 +1238,8 @@ async function runLand(options, log, common, stats) {
         target,
         worktree,
         allow,
+        approved,
+        unused,
         revertExclude: defaults["revert-exclude"],
         metrics,
         common,
@@ -1151,6 +1250,8 @@ async function runLand(options, log, common, stats) {
     );
   } finally {
     lock.release();
+    // Machine output emits each warning once, including approvals first unused on a retry.
+    if (unused.size) options.reporter?.warn("unused-undo-approval", { commits: [...unused] });
     if (metrics) Object.assign(stats, collectMetrics(metrics));
   }
   if (issues === null) {

@@ -4,7 +4,7 @@ Land the current worktree branch on local `main`, so that `main` only receives
 commits that passed the checks in their final form.
 
 ```sh
-devkit land [--plan | --dry-run] [--expect <n>] [--no-rebase] [--each "<command>"] [--allow-undo] [--json | --jsonl] [--compact] [--retries <n>] [--timeout <min>] [-- <check command...>]
+devkit land [--plan | --dry-run] [--expect <n>] [--no-rebase] [--each "<command>"] [--allow-undo | --allow-undo-commit <sha>...] [--json | --jsonl] [--compact] [--retries <n>] [--timeout <min>] [-- <check command...>]
 ```
 
 ### Machine output
@@ -51,6 +51,20 @@ interruption can leave a partial stream. Only `landed` confirms a landing.
   this run, including earlier attempts. Check failures can include the child's exitCode or signal
   and paths to the private log and report relative to the Git common directory.
   A failure does not guarantee that main is unchanged; inspect status before retrying.
+
+#### Revert guard output
+
+The `revert-preview` warning lists dry-run matches in `reverts`, using the
+refusal format below with an extra `kind` (`refused` or `noticed`) per match.
+When `behind` is true, the warning appears even with no matches because
+rebasing can change the result.
+
+Other warnings are `revert-preview-unavailable` when Land cannot compute
+the preview, `unused-undo-approval` (with `commits` unused in any attempt) and
+`possible-revert` for a nonblocking reversal outside dry runs. An invalid
+commit approval fails with `invalid-undo-approval` and the rejected `approval`;
+mixing the two approval
+flags fails with `invalid-options`.
 
 #### Revert refusals
 
@@ -131,12 +145,12 @@ and `--dry-run` do not participate. Remove the settings to stop reporting.
 ```mermaid
 flowchart TD
   A["Undamaged shared Git config; clean worktree on a branch other than main"] --> B["List commits; require current main with --no-rebase; check --expect"]
-  B -->|"--dry-run"| R["Check local file overlaps and stop without running hooks or changing either worktree"]
+  B -->|"--dry-run"| R["Check local file overlaps, preview reversals and stop without changing either worktree"]
   B -->|"otherwise"| C["Run the repository's commit-msg hook on every message and its pre-push hook over the commits"]
   C --> T["Refuse local changes in main's checkout that overlap the branch"]
   T --> L["Take the Land Lock (wait while another land holds it)"]
   L --> D["Rebase onto main or verify the pinned base with --no-rebase"]
-  D --> E["Refuse reverts of recent main commits, name small ones (unless --allow-undo)"]
+  D --> E["Refuse unapproved reversals of recent main commits and report smaller ones"]
   E --> P["Run the hk pre-commit steps on the changed files"]
   P -->|"--plan"| S["Stop without running the check or moving main"]
   P -->|"otherwise"| F["Run the check on the final tip"]
@@ -162,8 +176,13 @@ All checks must pass before land updates `main`.
   checkout. It checks the local preconditions, including `--expect` and file
   overlaps, without taking the Land Lock, changing either worktree, running
   hooks, rebasing or executing `--each` or the check. It cannot predict rebase
-  conflicts or the post-rebase revert guard. Choose either `--dry-run` or
-  `--plan`, not both.
+  conflicts. Choose either `--dry-run` or `--plan`, not both.
+
+  The advisory revert preview uses the unique merge base of `main` and
+  `HEAD` for both the diff to `HEAD` and the last 30 non-merge commits
+  ending at that base. It applies the same guard rules and file exclusions
+  and reports all matches even with approval flags. The preview grants no
+  approval. Rebasing can change the diff or shift the 30-commit window.
 - **`--plan`** reproduces the hooks without landing. It lists the commits and
   prints the required check command without running it. **The default rebase is real:**
   it can rewrite the current branch and runs `--each`, including a command
@@ -272,7 +291,7 @@ All checks must pass before land updates `main`.
 - **Revert guard.** A branch built on a `main` that moved (for example squashed
   with `git reset --soft main` or amended onto it) carries the reverse of
   `main`'s new commits. If the branch reverses at least 80 % of the lines (at
-  least 10) that one of the last 30 `main` commits added, deleted, or changed
+  least 10) that one of the last 30 non-merge commits on `main` added, deleted, or changed
   in total, land stops: it deletes the lines the commit added or adds back the
   lines it deleted, in the same file. A reversed line does not count when the branch adds (or deletes)
   the same text at another place that reverses no recent commit, so moving
@@ -283,7 +302,14 @@ All checks must pass before land updates `main`.
   branch reverses every countable line of a recent `main` commit, it prints a
   notice with the commit and its files before the checks run, because a
   deliberate one-line fix is what a later branch undoes without knowing.
-  `--allow-undo` permits an intended revert and silences the notice.
+
+  To approve only specific reversals, repeat `--allow-undo-commit <sha>`
+  once per commit. Use at least four hexadecimal digits, unique among all
+  Git objects. The ID must identify a commit directly, not a tag, and the
+  commit must be reachable from local `main`. Land pins each full ID across
+  retries. After each rebase, including retries, Land computes all matches
+  before filtering out approved commits. An unused approval warns.
+  Alternatively, `--allow-undo` permits all reversals and silences notices.
 
   If successive updates to generated files look like reverts, set
   [`land.revert-exclude`](configuration.md) to Git glob patterns relative to
