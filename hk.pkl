@@ -56,15 +56,44 @@ steps = (devkit.steps) {
       """#
   }
   // A bare status assertion fails with `null !== 1` alone: a flaky land test in CI
-  // named neither the signal that killed the command nor its stderr.
+  // named neither the signal that killed the command nor its stderr. Match only
+  // exit code literals and null: workflow statuses are strings.
   ["test-status-message"] {
     glob = List("test/**/*.mjs")
     check = #"""
-      if grep -HnE 'assert\.equal\(.*\.status, [^,()]+\);' {{files}}; then
+      if grep -HnE 'assert\.equal\(.*\.status, ([0-9]+|null)\);' {{files}}; then
         echo "Assert an exit status with assertStatus() from test/helpers.mjs, or pass a message such as the command's stderr; the bare assertion shows neither." >&2
         exit 1
       fi
       """#
+    tests {
+      ["allows workflow status and explained exit status"] {
+        tmpdir = true
+        write {
+          ["test/example.mjs"] = """
+            assert.equal(lines.at(-1).status, "queued");
+            assert.equal(result.status, 1, result.stderr);
+            """
+        }
+        expect { code = 0 }
+      }
+      ["rejects a bare exit code"] {
+        tmpdir = true
+        write { ["test/example.mjs"] = "assert.equal(result.status, 127);" }
+        expect {
+          code = 1
+          stderr = "Assert an exit status"
+        }
+      }
+      ["rejects a bare null status"] {
+        tmpdir = true
+        write { ["test/example.mjs"] = "assert.equal(result.status, null);" }
+        expect {
+          code = 1
+          stderr = "Assert an exit status"
+        }
+      }
+    }
   }
   // CODING_STANDARDS.md, Tests: a test runs git with the user's Git configuration
   // disabled. Inherited, a hook's GIT_DIR makes `git init` in a temporary
@@ -187,7 +216,7 @@ steps = (devkit.steps) {
       """#
     stomp = true
   }
-  // The `tests` of the Hook Baseline's steps, through a scratch configuration
+  // Run devkit's local step tests here and the Hook Baseline's tests in a scratch configuration
   // that imports pkl/hk.pkl as a repository would: devkit's own hooks replace
   // the baseline's commitlint step.
   ["hook-baseline-tests"] {
@@ -199,6 +228,7 @@ steps = (devkit.steps) {
       printf 'amends "hk:/Config.pkl"\nimport "file://%s/pkl/hk.pkl" as devkit\nsteps = devkit.steps\nhooks = devkit.hooks("true")\n' "$PWD" > "$dir/hk.pkl"
       # hk test runs the gitleaks tests in Git repositories of their own.
       unset $(git rev-parse --local-env-vars)
+      hk test --step test-status-message
       hk --cd "$dir" test
 
       # Exercise hk's file selection, which step tests bypass with explicit files.
