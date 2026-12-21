@@ -9,6 +9,7 @@ import {
   landEvents as events,
   landFixture,
   reversalLines as lines,
+  standIn,
 } from "./helpers.mjs";
 
 const fixture = landFixture();
@@ -25,6 +26,172 @@ describe("devkit land machine output", () => {
     assert.ok(chunks.every((part) => part.length <= 4096 && part.isWellFormed()));
     assert.equal(chunks.join(""), text);
     assert.equal(rows.filter((row) => row.type === "warning").length, 1);
+  });
+
+  it("identifies rejected commits without copying hook text or subjects into JSON", () => {
+    const { main, feature, git, commit, land, head } = fixture();
+    const before = head(main);
+    commit(feature, "notes", "notes", "fix: private subject");
+    const tip = head(feature);
+    const hook = join(main, "..", "reject.sh");
+    writeFileSync(
+      hook,
+      'grep -q "^feat" "$1" || { echo "changelog-headings: expected 22.0.0, private-detail"; exit 1; }\n',
+    );
+    git(main, "config", "hook.example.event", "commit-msg");
+    git(main, "config", "hook.example.command", `sh ${hook}`);
+
+    const run = land("--json", "--expect", "2", "--", "true");
+    const { result } = events(run, "failed", false);
+    assert.equal(result.code, "commit-message");
+    assert.equal(result.step, "commit-msg");
+    assert.deepEqual(result.commits, [tip]);
+    assert.doesNotMatch(run.stdout, /private|Reword/);
+    assert.match(readFileSync(join(main, ".git", result.log), "utf8"), /expected 22\.0\.0/);
+    assert.equal(head(main), before);
+    assert.equal(head(feature), tip);
+  });
+
+  for (const step of ["pre-push", "pre-commit"]) {
+    it(`keeps ${step} diagnostics out of compact output`, () => {
+      const { main, feature, commit, land, head } = fixture();
+      const bin = join(main, "..", "bin");
+      standIn(bin, "mise", [`case "$*" in *${step}*) echo private-hook-reason; exit 1 ;; esac`]);
+      commit(feature, "hk.pkl", "// hooks\n");
+      const before = head(main);
+      const tip = head(feature);
+      const env = { PATH: `${bin}:${process.env.PATH}` };
+      const run = land({ env }, "--jsonl", "--compact", "--expect", "2", "--", "true");
+      const { result } = events(run, "failed");
+      assert.equal(result.step, step);
+      assert.doesNotMatch(run.stdout, /private-hook-reason/);
+      const log = readFileSync(join(main, ".git", result.log), "utf8");
+      assert.match(log, /private-hook-reason/);
+      assert.doesNotMatch(log, /main unchanged/i);
+      assert.equal(head(main), before);
+      assert.equal(head(feature), tip);
+    });
+  }
+
+  it("reports the conflicting commit and paths even with --each after aborting", () => {
+    const { main, feature, git, commit, land, head } = fixture();
+    const file = " notes.txt ";
+    commit(main, file, "main\n");
+    commit(feature, file, "feature\n");
+    const before = head(main);
+    const tip = head(feature);
+    const run = land(
+      "--jsonl",
+      "--compact",
+      "--expect",
+      "2",
+      "--each",
+      "echo private-command",
+      "--",
+      "true",
+    );
+    const { result } = events(run, "failed");
+    assert.equal(result.code, "rebase");
+    assert.equal(result.step, "conflict");
+    assert.equal(result.commit, tip);
+    assert.deepEqual(result.files, [file]);
+    assert.match(result.message, /Land did not update main.*branch restored/);
+    assert.equal(result.aborted, true);
+    assert.doesNotMatch(run.stdout, /private-command|feat: change/);
+    assert.equal(head(main), before);
+    assert.equal(head(feature), tip);
+    assert.equal(git(feature, "status", "--porcelain"), "");
+  });
+
+  it("attributes conflicts left by --each to the command rather than a replayed pick", () => {
+    const { main, feature, git, land, head } = fixture();
+    const before = head(main);
+    const tip = head(feature);
+    writeFileSync(join(main, "a.txt"), "third version\n");
+    writeFileSync(join(main, "..", "private.patch"), git(main, "diff", "--full-index") + "\n");
+    git(main, "restore", "a.txt");
+    const each = "git apply --3way ../private.patch";
+    const run = land("--json", "--each", each, "--", "true");
+    const { result } = events(run, "failed", false);
+    assert.equal(result.step, "each");
+    assert.equal(result.commit, tip);
+    assert.deepEqual(result.files, ["a.txt"]);
+    assert.doesNotMatch(run.stdout, /private.patch/);
+    assert.ok(
+      readFileSync(join(main, ".git", result.log), "utf8").includes(`\`${each}\` failed after`),
+    );
+    assert.equal(head(main), before);
+    assert.equal(head(feature), tip);
+    assert.equal(git(feature, "status", "--porcelain"), "");
+  });
+
+  it("does not blame a successful --each when Git cannot update the branch ref", () => {
+    const { main, feature, git, land, head, commit } = fixture();
+    commit(main, "other", "other\n");
+    const before = head(main);
+    const tip = head(feature);
+    const each = 'touch "$(git rev-parse --git-path refs/heads/feature.lock)"';
+    const { result } = events(land("--json", "--each", each, "--", "true"), "failed", false);
+    assert.equal(result.step, "rebase");
+    assert.equal(result.commit, undefined);
+    assert.doesNotMatch(result.message, /--each/);
+    assert.equal(head(main), before);
+    assert.equal(git(feature, "rev-parse", "feature"), tip);
+  });
+
+  for (const exit of [0, 1]) {
+    it(`attributes a main move during pre-commit correctly after hook exit ${exit}`, () => {
+      const { main, feature, commit, land, head } = fixture();
+      const bin = join(main, "..", "bin");
+      standIn(bin, "mise", [
+        "unset $(git rev-parse --local-env-vars)",
+        `case "$*" in *pre-commit*) git -C ../main commit -q --allow-empty --no-verify -m moved && echo hook-detail; exit ${exit} ;; esac`,
+      ]);
+      commit(feature, "hk.pkl", "// hooks\n");
+      const before = head(main);
+      const tip = head(feature);
+      const env = { PATH: `${bin}:${process.env.PATH}` };
+      const run = land({ env }, "--json", "--no-rebase", "--expect", "2", "--", "true");
+      const { result } = events(run, "failed", false);
+      assert.equal(result.mainMoved, true);
+      assert.equal(result.code, "main-moved");
+      assert.equal(result.step, exit ? "pre-commit" : undefined);
+      if (exit) assert.match(readFileSync(join(main, ".git", result.log), "utf8"), /hook-detail/);
+      assert.notEqual(head(main), before);
+      assert.equal(head(feature), tip);
+    });
+  }
+
+  it("keeps the failed --each command and its output in a private diagnostic", () => {
+    const { main, feature, land, head } = fixture();
+    const before = head(main);
+    const tip = head(feature);
+    const run = land("--jsonl", "--compact", "--each", "echo private-detail; exit 7", "--", "true");
+    const { result } = events(run, "failed");
+    assert.equal(result.phase, "rebase");
+    assert.equal(result.step, "each");
+    assert.equal(result.commit, tip);
+    assert.equal(result.aborted, true);
+    assert.match(result.message, /--each/);
+    assert.doesNotMatch(run.stdout, /private-detail|feat: change/);
+    assert.match(readFileSync(join(main, ".git", result.log), "utf8"), /private-detail/);
+    assert.equal(head(main), before);
+    assert.equal(head(feature), tip);
+  });
+
+  it("reports when Git could not abort a failed --each rebase", () => {
+    const { main, feature, git, land, head } = fixture();
+    const before = head(main);
+    const tip = head(feature);
+    const each = 'touch "$(git rev-parse --git-path index.lock)"; exit 1';
+    const run = land("--json", "--each", each, "--", "true");
+    const { result } = events(run, "failed", false);
+    assert.equal(result.aborted, false);
+    assert.match(result.message, /abort.*git status/i);
+    assert.doesNotMatch(result.message, /main unchanged/i);
+    assert.doesNotMatch(readFileSync(join(main, ".git", result.log), "utf8"), /main unchanged/i);
+    assert.equal(head(main), before);
+    assert.equal(git(feature, "rev-parse", "feature"), tip);
   });
 
   it("streams the JSONL check phase before release and ends with the landing", async () => {

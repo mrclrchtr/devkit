@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 
 import { git, runGit } from "../git.mjs";
 import { indent, tail } from "../text.mjs";
+import { rebaseFailure } from "./failures.mjs";
 import { runStep, stopReason, TIMEOUT_ADVICE } from "./step.mjs";
 
 const MAIN = "main";
@@ -53,9 +54,8 @@ export async function rebase(each, timeout, onto, env) {
     env.LC_ALL === undefined
       ? "unset LC_ALL"
       : `export LC_ALL='${env.LC_ALL.replaceAll("'", "'\\''")}'`;
-  const exec = each
-    ? ["--exec", `unset ${repositoryVariables().join(" ")}; ${locale}; ${each}`]
-    : [];
+  const eachCommand = each && `unset ${repositoryVariables().join(" ")}; ${locale}; ${each}`;
+  const exec = eachCommand ? ["--reschedule-failed-exec", "--exec", eachCommand] : [];
   const limit = each ? timeout * Number(git(["rev-list", "--count", `${MAIN}..HEAD`])) : timeout;
   // The worktree is clean but for local-only files. --autostash sets their
   // changes aside in a commit of its own, not on the stash stack that all
@@ -76,20 +76,25 @@ export async function rebase(each, timeout, onto, env) {
   }
   const { output } = result;
   if (!rebaseInProgress()) {
-    const command = `git rebase ${MAIN}${each ? ` --exec ${each}` : ""}`;
-    const advice = stopped && result.timedOut ? TIMEOUT_ADVICE : "Run land again.";
-    throw new Error(
-      `${command} ${stopped ? `was stopped: ${stopped}` : "failed"}; ${MAIN} and this branch unchanged. ${advice}\n${tail(output, 40)}`,
-    );
+    const advice = result.timedOut ? TIMEOUT_ADVICE : "Inspect git status and run land again.";
+    const message = `Rebase ${stopped ? `was stopped: ${stopped}` : "failed"}; Land did not update main. ${advice}`;
+    const step = result.interrupted ? "interrupted" : result.timedOut ? "timeout" : "rebase";
+    throw Object.assign(new Error(`${message}\n${tail(output, 40)}`), {
+      failure: { step, message, exitCode: result.status, signal: result.signal },
+    });
   }
-  const conflicts = git(["diff", "--name-only", "--no-relative", "--diff-filter=U"]);
+  const { details, conflicts } = rebaseFailure(result, eachCommand);
   const stoppedAt = git(["log", "-1", "--format=%h %s"]);
   let cause;
   let advice;
-  let details;
+  let diagnosis = "";
   if (stopped) {
     cause = `${each ? `\`${each}\` after ${stoppedAt}` : "The rebase"} was stopped: ${stopped}.`;
     advice = result.timedOut ? TIMEOUT_ADVICE : "Run land again.";
+  } else if (details.step === "each") {
+    cause = `\`${each}\` failed after ${stoppedAt}.`;
+    diagnosis = "The --each check failed. ";
+    advice = "Fix the failing check and run land again.";
   } else if (conflicts) {
     cause = `Rebase conflicts in:\n${indent(conflicts)}`;
     advice = `Rebase onto ${MAIN} by hand, resolve them, and run land again.`;
@@ -97,13 +102,8 @@ export async function rebase(each, timeout, onto, env) {
     cause = "Commit signing failed.";
     advice =
       "Check your signing key and signing agent, then run land again and approve the signing request.";
-    details = {
-      code: "signing-failed",
-      message: `${cause} Rebase aborted. Land left main and this branch unchanged. No rebase is pending. ${advice}`,
-    };
-  } else if (each) {
-    cause = `\`${each}\` failed after ${stoppedAt}.`;
-    advice = "Fix the failing check and run land again.";
+    details.code = "signing-failed";
+    diagnosis = "Commit signing failed. ";
   } else {
     cause = `Rebase onto ${MAIN} failed.`;
     advice = "Fix the cause and run land again.";
@@ -113,11 +113,14 @@ export async function rebase(each, timeout, onto, env) {
   try {
     git(["rebase", "--abort"]);
   } catch (error) {
-    throw new Error(
-      `${failure}\n${tail(error.message, 40)}\nCould not abort the rebase; ${MAIN} unchanged. Run git status before retrying land.`,
-      { cause: error },
+    const message = "Could not abort the rebase. Run git status before retrying land.";
+    throw Object.assign(
+      new Error(`${failure}\n${tail(error.message, 40)}\n${message}`, { cause: error }),
+      { failure: { ...details, aborted: false, message } },
     );
   }
-  const message = `${failure}\nRebase onto ${MAIN} aborted; ${MAIN} and this branch unchanged. No rebase is pending. ${advice}`;
-  throw Object.assign(new Error(message), { failure: details });
+  const message = `Rebase onto ${MAIN} aborted; Land did not update main, branch restored to its pre-rebase tip. No rebase is pending. ${advice}`;
+  throw Object.assign(new Error(`${failure}\n${message}`), {
+    failure: { ...details, aborted: true, message: diagnosis + message },
+  });
 }

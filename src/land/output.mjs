@@ -14,7 +14,8 @@ const advice = {
     "Shared Git configuration is damaged. Inspect core.bare and core.worktree before retrying.",
   "missing-main": "Check out main in a separate worktree before landing.",
   "commit-count": "Inspect git log main..HEAD and confirm the intended count with --expect.",
-  "commit-message": "Commit messages rejected. Reword the commits before retrying.",
+  "commit-message":
+    "Commit-msg hook failed. Inspect the hook diagnostics or run devkit commits check --from main --strict.",
   "pre-push":
     "Pre-push rejected the commits. Check the hook locally and rotate any exposed credentials.",
   overlap: "Local changes block fast-forward. Inspect git status in the main worktree.",
@@ -28,7 +29,7 @@ const advice = {
   "dirty-worktree": "Uncommitted changes block Land. Inspect git status before retrying.",
   "behind-main": "Rebase onto main and rerun verification before landing.",
   lock: "Cannot acquire the Land Lock. Check devkit status and Git directory permissions.",
-  rebase: "Rebase failed. Inspect git status and resolve conflicts before retrying.",
+  rebase: "Rebase failed. Inspect the diagnostics and git status before retrying.",
   "revert-guard":
     "The branch reverses recent commits. Land left main unchanged. Rebuild the branch on git merge-base HEAD main or retry with --allow-undo-commit <sha> for each intentional reversal.",
   "pre-commit": "Pre-commit failed. Run the pre-commit steps and inspect git status.",
@@ -43,8 +44,8 @@ const advice = {
 };
 
 const warningAdvice = {
-  "log-unavailable": "Cannot create check log. Check Git directory permissions.",
-  "log-incomplete": "Check log incomplete. Check free disk space.",
+  "log-unavailable": "Cannot create diagnostic log. Check Git directory permissions.",
+  "log-incomplete": "Diagnostic log incomplete. Check free disk space.",
   "invalid-report": "Invalid failure report. Check the v1 format and size limit.",
   "diagnostics-unavailable": "Cannot finalize diagnostics. Inspect the Git common directory.",
   "metrics-unavailable":

@@ -52,6 +52,29 @@ interruption can leave a partial stream. Only `landed` confirms a landing.
   and paths to the private log and report relative to the Git common directory.
   A failure does not guarantee that main is unchanged; inspect status before retrying.
 
+#### Failure diagnostics
+
+For failures outside the final check, `log` can point to a private
+`devkit-land-*/failure.log` under the Git common directory. It contains the
+human diagnosis, including the end of hook or Git output, not a full transcript.
+Resolve it with `git rev-parse --path-format=absolute --git-common-dir`.
+It can contain secrets. Inspect it locally and remove the directory when done.
+Dry runs never write these logs.
+
+- A hook rejection identifies the `step`: `commit-msg`, `pre-push` or
+  `pre-commit`. For `commit-message`, `commits` lists rejected commit IDs.
+  Check the log before rewording: the hook may check repository files too.
+- For a stopped rebase, `aborted` reports whether Git successfully aborted.
+  Unmerged files appear as up to 20 Git-displayed paths in `files` and
+  an `omittedFiles` count, even if a command caused the conflicts. Land uses
+  Git's `--reschedule-failed-exec` to distinguish a failed `each` command
+  from a failed pick (`conflict`) or a later Git error. If abort fails,
+  inspect the pending rebase before continuing: Git can rerun that command.
+  When available, `commit` is the original conflicting
+  commit, or the replayed HEAD for a failed `each` step. Other steps are
+  `timeout`, `interrupted` and `rebase`. The exit status is Git's, not that
+  of the shell command. Commands and commit subjects stay out of the result.
+
 #### Revert guard output
 
 The `revert-preview` warning lists dry-run matches in `reverts`, using the

@@ -4,7 +4,14 @@ import { join } from "node:path";
 import { describe, it } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 
-import { assertStatus, isolatedEnv, landFixture, standIn, temporaryDirectory } from "./helpers.mjs";
+import {
+  assertStatus,
+  isolatedEnv,
+  landEvents,
+  landFixture,
+  standIn,
+  temporaryDirectory,
+} from "./helpers.mjs";
 
 const fixture = landFixture();
 
@@ -66,18 +73,44 @@ describe("devkit land process", () => {
       const mainBefore = head(main);
       const featureBefore = head(feature);
 
-      const result = land("--expect", "2", "--each", "sleep 300", "--", "true");
+      const each = "git rev-parse HEAD > ../active-commit && sleep 300";
+      const run = land("--json", "--expect", "2", "--each", each, "--", "true");
 
-      assertStatus(result, 1);
+      const { result } = landEvents(run, "failed", false);
+      assert.equal(result.step, "timeout");
+      assert.equal(result.aborted, true);
+      assert.equal(result.commit, readFileSync(join(main, "..", "active-commit"), "utf8").trim());
       assert.match(
-        result.stderr,
-        /`sleep 300` after \w+ feat: change a\.txt was stopped: it did not finish within 0\.03 min per commit\.\nRebase onto main aborted; main and this branch unchanged\. No rebase is pending\. Find what hangs/,
+        result.message,
+        /Land did not update main.*--timeout or land\.timeout in devkit\.toml/,
+      );
+      assert.doesNotMatch(run.stdout, /sleep 300/);
+      assert.match(
+        readFileSync(join(main, ".git", result.log), "utf8"),
+        /sleep 300` after \w+ feat: change a\.txt was stopped: it did not finish within 0\.03 min per commit\.\nRebase onto main aborted; Land did not update main, branch restored to its pre-rebase tip\. No rebase is pending\. Find what hangs/,
       );
       assert.equal(head(main), mainBefore);
       assert.equal(head(feature), featureBefore);
       assert.equal(git(feature, "status", "--porcelain"), "");
     },
   );
+
+  it("reports a timeout before the pre-rebase hook creates sequencer state", runnerTimeout, () => {
+    const { main, feature, git, head, commit, land } = fixture();
+    commit(main, "other", "other\n");
+    git(main, "config", "hook.slow.event", "pre-rebase");
+    git(main, "config", "hook.slow.command", "sleep 300; :");
+    const before = head(main);
+    const tip = head(feature);
+    const run = land("--json", "--timeout", "0.03", "--", "true");
+    const { result } = landEvents(run, "failed", false);
+    assert.equal(result.step, "timeout");
+    assert.equal(result.aborted, undefined);
+    assert.match(result.message, /--timeout or land\.timeout/);
+    assert.doesNotMatch(result.message, /aborted/);
+    assert.equal(head(main), before);
+    assert.equal(head(feature), tip);
+  });
 
   it("stops pre-commit steps that run longer than --timeout", runnerTimeout, () => {
     const { main, feature, commit, land, head } = fixture();
@@ -86,8 +119,9 @@ describe("devkit land process", () => {
     commit(feature, "hk.pkl", "// hk configuration\n");
     const mainBefore = head(main);
 
-    const result = land(
+    const run = land(
       { env: { PATH: `${bin}:${process.env.PATH}` } },
+      "--json",
       "--expect",
       "2",
       "--timeout",
@@ -96,12 +130,14 @@ describe("devkit land process", () => {
       "touch ran",
     );
 
-    assertStatus(result, 1);
+    const { result } = landEvents(run, "failed", false);
+    assert.equal(result.step, "pre-commit");
     assert.match(
-      result.stderr,
-      /The pre-commit steps were stopped: it did not finish within 0\.03 min; main unchanged\. Find what hangs/,
+      result.message,
+      /pre-commit steps were stopped: it did not finish within 0\.03 min.*--timeout or land\.timeout/,
     );
-    assert.doesNotMatch(result.stdout, /→ check/);
+    assert.ok(readFileSync(join(main, ".git", result.log), "utf8").includes(result.message));
+    assert.equal(existsSync(join(feature, "ran")), false);
     assert.equal(head(main), mainBefore);
   });
 

@@ -294,7 +294,10 @@ describe("devkit land rebase", () => {
       const { result } = landEvents(run, "failed", format === "--jsonl");
       assert.equal(result.phase, "rebase");
       assert.equal(result.code, "signing-failed");
-      assert.match(result.message, /main and this branch unchanged.*signing agent.*approve/i);
+      assert.match(
+        result.message,
+        /Land did not update main.*branch restored.*signing agent.*approve/i,
+      );
       assert.doesNotMatch(result.message, /conflict|1Password/);
     }
     assert.equal(git(main, "show-ref"), refs);
@@ -357,7 +360,7 @@ describe("devkit land rebase", () => {
     assertStatus(result, 1);
     assert.match(result.stderr, /\nbroken\n/);
     assert.match(result.stderr, /git rebase --abort failed:/);
-    assert.match(result.stderr, /Could not abort the rebase; main unchanged\. Run git status/);
+    assert.match(result.stderr, /Could not abort the rebase\. Run git status/);
     assert.doesNotMatch(result.stderr, /No rebase is pending/);
     assert.equal(head(main), mainBefore);
     assert.equal(git(feature, "rev-parse", "feature"), before);

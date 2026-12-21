@@ -52,15 +52,17 @@ export function rejectedMessages(revisions, root) {
   const hk = hasHk(root);
   const directory = mkdtempSync(join(tmpdir(), "devkit-commits-"));
   try {
+    const commits = [];
     const rejected = shas.flatMap((sha) => {
       const file = join(directory, sha);
       writeFileSync(file, git(["log", "-1", "--format=%B", sha]));
       const result = runHook(file, hk);
       if (result.status === 0) return [];
+      commits.push(sha);
       const subject = git(["log", "-1", "--format=%h %s", sha]);
       return [`${subject}\n${indent(tail(`${result.stdout}\n${result.stderr}`, 15))}`];
     });
-    return { count: shas.length, rejected };
+    return { count: shas.length, rejected, commits };
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }

@@ -119,7 +119,7 @@ describe("devkit land checks", () => {
     assert.match(failed.stderr, /noise\nbad file/);
     assert.match(
       failed.stderr.slice(-950),
-      /failed after \w+ feat: change bad\.txt\.\nRebase onto main aborted; main and this branch unchanged\. No rebase is pending\. Fix the failing check and run land again\.\s*$/,
+      /failed after \w+ feat: change bad\.txt\.\nRebase onto main aborted; Land did not update main, branch restored to its pre-rebase tip\. No rebase is pending\. Fix the failing check and run land again\.\s*$/,
     );
     assert.equal(head(feature), featureBefore);
     assert.equal(head(main), mainBefore);
@@ -196,7 +196,10 @@ describe("devkit land checks", () => {
     const result = land({ env }, "--expect", "3", "--", "touch ran");
 
     assertStatus(result, 1);
-    assert.match(result.stderr, /The pre-push hook rejects the commits; .* main unchanged\./);
+    assert.match(
+      result.stderr,
+      /The pre-push hook rejects the commits; .* Land did not update main\./,
+    );
     assert.match(result.stderr, /mise exec -- hk run pre-push --from-ref main --to-ref HEAD/);
     assert.equal(head(main), mainBefore);
     assert.equal(head(feature), featureBefore);

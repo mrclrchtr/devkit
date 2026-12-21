@@ -104,7 +104,10 @@ describe("devkit land worktree", () => {
     // A failing --each aborts the rebase, which applies the autostash again.
     const rebase = land("--each", "false", "--", "true");
     assertStatus(rebase, 1);
-    assert.match(rebase.stderr, /Rebase onto main aborted; main and this branch unchanged/);
+    assert.match(
+      rebase.stderr,
+      /Rebase onto main aborted; Land did not update main, branch restored/,
+    );
     assert.equal(readFileSync(join(feature, "settings.json"), "utf8"), "mine\n");
 
     const result = land("--", "false");

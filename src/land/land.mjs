@@ -70,7 +70,6 @@ import { basename, dirname, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 
 import { PROGRESS_ENV } from "../capacity/progress.mjs";
-import { breakingAcrossUnits, prePushResult, rejectedMessages } from "../commits/check.mjs";
 import { CONFIG_FILE, loadConfig } from "../config.mjs";
 import { git, listWorktrees, runGit, worktreeOf } from "../git.mjs";
 import { indent, plural, tail } from "../text.mjs";
@@ -82,9 +81,10 @@ import {
   issueName,
   openDependents,
 } from "./closing-refs.mjs";
+import { checkCommits, refusal } from "./commit-checks.mjs";
 import { dirtyLines, statusEntries } from "./dirty.mjs";
 import { reconcile, verifyReplay } from "./expected.mjs";
-import { checkEvidence } from "./failures.mjs";
+import { checkEvidence, phaseFailure } from "./failures.mjs";
 import {
   assertMain,
   assertMergeReady,
@@ -340,20 +340,19 @@ async function runPreCommit(timeout, log, env, root) {
     timeoutMs: timeout * 60_000,
     env,
   });
-  if (result.error) {
-    throw new Error(`mise could not start: ${result.error.message}; ${MAIN} unchanged.`);
-  }
   const stopped = stopReason(result, `${timeout} min`);
-  if (stopped) {
-    throw new Error(
-      `The pre-commit steps were stopped: ${stopped}; ${MAIN} unchanged. ${result.timedOut ? TIMEOUT_ADVICE : "Run land again."}\n${tail(result.output, 40)}`,
-    );
-  }
-  if (result.status !== 0) {
-    throw new Error(
-      `The pre-commit steps fail on the changed files; fix them, commit, and run land again. ${MAIN} unchanged.\n${tail(result.output, 40)}`,
-    );
-  }
+  if (!result.error && !stopped && result.status === 0) return;
+  const message = result.error
+    ? "Could not start mise for pre-commit. Land did not update main. Check the mise installation."
+    : stopped
+      ? `The pre-commit steps were stopped: ${stopped}; Land did not update main. ${result.timedOut ? TIMEOUT_ADVICE : "Run land again."}`
+      : "The pre-commit steps fail on the changed files; fix them, commit, and run land again. Land did not update main.";
+  throw Object.assign(
+    new Error(`${message}\n${result.error?.message ?? tail(result.output, 40)}`),
+    {
+      failure: { step: "pre-commit", exitCode: result.status, signal: result.signal, message },
+    },
+  );
 }
 
 function checkDiagnosis(args, { checked, mainBase, cwd }, contextLines) {
@@ -898,36 +897,6 @@ function sharedConfigDamage(common) {
   return damage;
 }
 
-function refusal(code, message) {
-  return Object.assign(new Error(message), { failure: { code } });
-}
-
-function checkCommits(log, reporter, worktree) {
-  const { rejected } = rejectedMessages([`${MAIN}..HEAD`], worktree);
-  if (rejected.length > 0) {
-    throw refusal(
-      "commit-message",
-      `The commit-msg hook rejects these messages; reword them (git rebase -i ${MAIN}) and run land again. ${MAIN} unchanged.\n${rejected.join("\n")}`,
-    );
-  }
-  const prePush = prePushResult(MAIN, "HEAD", worktree);
-  if (prePush.failure) {
-    throw refusal(
-      "pre-push",
-      `The pre-push hook rejects the commits; fix the commits that it names (git rebase -i ${MAIN}), rotate a leaked secret, and run land again. ${MAIN} unchanged.\n${prePush.failure}`,
-    );
-  }
-  if (prePush.skipped) {
-    reporter?.warn("pre-push-skipped");
-    log(`! ${prePush.skipped}`);
-  }
-  const unitWarning = breakingAcrossUnits(MAIN, "HEAD", worktree);
-  if (unitWarning) {
-    reporter?.warn("breaking-across-units");
-    log(`! ${unitWarning}`);
-  }
-}
-
 export async function land(argv, log = console.log) {
   const started = performance.now();
   let reporter;
@@ -975,6 +944,9 @@ async function execute(options, log, stats, started) {
   try {
     return await runLand(options, log, common, stats);
   } catch (error) {
+    if (options.reporter && !options.dryRun) {
+      error.failure = phaseFailure(common, options.reporter, stats.outcome, error);
+    }
     if (error instanceof MainMovedError || error.cause instanceof MainMovedError) {
       stats.mainMoved = true;
       stats.outcome = "main-moved";

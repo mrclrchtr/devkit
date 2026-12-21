@@ -2,8 +2,78 @@ import { closeSync, constants, fstatSync, openSync, readSync } from "node:fs";
 import { basename, join } from "node:path";
 import { stripVTControlCharacters } from "node:util";
 
+import { runGit } from "../git.mjs";
 import { privateLog } from "../output.mjs";
 import { landWarning } from "./output.mjs";
+
+// Preserve the human diagnosis, not arbitrary child output in the machine stream.
+// Unlike the final check, these steps already keep a bounded tail in the error.
+export function phaseFailure(common, reporter, phase, error) {
+  const details = error.failure ?? {};
+  if (
+    phase === "check" ||
+    details.log ||
+    details.report ||
+    details.reverts ||
+    (details.message && !details.step)
+  )
+    return details;
+  const log = privateLog(common, "devkit-land-", "failure.log", (code) => reporter.warn(code));
+  log.write(error.message);
+  log.finish(true);
+  return { ...details, log: log.path };
+}
+
+// A normal failure leaves the exec in both done and the rescheduled todo.
+// A group stop can kill Git before rescheduling. In that case done alone
+// identifies the last attempted commit, not the cause of the stop.
+function lastExec(command, stopped) {
+  const dir = runGit(["rev-parse", "--path-format=absolute", "--git-path", "rebase-merge"]);
+  if (dir.status !== 0) return false;
+  const entry = Buffer.from(`exec ${command}\n`);
+  function matches(file, last) {
+    const fd = openSync(
+      join(dir.stdout.trimEnd(), file),
+      constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
+    );
+    try {
+      const stat = fstatSync(fd);
+      if (!stat.isFile() || stat.size < entry.length) return false;
+      const bytes = Buffer.alloc(entry.length);
+      const start = last ? stat.size - entry.length : 0;
+      return readSync(fd, bytes, 0, bytes.length, start) === bytes.length && bytes.equals(entry);
+    } finally {
+      closeSync(fd);
+    }
+  }
+  try {
+    return matches("done", true) && (stopped || matches("git-rebase-todo", false));
+  } catch {
+    return false;
+  }
+}
+
+// Capture the original pick or replayed HEAD before abort discards that state.
+export function rebaseFailure(result, command) {
+  const diff = runGit(["diff", "--name-only", "--no-relative", "--diff-filter=U"]);
+  // Git quotes embedded newlines. Remove only the final record separator.
+  const conflicts = diff.status === 0 ? diff.stdout.replace(/\n$/, "") : "";
+  const each = command && lastExec(command, result.timedOut || result.interrupted);
+  let step = "rebase";
+  if (result.interrupted) step = "interrupted";
+  else if (result.timedOut) step = "timeout";
+  else if (each) step = "each";
+  else if (conflicts) step = "conflict";
+  const revision = runGit(["rev-parse", "--verify", "--quiet", each ? "HEAD" : "REBASE_HEAD"]);
+  const details = { step, exitCode: result.status, signal: result.signal };
+  if (revision.status === 0) details.commit = revision.stdout.trim();
+  if (conflicts) {
+    const files = conflicts.split("\n");
+    details.files = files.slice(0, 20);
+    details.omittedFiles = files.length - details.files.length;
+  }
+  return { details, conflicts };
+}
 
 const MAX_REPORT = 256 * 1024;
 const MAX_SUMMARY = 1500;
