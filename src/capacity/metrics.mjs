@@ -174,11 +174,9 @@ function print(profile) {
   if (profile.suggestedCpu === cpu) {
     console.log("  CPU estimate matches the configured weight.");
   } else if (profile.suggestedCpu !== null) {
-    console.log(
-      `  CPU weight to test: ${profile.suggestedCpu} (short-lived children may be missed)`,
-    );
+    console.log(`  CPU weight to test: ${profile.suggestedCpu}`);
   } else if (!contended && averageCores.n >= 20) {
-    console.log("  CPU reduction withheld: sampling can miss short-lived children.");
+    console.log("  CPU reduction withheld.");
   }
   const { hostCpuPercent, hostMemoryUsedPercent, workerCpuMs, peakRssBytes } = measurements;
   console.log(
@@ -195,6 +193,8 @@ export function stats(days, json) {
   if (json) console.log(JSON.stringify({ days, records: rows.length, profiles }));
   else {
     console.log(`Local capacity requests in the last ${days} days: ${rows.length}`);
+    if (profiles.length)
+      console.log("Sampling can miss short-lived children and understate tree CPU and peak RSS.");
     profiles.forEach(print);
   }
   return 0;

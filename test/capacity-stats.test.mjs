@@ -167,4 +167,5 @@ it("compares actual phase profiles without counting fast failures as successes",
   const report = devkit(root, env, "capacity", "stats");
   assertStatus(report, 0);
   assert.match(report.stdout, /demo\/app.*10\/14 workers=8.*small sample/);
+  assert.match(report.stdout, /sampling can miss short-lived children/i);
 });

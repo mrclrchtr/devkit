@@ -17,6 +17,37 @@ The app and Storybook comparisons ran without a scheduler. A separate
 and a land check could share one slot. Neither the worker defaults nor the
 repository workflows changed.
 
+## Compare Devkit test workers
+
+Use a clean, installed Devkit checkout on an idle macOS or Linux machine with
+`/usr/bin/time` and the [Pitchfork build for local checks](../../CONTRIBUTING.md#development).
+Run outside a reservation. Like `bench-capacity`, this starts an **isolated**
+supervisor: other projects can compete without waiting for this benchmark.
+
+```sh
+mise run bench-tests
+mise run bench-tests -- --rounds 2 --workers 1,2 test/land.test.mjs test/worktree.test.mjs
+mise run bench-tests -- --count --rounds 1 --workers 2
+```
+
+Each pair runs Node and Bun together without hk caching. The isolated budget
+is the sum of their weights in `devkit.toml`, so both fit. By default three
+rounds compare plain `bun test` (1) with `--parallel=2` and `--parallel=3`,
+reversing the order on alternate rounds. Use several files to compare workers.
+A failed command or changed revision stops the comparison.
+
+Read the final median rows after the per-pair results. `elapsedMs` ends when
+both commands finish, including orchestration. Each suite reports admission
+wait and execution separately, user plus system CPU time from `time -p`,
+and sampled process-tree peak RSS. Missing samples yield null, not zero;
+the two peaks need not coincide. Discard interrupted or sleep-affected runs.
+
+Use `--count` separately: instrumentation affects timings. It counts Git
+invocations through a PATH wrapper and Node main threads loading a startup
+module via `NODE_OPTIONS`. Absolute Git paths, tools replacing the wrapper
+and processes that clear or ignore the preload can escape counting. No
+command arguments are recorded by the counters.
+
 ## Reproduce a capacity comparison
 
 Run these opt-in tasks from a Devkit checkout on macOS or Linux with a

@@ -24,7 +24,7 @@ Rules for review that no automated check enforces. Bun's linter, formatter, and 
 - In a test under `test/`, other tools (`mise`, `hk`, `gh`) are stand-in scripts first in `PATH`; such a test never needs the network or an installed tool. The `hk test` cases of the Hook Baseline (`pkl/hk.pkl`) test the steps against real tools and may run any tool that `mise.toml` pins, such as Bun.
 - Every refusal of a command has a test that also asserts what stayed unchanged.
 - A test added for a fix reproduces the reported failure: it fails against the code before the fix.
-- Shared fixture code lives in one helper module, `test/helpers.mjs` (for example `isolatedEnv`, `standIn`, `gitIn`, `devkit`), not in copies per test file.
+- Keep shared fixtures in `test/helpers.mjs` alongside `isolatedEnv`, `standIn`, `gitIn` and `devkit`. Use `temporaryDirectory` for per-test state and `suiteTemporaryDirectory` for a read-only template shared across tests. For identical pushed commits, register `pushedHistory()` once per suite; each call to the returned function gives the test its own repository and bare origin.
 
 ## Git
 

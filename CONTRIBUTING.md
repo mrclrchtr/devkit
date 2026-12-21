@@ -21,7 +21,8 @@ budget](docs/reference/capacity.md#opt-in) and verify it with
 `node bin/devkit.mjs capacity status`. An uncached Node suite requests
 8 units and Bun requests 2. A budget of 10 lets them run together but
 queues a second Node suite. This controls starts, not CPU use. CI and
-direct test commands run without a reservation.
+direct test commands run without a reservation. To compare worker counts or
+count Git and Node starts, see [test benchmarks](docs/benchmarks/local-checks.md#compare-devkit-test-workers).
 
 `hk check --all` skips the tests and the `terraform` step when they passed
 before with the same declared inputs in this worktree. When changing what

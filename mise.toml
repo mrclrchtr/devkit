@@ -49,6 +49,10 @@ run = "node tools/capacity/integration.mjs"
 description = "Compare local capacity profiles for a trusted two-job scenario"
 run = "node tools/capacity/benchmark.mjs"
 
+[tasks.bench-tests]
+description = "Compare Node and Bun test runs on an idle machine with an isolated supervisor"
+run = "node tools/capacity/bench-tests.mjs"
+
 [tasks.hooks]
 description = "Install git hooks (via hk, using mise)"
 run = "hk install --mise"

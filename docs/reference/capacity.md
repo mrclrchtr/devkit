@@ -159,8 +159,8 @@ For uncontended profiles with at least 20 valid averages, Devkit rounds the
 across-run p90 of average cores up to a candidate weight. It reports
 `suggestedCpu` only if the candidate is at least the requested weight,
 even when the budget caps the reservation. Otherwise the field is null.
-Treat it as a weight to test, not a limit or a safe minimum. Even complete
-samples can miss most CPU time when children exit between observations.
+Treat it as a weight to test, not a limit or a safe minimum. The text report warns that even complete
+samples can understate tree CPU and peak RSS when children exit between observations.
 
 Review after 20 complete observations. Compare profiles with and without
 contention. Before changing weights, replay the same revision, worker counts
