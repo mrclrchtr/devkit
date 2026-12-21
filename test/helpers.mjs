@@ -67,7 +67,8 @@ export function temporaryDirectory(prefix) {
  * GitHub Actions variables of a CI runner, with `tools`, when given, first in
  * PATH for stand-in scripts. Fixture repositories also start outside the suite's
  * capacity reservation and Land channels so simulated requests never reach
- * the outer Land history.
+ * the outer Land history. Do not let fixture hooks replace the enclosing
+ * check's step logs via HK_OUTPUT_DIR.
  * A one-off Git probe in a shell sets the same:
  * `GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1`, so the user's commit signing
  * and hooks stay out of it.
@@ -76,7 +77,8 @@ export function isolatedEnv(tools) {
   return {
     ...Object.fromEntries(
       Object.entries(process.env).filter(
-        ([key]) => !/^(GIT|GITHUB|DEVKIT_CAPACITY|DEVKIT_LAND)_/.test(key),
+        ([key]) =>
+          key !== "HK_OUTPUT_DIR" && !/^(GIT|GITHUB|DEVKIT_CAPACITY|DEVKIT_LAND)_/.test(key),
       ),
     ),
     GIT_CONFIG_NOSYSTEM: "1",

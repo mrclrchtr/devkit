@@ -4,6 +4,7 @@ import { stripVTControlCharacters } from "node:util";
 
 import { runGit } from "../git.mjs";
 import { privateLog } from "../output.mjs";
+import { hkFailures } from "./hk-failures.mjs";
 import { landWarning } from "./output.mjs";
 
 // Preserve the human diagnosis, not arbitrary child output in the machine stream.
@@ -127,7 +128,7 @@ export function formatFailures(steps, report, locations) {
     if (!groups.has(item.step)) groups.set(item.step, []);
     groups.get(item.step).push(item);
   }
-  for (const step of steps) if (!groups.has(step)) groups.set(step, []);
+  for (const step of steps.keys()) if (!groups.has(step)) groups.set(step, []);
   const lines = [];
   const totals = ["failed", "passed", "skipped", "errors"].flatMap((key) => {
     const n = report?.totals?.[key];
@@ -138,8 +139,8 @@ export function formatFailures(steps, report, locations) {
   let remaining = MAX_SUMMARY - [...lines, ...locations].join("\n  ").length - 64;
   for (const [step, items] of groups) {
     let header = `${field(step)}:`;
-    for (const item of items.length ? items : [{ step }]) {
-      const line = `${header}  ${describe(item)}`;
+    for (const item of items.length ? items : [null]) {
+      const line = `${header}  ${item ? describe(item) : steps.get(step)}`;
       if (line.length + 3 > remaining) {
         omitted++;
         continue;
@@ -156,12 +157,18 @@ export function formatFailures(steps, report, locations) {
 // Collect hk headers without holding the entire log in memory. Each pipe
 // can split a line independently, even in the middle of an ANSI sequence.
 export function checkEvidence(common, env, compact, reporter) {
-  const steps = new Set();
+  const steps = new Map();
   const pending = new Map();
   delete env.DEVKIT_LAND_FAILURE_REPORT;
   const log = privateLog(common, "devkit-check-", "check.log", warn);
   const { directory } = log;
   if (log.available) env.DEVKIT_LAND_FAILURE_REPORT = join(directory, "failures.json");
+
+  const hkDir =
+    log.available && compact && !reporter && env.HK_OUTPUT_DIR === undefined
+      ? join(directory, "hk")
+      : undefined;
+  if (hkDir) env.HK_OUTPUT_DIR = hkDir;
 
   function warn(code, error) {
     let message;
@@ -175,10 +182,10 @@ export function checkEvidence(common, env, compact, reporter) {
 
   function header(line) {
     if (line.length > 512 || steps.size >= 256 || !line.includes("(failed)")) return;
-    const match = /^([^\s=]+) (?:stdout|stderr) \(failed\):\r?$/.exec(
+    const match = /^([^\s=]+) (?:stdout|stderr|output) \(failed\):\r?$/.exec(
       stripVTControlCharacters(line),
     );
-    if (match && field(match[1])) steps.add(match[1]);
+    if (match && field(match[1])) steps.set(match[1], "failed");
   }
 
   function output(target, chunk) {
@@ -190,7 +197,10 @@ export function checkEvidence(common, env, compact, reporter) {
     for (const line of lines) header(line);
   }
 
-  function finish(failed) {
+  function finish(result) {
+    const stopped =
+      !result || result.error || result.timedOut || result.interrupted || result.signal;
+    const failed = stopped || result.status !== 0;
     if (!log.finish(failed) || !failed) return [];
     try {
       for (const line of pending.values()) header(line);
@@ -213,6 +223,8 @@ export function checkEvidence(common, env, compact, reporter) {
         locations.push("Ignored invalid failure report. Check the v1 format and 256 KiB limit.");
       if (report) locations.push(`Report: ${display(path)}`);
       if (log.available) locations.push(`Full log: ${display(join(directory, "check.log"))}`);
+      // A stopped outer hook can leave only a nested hook's files behind.
+      if (hkDir && !stopped && result.status > 0) hkFailures(hkDir, steps);
       return formatFailures(steps, report, locations);
     } catch (error) {
       warn("diagnostics-unavailable", error);

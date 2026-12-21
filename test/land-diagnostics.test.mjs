@@ -4,7 +4,9 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, it } from "node:test";
 
+import { CAPACITY_TIMEOUT, HISTORY_WARNING } from "../src/capacity/progress.mjs";
 import { formatFailures } from "../src/land/failures.mjs";
+import { stepDetail } from "../src/land/hk-failures.mjs";
 import { loadSampler, processSummary } from "../src/land/host-snapshot.mjs";
 import {
   assertStatus,
@@ -17,6 +19,37 @@ import {
 
 const fixture = landFixture();
 
+const nodeCounts = `ℹ tests 388
+ℹ suites 31
+ℹ pass 387
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 95948.465292`;
+const bunCounts = " 0 pass\n 1 fail\nRan 1 test across 1 file. [12.00ms]";
+const timeout = `✗ ${CAPACITY_TIMEOUT}`;
+
+it("only describes one complete, consistent test result or a standalone capacity expiry", () => {
+  assert.equal(stepDetail(bunCounts), "1 failed, 0 passed");
+  const withSkips =
+    " 0 pass\n 1 skip\n 1 todo\n 1 fail\n 1 expect() calls\nRan 3 tests across 1 file. [5.00ms]";
+  assert.equal(stepDetail(withSkips), "1 failed, 0 passed");
+  assert.equal(
+    stepDetail(HISTORY_WARNING + "\n" + timeout),
+    "capacity timeout — program not started",
+  );
+  for (const body of [
+    nodeCounts + "\n" + nodeCounts,
+    nodeCounts.replace("388", "4"),
+    nodeCounts.split("ℹ todo")[0],
+    timeout + "\n" + nodeCounts,
+    bunCounts + "\n" + nodeCounts,
+  ]) {
+    assert.equal(stepDetail(body), "failed");
+  }
+});
+
 function diagnose(result, cwd) {
   const command = result.stderr.trim().split("\n").at(-1);
   assert.match(command, /^ {2}\(cd /);
@@ -24,6 +57,72 @@ function diagnose(result, cwd) {
 }
 
 describe("devkit land diagnostics", () => {
+  it("uses only failed hk file headers and safe details, not the quiet stream or child output", () => {
+    const { main, land, head } = fixture();
+    const before = head(main);
+    const tools = temporaryDirectory("devkit-hk-");
+    standIn(tools, "hk", [
+      `
+      set -e
+      mkdir "$HK_OUTPUT_DIR"
+      echo 'noise stderr:' >&2
+      cd "$HK_OUTPUT_DIR"
+      echo 'noise stderr (passed):
+fake stderr (failed):' >noise.log
+      echo 'other stdout (cancelled):' >other.log
+      echo 'wrong stderr (failed):' >broken.log
+      echo 'malformed output (failed):' >bad%.log
+      echo 'lint/js output (failed):' >lint%2Fjs.log
+      echo 'test-bun stderr (failed):
+${timeout}' >test-bun.log
+      echo 'test stderr (failed):
+TOKEN=secret
+${nodeCounts}
+AssertionError: private diff' >test.log
+      echo invalid >"$DEVKIT_LAND_FAILURE_REPORT"
+      exit 7`,
+    ]);
+    const result = land({ env: isolatedEnv(tools) }, "--compact", "--", "hk check --quiet");
+    assertStatus(result, 1);
+    assert.equal(head(main), before);
+    assert.match(result.stderr, /Check failed \(exit 7\); main unchanged/);
+    assert.match(result.stderr, /lint\/js: +failed/);
+    assert.match(result.stderr, /test-bun: +capacity timeout — program not started/);
+    assert.match(result.stderr, /test: +1 failed, 387 passed/);
+    assert.match(result.stderr, /Ignored invalid failure report/);
+    assert.doesNotMatch(
+      result.stdout + result.stderr,
+      /TOKEN=|private diff|noise:|fake:|other:|wrong:/,
+    );
+  });
+
+  it("leaves a configured hk output directory alone and ignores nested logs on signal", () => {
+    const { main, land, head } = fixture();
+    const before = head(main);
+    const dir = temporaryDirectory("devkit-user-hk-");
+    writeFileSync(join(dir, "nested.log"), "nested stderr (failed):\n");
+    for (const path of [dir, ""]) {
+      const result = land(
+        { env: { HK_OUTPUT_DIR: path, EXPECTED: path } },
+        "--compact",
+        "--",
+        'test "$HK_OUTPUT_DIR" = "$EXPECTED" && exit 7; exit 8',
+      );
+      assertStatus(result, 1);
+      assert.match(result.stderr, /Check failed \(exit 7\)/);
+      assert.doesNotMatch(result.stderr, /nested:/);
+    }
+    const stopped = land(
+      "--compact",
+      "--",
+      'mkdir "$HK_OUTPUT_DIR"; echo "nested stderr (failed):" >"$HK_OUTPUT_DIR/nested.log"; kill -TERM $$',
+    );
+    assertStatus(stopped, 1);
+    assert.match(stopped.stderr, /SIGTERM/);
+    assert.doesNotMatch(stopped.stderr, /nested: +failed/);
+    assert.equal(head(main), before);
+  });
+
   it("groups busy processes without disclosing paths or arguments on check failure", () => {
     const { main, land, head } = fixture();
     const before = head(main);
@@ -203,7 +302,7 @@ it("bounds individual failure fields and the entire summary, counting omissions"
     reason: "Expected TOKEN=private",
     file: "suite/".repeat(40) + "a.test.ts",
   }));
-  const lines = formatFailures([], { failures }, ["Full log: /log"]);
+  const lines = formatFailures(new Map(), { failures }, ["Full log: /log"]);
   const text = lines.join("\n  ");
   assert.ok(text.length <= 1500);
   assert.doesNotMatch(text, /x{101}|private/);

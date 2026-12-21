@@ -168,6 +168,8 @@ steps = (devkit.steps) {
   }
   // Exercise the real suite cache keys without starting tests or reserving capacity.
   ["test-suite-cache"] {
+    // Nested hooks must not replace the outer check’s step logs.
+    env { ["HK_OUTPUT_DIR"] = "" }
     glob = List("hk.pkl", "pkl/hk.pkl", "mise.toml", "mise.lock")
     check = #"""
       set -eu
@@ -220,6 +222,7 @@ steps = (devkit.steps) {
   // that imports pkl/hk.pkl as a repository would: devkit's own hooks replace
   // the baseline's commitlint step.
   ["hook-baseline-tests"] {
+    env { ["HK_OUTPUT_DIR"] = "" }
     glob = List("hk.pkl", "pkl/**")
     check = #"""
       set -eu

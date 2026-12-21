@@ -397,9 +397,7 @@ async function runCheck({ check, compact, timeout, metrics, reporter }, context,
       streamLogs: reporter?.logs,
     });
   } finally {
-    summary = evidence.finish(
-      !result || result.error || result.timedOut || result.interrupted || result.status !== 0,
-    );
+    summary = evidence.finish(result);
     clearInterval(timer);
     clearInterval(relay);
     closeLandProgress(progress);

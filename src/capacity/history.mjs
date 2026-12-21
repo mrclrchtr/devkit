@@ -3,6 +3,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 
 import { isCapacityName } from "../config.mjs";
+import { HISTORY_WARNING } from "./progress.mjs";
 
 const day = 86_400_000;
 const directory = () =>
@@ -30,9 +31,7 @@ export function appendRecord(record) {
       }
     }
   } catch {
-    console.warn(
-      "Cannot update private capacity history. Check state directory permissions; check result unchanged.",
-    );
+    console.warn(HISTORY_WARNING);
   }
 }
 

@@ -6,7 +6,7 @@ import { basename, join } from "node:path";
 
 import { git } from "../git.mjs";
 import { startMetrics } from "./metrics.mjs";
-import { notice } from "./progress.mjs";
+import { CAPACITY_TIMEOUT, notice } from "./progress.mjs";
 import { label, snapshot, waiting } from "./status.mjs";
 
 const signals = ["SIGINT", "SIGTERM", "SIGHUP", "SIGQUIT"];
@@ -149,10 +149,7 @@ export async function run({ project, phase, cpu, command }) {
       child.once("close", (code, signal) => resolve({ code, signal }));
     });
     observe();
-    if (outcome === "timeout")
-      throw new Error(
-        "Capacity wait exceeded ten minutes; program not started. Inspect devkit capacity status and retry.",
-      );
+    if (outcome === "timeout") throw new Error(CAPACITY_TIMEOUT);
     const stopped = cancelled || result.signal;
     if (stopped) {
       outcome = "cancelled";

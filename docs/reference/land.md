@@ -445,7 +445,18 @@ Land accepts the check. The replay command reruns the original check, not
 Land's diagnostic collection.
 
 Land recognizes failed hk step headers in either stream, even before a long
-diff. It never consults a previous hook's log. For test names and reasons,
+diff. For compact text output, Land also sets `HK_OUTPUT_DIR` to a private
+directory for this check unless the variable is already set (even to an
+empty value). Land never reads a user-supplied directory. Nested hk runs
+should clear the variable so they do not replace the outer hook's step logs.
+
+After a normal nonzero exit, Land reads explicit failed headers from those
+[hk step logs](https://hk.jdx.dev/configuration.html#output-dir). A plain
+stderr header is not evidence of failure. Where unambiguous, Land shows
+a capacity timeout before execution or Node or Bun test counts. Missing, hidden or inconclusive output leaves the existing
+diagnostics available. Land skips step logs on interruption or timeout.
+
+For test names and reasons,
 the check can write one UTF-8 JSON file (at most 256 KiB) to the fresh
 absolute path in `DEVKIT_LAND_FAILURE_REPORT` before exiting:
 

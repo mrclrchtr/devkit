@@ -9,6 +9,10 @@ import { appendFileSync, writeSync } from "node:fs";
 
 export const PROGRESS_ENV = "DEVKIT_CAPACITY_PROGRESS_FILE";
 export const MAX_NOTICE_CHARS = 500;
+export const CAPACITY_TIMEOUT =
+  "Capacity wait exceeded ten minutes; program not started. Inspect devkit capacity status and retry.";
+export const HISTORY_WARNING =
+  "Cannot update private capacity history. Check state directory permissions; check result unchanged.";
 
 // Control and format characters could inject terminal sequences or lines on a
 // relay; line and paragraph separators could split a notice visually.
