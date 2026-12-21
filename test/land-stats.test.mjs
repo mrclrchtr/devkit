@@ -8,6 +8,26 @@ import { assertStatus, devkit, isolatedEnv, landFixture } from "./helpers.mjs";
 const fixture = landFixture();
 
 describe("devkit land stats", () => {
+  it("rejects an invalid purpose before preflight, including plans and dry runs", () => {
+    const { main, land, head } = fixture();
+    const before = head(main);
+    for (const args of [[], ["--plan"], ["--dry-run"]]) {
+      const result = land(
+        { env: { DEVKIT_CAPACITY_PURPOSE: "benchmarks" } },
+        "--json",
+        ...args,
+        "--",
+        "true",
+      );
+      assertStatus(result, 1);
+      const failure = JSON.parse(result.stdout);
+      assert.equal(failure.code, "invalid-options");
+      assert.match(failure.message, /Invalid DEVKIT_CAPACITY_PURPOSE/);
+    }
+    assert.equal(head(main), before);
+    assert.equal(existsSync(join(main, ".git", "devkit-land.jsonl")), false);
+  });
+
   it("shares only real attempts across worktrees without retaining commands or output", () => {
     const { main, land } = fixture();
     const history = join(main, ".git", "devkit-land.jsonl");
@@ -153,10 +173,27 @@ describe("devkit land stats", () => {
     };
     writeFileSync(
       history,
-      [entry, ...samples, failed].map((row) => JSON.stringify(row)).join("\n"),
+      [
+        entry,
+        ...samples,
+        failed,
+        { ...samples[0], purpose: "benchmark", worktree: "probe" },
+        { ...failed, purpose: "diagnostic", outcome: "check" },
+        { ...failed, purpose: null },
+      ]
+        .map((row) => JSON.stringify(row))
+        .join("\n"),
     );
     const report = land("stats", "--attempts");
     assertStatus(report, 0);
+    assert.match(report.stderr, /Skipped 1 invalid/);
+    assert.match(report.stdout, /Excluded: diagnostic 1, benchmark 1.*--purpose/);
+    assert.doesNotMatch(report.stdout, /probe|failed: check/);
+    const marked = land("stats", "--attempts", "--purpose", "benchmark", "--days", "1");
+    assertStatus(marked, 0);
+    assert.match(marked.stdout, /last 1 days: 1/);
+    assert.match(marked.stdout, /Worktree "probe": n=1/);
+    assert.match(marked.stdout, /landed · 10.000s/);
     assert.match(report.stdout, /landed · 10.000s · 0.000s · 0.500s/);
     assert.match(report.stdout, /Total: verify:full \(reused 1\) executed: n=3/);
     assert.match(report.stdout, /Legacy: test:app \(reused 1\)/);
@@ -213,6 +250,10 @@ describe("devkit land stats", () => {
     assert.match(report.stdout, /Check \(configured\): n=4, mean 2.000s/);
     assert.match(report.stderr, /Skipped 1 invalid/);
     assertStatus(land("stats", "--days", "0"), 1);
+    assertStatus(land("stats", "--purpose", "other"), 1);
+    const missing = land("stats", "--purpose");
+    assertStatus(missing, 1);
+    assert.match(missing.stderr, /history unchanged\.\nUsage: devkit land stats/);
     assert.equal(readFileSync(history, "utf8"), raw);
     assert.equal(head(main), before);
   });

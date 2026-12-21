@@ -3,6 +3,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 
 import { isCapacityName } from "../config.mjs";
+import { validPurpose } from "../purpose.mjs";
 import { HISTORY_WARNING } from "./progress.mjs";
 
 const day = 86_400_000;
@@ -45,6 +46,7 @@ function historyError(error) {
 function valid(row) {
   return (
     [row?.project, row?.phase].every(isCapacityName) &&
+    validPurpose(row.purpose) &&
     Number.isFinite(row.finished) &&
     Number.isFinite(row.cpu) &&
     Number.isFinite(row.budget) &&

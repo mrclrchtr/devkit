@@ -124,8 +124,33 @@ in a Devkit checkout.
 
 ## devkit capacity stats
 
-`devkit capacity stats [--days <n>] [--json]` compares local requests over
-1–30 days (default 14). Land marks its rebase, pre-commit and final check
+`devkit capacity stats [--days <n>] [--purpose <verification|diagnostic|benchmark>] [--json]`
+compares local requests over 1–30 days (default 14).
+
+Set `DEVKIT_CAPACITY_PURPOSE` on the invocation you want to measure.
+Use `diagnostic` for intentional failures, cancellations or synthetic holders
+and `benchmark` for performance experiments. Mark each participant in a
+contention experiment. Leave the variable unset for normal `verification`.
+Empty or unknown values fail before reservation or program start. A valid
+marker changes only reporting, not queue position, timing or exit status.
+
+```sh
+DEVKIT_CAPACITY_PURPOSE=diagnostic devkit capacity run app-tests -- false
+devkit capacity stats --purpose diagnostic
+DEVKIT_CAPACITY_PURPOSE=benchmark devkit capacity run app-tests -- bun run test:app
+devkit capacity stats --purpose benchmark --json
+```
+
+Set the variable on [Land](land.md#devkit-land-stats) to mark the whole
+attempt and its checks. Stats selects `verification` by default regardless of
+the environment. Only the selected purpose contributes to counts, timings
+and CPU estimates. Reports count excluded requests by purpose in the same
+time window. Older records without a purpose count as verification; Devkit
+never guesses from outcomes or rewrites history. Invalid markers are skipped
+with a warning. Compare matching profiles under the same conditions across
+purposes, not a synthetic holder against a real suite.
+
+Land marks its rebase, pre-commit and final check
 with `DEVKIT_LAND_ACTIVE=1`. For real attempts it also passes internal
 `DEVKIT_LAND_CAPACITY_FILE` (the private telemetry file),
 `DEVKIT_LAND_PHASE` (rebase, pre-commit or check) and `DEVKIT_LAND_ROUND`
@@ -136,7 +161,9 @@ for optional `DEVKIT_LAND_STEP_ID`. Land records queue intervals through
 observed admission or withdrawal (including timeout or cancellation),
 not commands, samples or the full capacity record. Missing endpoints
 mean unknown wait. Independent capacity history is unchanged.
-`--json` returns `days`, the request count `records` and `profiles` with outcome
+`--json` returns `days`, the selected `purpose`, the matching request count
+`records`, counts for the other purposes in `excluded`, `purposeFlag`
+(`--purpose`) and `profiles` with outcome
 counts, `timingMs` and `measurements` distributions (`n`, `median`, `p90`).
 Omitted checks and reused results are not fast executions. Failed requests
 and cancellations are not successful timings. Compare queue, execution and

@@ -172,6 +172,7 @@ it("records capacity waits by Land phase and reserves check metrics for the fina
       DEVKIT_BIN: bin,
       DEVKIT_LAND_CAPACITY_FILE: join(root, "inherited"),
       DEVKIT_LAND_METRICS_FILE: join(root, "inherited"),
+      DEVKIT_CAPACITY_PURPOSE: "benchmark",
       DEVKIT_LAND_ROUND: "99",
       DEVKIT_LAND_PHASE: "inherited",
     },
@@ -185,6 +186,18 @@ it("records capacity waits by Land phase and reserves check metrics for the fina
   assertStatus(result, 0);
   assert.match(result.stdout, /Capacity wait: /);
   const row = JSON.parse(readFileSync(join(main, ".git", "devkit-land.jsonl"), "utf8"));
+  assert.equal(row.purpose, "benchmark");
+  const report = devkit(
+    feature,
+    { ...env, XDG_STATE_HOME: root },
+    "capacity",
+    "stats",
+    "--purpose",
+    "benchmark",
+    "--json",
+  );
+  assertStatus(report, 0);
+  assert.equal(JSON.parse(report.stdout).records, 3);
   assert.deepEqual(
     row.capacity.map(({ startMs, waitMs, ...fields }) => {
       assert.ok(Number.isInteger(startMs) && startMs >= 0);

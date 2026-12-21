@@ -26,6 +26,82 @@ it("explains invalid windows and unreadable history without touching local state
   }
 });
 
+it("keeps probes out of verification outcomes, timings and CPU thresholds", () => {
+  const root = temporaryDirectory("devkit-purpose-");
+  const env = { ...isolatedEnv(root), XDG_STATE_HOME: root, DEVKIT_CAPACITY_PURPOSE: "benchmark" };
+  gitIn(root, env)("init", "-q");
+  const dir = join(root, "devkit", "capacity");
+  mkdirSync(dir, { recursive: true });
+  const finished = Date.now();
+  const file = join(dir, new Date(finished).toISOString().slice(0, 10) + ".jsonl");
+  const row = {
+    project: "demo",
+    phase: "app",
+    origin: "standalone",
+    cpu: 2,
+    budget: 10,
+    workers: 4,
+    contended: false,
+    finished,
+    outcome: "passed",
+    executionMs: 1000,
+    measurement: { sampling: true, incomplete: false, workerCpuMs: 2500 },
+  };
+  const append = (fields) => appendFileSync(file, JSON.stringify({ ...row, ...fields }) + "\n");
+  const stats = (...args) => devkit(root, env, "capacity", "stats", ...args);
+  const json = (...args) => {
+    const result = stats("--json", ...args);
+    assertStatus(result, 0);
+    return JSON.parse(result.stdout);
+  };
+  append({ purpose: "diagnostic", outcome: "failed" });
+  append({
+    purpose: "diagnostic",
+    outcome: "cancelled",
+    started: null,
+    executionMs: null,
+    measurement: { sampling: false },
+  });
+  append({ purpose: "benchmark", executionMs: 90000 });
+  append({ purpose: "unknown" });
+  const empty = json();
+  assert.equal(empty.records, 0);
+  assert.deepEqual(empty.excluded, { diagnostic: 2, benchmark: 1 });
+  assert.equal(empty.purposeFlag, "--purpose");
+  const text = stats();
+  assert.match(text.stderr, /Skipped 1 invalid capacity records/);
+  assert.match(text.stdout, /Excluded: diagnostic 2, benchmark 1.*--purpose/);
+  for (let i = 0; i < 19; i++) append({});
+  append({ purpose: "verification", outcome: "failed" });
+  const report = json();
+  assert.equal(report.purpose, "verification");
+  assert.equal(report.records, 20);
+  assert.equal(report.profiles.length, 1);
+  const [profile] = report.profiles;
+  assert.deepEqual(profile.outcomes, { passed: 19, failed: 1, cancelled: 0, timeout: 0 });
+  assert.deepEqual(profile.timingMs.execution, { n: 19, median: 1000, p90: 1000 });
+  assert.equal(profile.complete, 19);
+  assert.equal(profile.suggestedCpu, null);
+  assert.match(stats().stdout, /Passed 19, failed 1, cancelled 0/);
+  const diagnostic = json("--purpose", "diagnostic");
+  assert.deepEqual(diagnostic.profiles[0].outcomes, {
+    passed: 0,
+    failed: 1,
+    cancelled: 1,
+    timeout: 0,
+  });
+  assert.deepEqual(diagnostic.excluded, { verification: 20, benchmark: 1 });
+  assert.match(stats("--purpose", "benchmark").stdout, /execution: median 90000/);
+  append({ purpose: "verification" });
+  assert.equal(json().profiles[0].suggestedCpu, 3);
+  const before = readFileSync(file, "utf8");
+  assertStatus(stats("--purpose", "other"), 1);
+  const missing = stats("--purpose");
+  assertStatus(missing, 1);
+  assert.match(missing.stderr, /history unchanged\.\nUsage: devkit capacity stats/);
+  assert.equal(readFileSync(file, "utf8"), before);
+});
+
 it("estimates weight from per-run averages without inventing legacy interval data", () => {
   const root = temporaryDirectory("devkit-cores-");
   const env = { ...isolatedEnv(root), XDG_STATE_HOME: root };

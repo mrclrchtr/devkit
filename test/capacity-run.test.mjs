@@ -400,8 +400,28 @@ it("rejects a nested capacity run before contacting Pitchfork or starting work",
   assert.equal(pitchforkCalls(log).filter((call) => call.cmd === "resources").length, 1);
 });
 
+it("rejects an invalid purpose before contacting Pitchfork", () => {
+  const { root, env, log } = fixture();
+  for (const purpose of ["", "benchmarks"]) {
+    const result = devkit(
+      root,
+      { ...env, DEVKIT_CAPACITY_PURPOSE: purpose },
+      "capacity",
+      "run",
+      "app",
+      "--",
+      "true",
+    );
+    assertStatus(result, 1);
+    assert.match(result.stderr, /Invalid DEVKIT_CAPACITY_PURPOSE; program not started/);
+  }
+  assert.deepEqual(pitchforkCalls(log), []);
+  assert.deepEqual(historyRecords(root), []);
+});
+
 it("records a failed command with its exit status and output", () => {
   const { root, env } = fixture();
+  env.DEVKIT_CAPACITY_PURPOSE = "diagnostic";
   const script = writeScript(
     root,
     "fail.mjs",
@@ -417,6 +437,7 @@ it("records a failed command with its exit status and output", () => {
   assert.match(result.stderr, /failing stderr/);
   const record = historyRecords(root).at(-1);
   assert.equal(record.outcome, "failed");
+  assert.equal(record.purpose, "diagnostic");
   assert.ok(Number.isSafeInteger(record.started) && record.started > 0);
 });
 
@@ -456,6 +477,7 @@ it("cancels a running command on SIGTERM and records the cancellation", async ()
 it("cancels a waiting request without starting its command", async () => {
   const { root, env, log } = fixture();
   const release = join(root, "never-released");
+  env.DEVKIT_CAPACITY_PURPOSE = "diagnostic";
   const marker = join(root, "waiter-ran");
   const script = writeScript(
     root,
@@ -487,6 +509,7 @@ it("cancels a waiting request without starting its command", async () => {
     assert.equal(existsSync(marker), false);
     const record = await latestRecord(root);
     assert.equal(record.outcome, "cancelled");
+    assert.equal(record.purpose, "diagnostic");
     assert.equal(record.started, null);
   } finally {
     child.kill("SIGKILL");

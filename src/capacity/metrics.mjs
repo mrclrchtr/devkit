@@ -1,6 +1,7 @@
 import { closeSync, constants, openSync, writeSync } from "node:fs";
 
 import { label as metricLabel } from "../land/metrics.mjs";
+import { printPurpose, selectPurpose } from "../purpose.mjs";
 import { appendRecord, readHistory } from "./history.mjs";
 import { createSampler, emptyMeasurement } from "./sampling.mjs";
 
@@ -33,7 +34,7 @@ function landWait(id, requested) {
   return report;
 }
 
-export function startMetrics({ project, checkout, phase, cpu, budget, id }) {
+export function startMetrics({ project, checkout, phase, cpu, budget, id, purpose }) {
   const requested = Date.now();
   const start = performance.now();
   const origin = process.env.DEVKIT_LAND_ACTIVE === "1" ? "land" : "standalone";
@@ -64,6 +65,7 @@ export function startMetrics({ project, checkout, phase, cpu, budget, id }) {
         budget,
         workers,
         origin,
+        purpose,
         requested,
         started: admission?.started ?? null,
         finished: Date.now(),
@@ -184,15 +186,26 @@ function print(profile) {
   );
 }
 
-export function stats(days, json) {
-  const rows = readHistory(days);
+export function stats(days, json, purpose) {
+  const { rows, excluded } = selectPurpose(readHistory(days), purpose);
   const groups = Map.groupBy(rows, (row) =>
     [row.project, row.phase, row.cpu, row.budget, row.workers, row.origin, row.contended].join("/"),
   );
   const profiles = Array.from(groups.values(), summarize);
-  if (json) console.log(JSON.stringify({ days, records: rows.length, profiles }));
+  if (json)
+    console.log(
+      JSON.stringify({
+        days,
+        purpose,
+        records: rows.length,
+        excluded,
+        purposeFlag: "--purpose",
+        profiles,
+      }),
+    );
   else {
     console.log(`Local capacity requests in the last ${days} days: ${rows.length}`);
+    printPurpose(console.log, purpose, excluded);
     if (profiles.length)
       console.log("Sampling can miss short-lived children and understate tree CPU and peak RSS.");
     profiles.forEach(print);

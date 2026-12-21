@@ -12,7 +12,7 @@ import { label, snapshot, waiting } from "./status.mjs";
 const signals = ["SIGINT", "SIGTERM", "SIGHUP", "SIGQUIT"];
 const waitLimit = 600_000;
 
-export async function run({ project, phase, cpu, command }) {
+export async function run({ project, phase, cpu, command, purpose }) {
   if (process.env.DEVKIT_CAPACITY_ACTIVE === "1")
     throw new Error(
       "Nested capacity run rejected; nothing started. Run the program directly inside the existing reservation.",
@@ -31,7 +31,7 @@ export async function run({ project, phase, cpu, command }) {
   const root = mkdtempSync(join(tmpdir(), "devkit-capacity-"));
   const decision = join(root, "decision");
   const started = performance.now();
-  const metrics = startMetrics({ project, checkout, phase, cpu, budget, id });
+  const metrics = startMetrics({ project, checkout, phase, cpu, budget, id, purpose });
   let outcome = "failed";
   let cancelled;
   let admitted = false;

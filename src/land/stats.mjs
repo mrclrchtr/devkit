@@ -2,12 +2,19 @@ import { appendFileSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { git } from "../git.mjs";
+import {
+  parseStats,
+  printPurpose,
+  purposeOption,
+  selectPurpose,
+  validPurpose,
+} from "../purpose.mjs";
 import { plural } from "../text.mjs";
 import { capacityWait, estimates, median, seconds } from "./check-times.mjs";
 import { capacityMetric, checkMetric } from "./metrics.mjs";
 import { landWarning } from "./output.mjs";
 
-export const USAGE = "Usage: devkit land stats [--days <n>] [--attempts]";
+export const USAGE = `Usage: devkit land stats [--days <n>] ${purposeOption} [--attempts]`;
 const HISTORY = "devkit-land.jsonl";
 
 const showWait = (ms) => (ms === null ? "n/a" : seconds(ms));
@@ -61,6 +68,7 @@ function history(common, days) {
     }
     if (
       !duration(row?.finished) ||
+      !validPurpose(row.purpose) ||
       !duration(row.elapsedMs) ||
       !(row.lockMs === null || duration(row.lockMs)) ||
       !Array.isArray(row.checksMs) ||
@@ -99,19 +107,14 @@ function summarize(label, values) {
 }
 
 export function landStats(argv, log = console.log) {
-  const attempts = argv.includes("--attempts");
-  if (attempts) argv = argv.toSpliced(argv.indexOf("--attempts"), 1);
-  const days = argv.length === 0 ? "14" : argv[1];
-  if (
-    (argv.length && (argv.length !== 2 || argv[0] !== "--days")) ||
-    !/^[1-9]\d*$/.test(days) ||
-    !Number.isSafeInteger(Number(days))
-  ) {
+  const { days, attempts, purpose } = parseStats(argv, USAGE, "attempts");
+  if (!/^[1-9]\d*$/.test(days) || !Number.isSafeInteger(Number(days))) {
     throw new Error(`Expected a positive whole number of days; history unchanged.\n${USAGE}`);
   }
   const common = git(["rev-parse", "--path-format=absolute", "--git-common-dir"]);
-  const entries = history(common, Number(days));
+  const { rows: entries, excluded } = selectPurpose(history(common, Number(days)), purpose);
   log(`Local land attempts in the last ${days} days: ${entries.length}`);
+  printPurpose(log, purpose, excluded);
   if (!entries.length) return;
   log(
     summarize(

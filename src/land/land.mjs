@@ -72,6 +72,7 @@ import { parseArgs } from "node:util";
 import { PROGRESS_ENV } from "../capacity/progress.mjs";
 import { CONFIG_FILE, loadConfig } from "../config.mjs";
 import { git, listWorktrees, runGit, worktreeOf } from "../git.mjs";
+import { runPurpose } from "../purpose.mjs";
 import { indent, plural, tail } from "../text.mjs";
 import { worktreeBranch } from "../worktree/worktree.mjs";
 import {
@@ -901,6 +902,7 @@ export async function land(argv, log = console.log) {
   const stats = { outcome: "invalid-options" };
   try {
     const options = parse(argv);
+    stats.purpose = runPurpose("main unchanged");
     reporter = landOutput(options, log);
     stats.outcome = "preflight";
     reporter?.event("phase", { phase: "preflight" });

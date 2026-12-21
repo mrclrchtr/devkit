@@ -591,7 +591,8 @@ check after it validates its inputs on the final tree.
 
 ## `devkit land stats`
 
-`devkit land stats [--days <n>] [--attempts]` summarizes attempts that finished in the
+`devkit land stats [--days <n>] [--purpose <verification|diagnostic|benchmark>] [--attempts]`
+summarizes attempts that finished in the
 last `n` × 24 hours (positive integer, default 14) across all local worktrees.
 The report shows elapsed time overall, by worktree and by outcome, Land Lock acquisition
 time for attempts that reached it, and final check duration by selection
@@ -604,6 +605,20 @@ distinct from a detected move of `main` during an attempt. A retry inside
 one land counts as another check run, not another attempt. Separate
 invocations are never linked. Only the check knows which steps it reused;
 devkit does not infer that from timings or output.
+
+To measure a whole landing, set `DEVKIT_CAPACITY_PURPOSE` on Land itself.
+For example, `DEVKIT_CAPACITY_PURPOSE=benchmark devkit land` **really lands**
+and marks the attempt and inherited [capacity requests](capacity.md#devkit-capacity-stats).
+Preserve the variable through wrappers. Setting it only inside a check
+cannot mark its parent. Empty or unknown values fail before preflight and
+the Land Lock, even for `--plan` and `--dry-run`.
+
+Stats defaults to `verification` regardless of the environment. Use
+`devkit land stats --purpose benchmark --attempts` or `--purpose diagnostic`
+to inspect other attempts. The report counts excluded attempts by purpose
+but omits them from every statistic, estimate and attempt listing.
+Older entries without a purpose count as verification; unknown markers
+are invalid. No history is rewritten.
 
 After argument parsing, each real land records one line on completion in
 `devkit-land.jsonl` in the Git common directory, including the worktree
