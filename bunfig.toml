@@ -19,6 +19,19 @@ ignorePatterns = [".agents/", ".pi/"]
 [lint.rules]
 "no-restricted-properties" = ["error", { object = "process", property = "exit", message = "It can cut off output still being written to a pipe; set process.exitCode and return." }]
 
+[[lint.overrides]]
+files = ["src/**/*.mjs", "bin/**/*.mjs"]
+
+[lint.overrides.rules]
+"max-lines" = ["error", { max = 500, skipBlankLines = true, skipComments = true }]
+
+# Cap the two oversized files at their current counts until they fit the shared limit.
+[[lint.overrides]]
+files = ["src/worktree/worktree.mjs"]
+
+[lint.overrides.rules]
+"max-lines" = ["error", { max = 502, skipBlankLines = true, skipComments = true }]
+
 # Every step land runs under the Land Lock goes through runStep in
 # src/land/step.mjs, which limits its time and stops its whole process group,
 # so a hung step cannot hold the lock forever.
@@ -26,6 +39,7 @@ ignorePatterns = [".agents/", ".pi/"]
 files = ["src/land/land.mjs"]
 
 [lint.overrides.rules]
+"max-lines" = ["error", { max = 1050, skipBlankLines = true, skipComments = true }]
 "no-restricted-imports" = ["error", { paths = [
   { name = "node:child_process", message = "Run a land step through runStep (src/land/step.mjs), which applies --timeout and stops the step's process group." },
   { name = "child_process", message = "Run a land step through runStep (src/land/step.mjs), which applies --timeout and stops the step's process group." },
