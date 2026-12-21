@@ -5,7 +5,8 @@ import { clean, excerpt, newestFailedRun } from "../src/github/run-failures.mjs"
 
 describe("run failures", () => {
   it("strips timestamps and ANSI codes from a job log", () => {
-    const log = "2026-12-03T10:00:00.1234567Z \u001b[31mError: boom\u001b[0m  \nplain";
+    const log =
+      "2026-12-03T10:00:00.1234567Z \u001b[31mError: boom\u001b[0m  \n\u001b]0;title\u0007plain";
 
     assert.deepEqual(clean(log), ["Error: boom", "plain"]);
   });

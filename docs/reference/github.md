@@ -43,6 +43,33 @@ check the PID in `batch.state.json.lock`. Remove the lock file and any leftover
 `batch.state.json.<uuid>.tmp` files only after confirming no publisher is running
 and checking for newly created issues.
 
+## `devkit ci inspect`
+
+Inspect a GitHub Actions job by URL using read-only `gh api` requests. The URL
+selects the repository and job even outside its checkout. The command verifies
+the attempt rather than substituting the latest run. Authenticate `gh` on
+`github.com` with Actions read access. Both
+`https://github.com/owner/repo/actions/runs/123/job/456` and
+`https://github.com/owner/repo/actions/runs/123/attempts/2/job/456` are accepted.
+An explicit attempt must match the job.
+
+```sh
+devkit ci inspect <job-url> [--compare <attempt|previous-success>] [--step <number>] [--json]
+```
+
+- By default, show the revision, runner, outcome and step timings without logs.
+  Use `--json` for structured output. Unknown times are null.
+- `--compare <attempt>` selects that attempt of the same run.
+  `--compare previous-success` searches earlier attempts, then up to ten older
+  runs of the same workflow and branch. Only a successful job with a unique
+  matching name counts, even if the workflow passed. Steps match by name
+  and occurrence, not number. Deltas subtract baseline time from target time.
+- `--step <number>` reads only that step of the linked job. It reports the last
+  observed hk completion and up to 20 checks with unmatched starts, not raw
+  output. Logs over 8 MiB are not analyzed. Missing or partial logs, unrecognized
+  markers and running jobs can leave gaps. An unmatched start is not proof of
+  a hang. Use `devkit ci stats` for historical timing statistics.
+
 ## `devkit ci stats`
 
 Read GitHub Actions metadata with authenticated `gh` (Actions read access) in

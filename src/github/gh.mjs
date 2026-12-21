@@ -18,15 +18,15 @@ export function retryDelay(attempt, retries = 3) {
  * Run the GitHub CLI and return stdout. Transient GitHub errors are retried,
  * because a single HTTP 5xx or stream error should not fail a command.
  * @param {string[]} args
- * @param {{ input?: string, retries?: number }} [options]
+ * @param {{ input?: string, retries?: number, maxBuffer?: number }} [options]
  */
-export function gh(args, { input, retries } = {}) {
+export function gh(args, { input, retries, maxBuffer = 256 * 1024 * 1024 } = {}) {
   for (let attempt = 1; ; attempt++) {
     try {
       return execFileSync("gh", args, {
         encoding: "utf8",
         input,
-        maxBuffer: 256 * 1024 * 1024,
+        maxBuffer,
         stdio: [input === undefined ? "ignore" : "pipe", "pipe", "pipe"],
       });
     } catch (error) {

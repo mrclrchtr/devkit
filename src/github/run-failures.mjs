@@ -9,7 +9,7 @@
  * the API, retries transient GitHub errors, strips timestamps and ANSI codes,
  * and prints the Vitest failure section or the lines around each error marker.
  */
-import { parseArgs } from "node:util";
+import { parseArgs, stripVTControlCharacters } from "node:util";
 
 import { git } from "../git.mjs";
 import { currentRepository, gh, ghJson } from "./gh.mjs";
@@ -21,8 +21,7 @@ const ERROR_MARKER = /##\[error\]|AssertionError|^\s*FAIL\s|^\s*×|Error: |^npm 
 
 /** Log lines without ANSI codes, timestamps, and trailing whitespace. */
 export function clean(log) {
-  return log
-    .replaceAll(new RegExp(`${String.fromCharCode(27)}\\[[0-9;]*[A-Za-z]`, "g"), "")
+  return stripVTControlCharacters(log)
     .split("\n")
     .map((line) => line.replace(/^\d{4}-\d\d-\d\dT[\d:.]+Z ?/, "").trimEnd());
 }

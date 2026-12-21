@@ -1,5 +1,6 @@
 import { parseArgs } from "node:util";
 
+import { attemptJobs, seconds } from "./ci-jobs.mjs";
 import { currentRepository, ghJson } from "./gh.mjs";
 
 function options(args) {
@@ -29,14 +30,8 @@ function options(args) {
   return { ...values, workflow: values.workflow };
 }
 
-function seconds(start, end) {
-  const ms = Date.parse(end) - Date.parse(start);
-  return ms >= 0 ? ms / 1000 : null;
-}
-
 function loadRun(base, run) {
-  const path = `${base}/runs/${run.id}/attempts/${run.run_attempt}/jobs?per_page=100`;
-  const jobs = ghJson(["api", path, "--paginate", "--slurp"]).flatMap((page) => page.jobs);
+  const jobs = attemptJobs(base, run.id, run.run_attempt);
   const observations = [];
   let runnerSeconds = 0;
   let missingJobs = 0;

@@ -12,6 +12,7 @@ Use `--jsonl` when a caller needs to act before the command finishes.
 | Command | Output and compatibility requirements |
 | --- | --- |
 | [`land`](land.md#machine-output) | Text, `--json` or `--jsonl`. Use `--jsonl --compact` for progress without raw check logs. `--compact` also works with text and is redundant with `--json`. See [revert previews and refusals](land.md#revert-guard-output). |
+| [`ci inspect`](github.md#devkit-ci-inspect) | Job metadata, optional comparison and hk observations as text or `--json`. |
 | [`ci stats`](github.md#devkit-ci-stats) | Job and step timings as text or `--json`. |
 | [`github run watch`](github.md#devkit-github-run-watch) | Text or `--json` after waiting, or `--jsonl` for live progress. The stream distinguishes a non-success conclusion from a watcher error (both exit 1). |
 | [`worktree add`](worktree.md) | Text, `--json` or `--jsonl`. JSON success keeps `number`, `path`, `branch` and `base`; failures now return an object too. Use `--jsonl --compact` for live progress without child logs. |
