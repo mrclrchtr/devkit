@@ -15,8 +15,8 @@
       "sourceType": "github"
     },
     "code-review": {
-      "commit": "dd7ad2abfe5a660f0165b994d4417f3aa9543e38",
-      "computedHash": "370dff0db47bc3648164d6de55df285b5930b5f57ea4f454000dd23fa40baf7f",
+      "commit": "ec8efd1a2cb49639d44de2f3414707a64b835da9",
+      "computedHash": "59858f3be70465c690b89e50fb69fbe450bf5640a067854b75ddf3ca8beea96b",
       "skillPath": "skills/engineering/code-review/SKILL.md",
       "source": "mrclrchtr/supi",
       "sourceType": "github"
@@ -29,8 +29,8 @@
       "sourceType": "github"
     },
     "commit": {
-      "commit": "46dcd1c54521e9353b1b314b57044772b4940a60",
-      "computedHash": "e547dba2f4f4781b015398ecc557d82e3fcab98058c2750c658447286e74de4b",
+      "commit": "ec8efd1a2cb49639d44de2f3414707a64b835da9",
+      "computedHash": "31d32bbc97396a46f14dca73f16ca4d229ca64218269fab1d6a7e356d0e8b03b",
       "skillPath": "skills/commit/SKILL.md",
       "source": "mrclrchtr/supi",
       "sourceType": "github"
@@ -99,8 +99,8 @@
       "sourceType": "github"
     },
     "setup-matt-pocock-skills": {
-      "commit": "61703f8f71d668e40369940cc95e0d758d02e67b",
-      "computedHash": "aaebb918fccc4e490ccae386dfd35e9eb6064b803ca49143b03f8117dc657244",
+      "commit": "6634aff3416b6cd9cc6ac825ab68349096ff35eb",
+      "computedHash": "9374516d587925001361f819bf849fbd023255deaf8b0b33d1e26fc2f1b50d05",
       "skillPath": "skills/engineering/setup-matt-pocock-skills/SKILL.md",
       "source": "mattpocock/skills",
       "sourceType": "github"
