@@ -50,6 +50,8 @@ let seedReady = false;
 /**
  * A repository with `main` checked out and a linked worktree on `feature`, one
  * commit ahead. The names select the directories and the worktree's branch.
+ * Replacing the only line of a.txt on feature counts as a complete reversal
+ * of the seed commit, so the revert guard reports a small reversal by default.
  */
 function fixture({ repository = "main", worktree = "feature", branch = "feature" } = {}) {
   const root = temporaryDirectory("devkit-land-test-");
