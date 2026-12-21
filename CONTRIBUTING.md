@@ -43,6 +43,18 @@ applies the fixes. The Git hooks run
 `bun install --frozen-lockfile --no-progress` after branch switches, merges
 (including `git pull`), and rebases, so `node_modules` follows `bun.lock`.
 
+### Testing hk steps
+
+For a step defined in the root [hk.pkl](hk.pkl), put its tests on the step
+and run them by name, for example `hk test --step test-status-message`.
+Add that invocation to `hook-baseline-tests` before it switches to the
+scratch configuration so the tests also run in CI.
+
+For a shared step, put its tests in [pkl/hk.pkl](pkl/hk.pkl). The scratch
+configuration imports only the Hook Baseline, so it tests the shared steps
+without devkit's local overrides. Run both sets with
+`hk check --all -S hook-baseline-tests`.
+
 ## Releasing
 
 devkit releases itself with its own `devkit release` commands, as two Release

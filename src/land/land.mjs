@@ -97,9 +97,10 @@ import { acquireLandLock } from "./lock.mjs";
 import { collectMetrics, openMetrics, startRound } from "./metrics.mjs";
 import { landOutput } from "./output.mjs";
 import { closeLandProgress, openLandProgress, relayLandProgress } from "./progress.mjs";
+import { rebase } from "./rebase.mjs";
 import { undoneBaseCommits } from "./revert-guard.mjs";
 import { recordLand } from "./stats.mjs";
-import { runStep, stopReason } from "./step.mjs";
+import { runStep, stopReason, TIMEOUT_ADVICE } from "./step.mjs";
 
 const MAIN = "main";
 const DEFAULT_TIMEOUT_MINUTES = 15;
@@ -326,9 +327,6 @@ function blockingAdvice(paths) {
   return `Commit or move them there (they may belong to another session), then run land again:\n${indent(paths.join("\n"))}`;
 }
 
-/** The next step after a step that ran out of time. */
-const TIMEOUT_ADVICE = `Find what hangs, or raise --timeout or land.timeout in ${CONFIG_FILE}, then run land again.`;
-
 /**
  * Run the check commands of the hk `pre-commit` hook on the files that differ
  * from `main`. A repository without `hk.pkl` has no such steps.
@@ -356,93 +354,6 @@ async function runPreCommit(timeout, log, env, root) {
       `The pre-commit steps fail on the changed files; fix them, commit, and run land again. ${MAIN} unchanged.\n${tail(result.output, 40)}`,
     );
   }
-}
-
-/** Whether a rebase is stopped in this worktree. */
-function rebaseInProgress() {
-  return ["rebase-merge", "rebase-apply"].some((name) =>
-    existsSync(git(["rev-parse", "--path-format=absolute", "--git-path", name])),
-  );
-}
-
-/**
- * The repository-local variables to unset before `--each`, as git does before it
- * runs a command in another repository: config overrides stay.
- */
-function repositoryVariables() {
-  const kept = new Set(["GIT_CONFIG_PARAMETERS", "GIT_CONFIG_COUNT"]);
-  return git(["rev-parse", "--local-env-vars"])
-    .split("\n")
-    .filter((name) => name && !kept.has(name));
-}
-
-/**
- * Rebase onto `main`; on failure abort the rebase and throw what stopped it.
- * `--each` runs once per commit, so the rebase may take the time limit once per
- * commit.
- */
-async function rebase(each, timeout, onto, env) {
-  // In a linked worktree `git rebase --exec` exports GIT_DIR, which sends the git
-  // calls of the command, such as a test's `git init` of a fixture, to this
-  // repository. The command runs in the worktree root, so git finds this
-  // repository by discovery without the variables.
-  const exec = each ? ["--exec", `unset ${repositoryVariables().join(" ")}; ${each}`] : [];
-  const limit = each ? timeout * Number(git(["rev-list", "--count", `${MAIN}..HEAD`])) : timeout;
-  // The worktree is clean but for local-only files. --autostash sets their
-  // changes aside in a commit of its own, not on the stash stack that all
-  // worktrees share, and applies them again after the rebase and its abort.
-  const result = await runStep("git", ["rebase", "--autostash", onto, ...exec], {
-    timeoutMs: limit * 60_000,
-    env,
-  });
-  if (result.error) {
-    throw new Error(`git could not start: ${result.error.message}; ${MAIN} unchanged.`);
-  }
-  const stopped = stopReason(result, each ? `${timeout} min per commit` : `${timeout} min`);
-  if (result.status === 0) {
-    if (!result.interrupted) return;
-    throw new Error(
-      `Land stopped: ${stopped}; ${MAIN} unchanged, this branch is rebased onto ${MAIN}. Run land again.`,
-    );
-  }
-  const { output } = result;
-  if (!rebaseInProgress()) {
-    const command = `git rebase ${MAIN}${each ? ` --exec ${each}` : ""}`;
-    const advice = stopped && result.timedOut ? TIMEOUT_ADVICE : "Run land again.";
-    throw new Error(
-      `${command} ${stopped ? `was stopped: ${stopped}` : "failed"}; ${MAIN} and this branch unchanged. ${advice}\n${tail(output, 40)}`,
-    );
-  }
-  const conflicts = git(["diff", "--name-only", "--no-relative", "--diff-filter=U"]);
-  const stoppedAt = git(["log", "-1", "--format=%h %s"]);
-  let cause;
-  let advice;
-  if (stopped) {
-    cause = `${each ? `\`${each}\` after ${stoppedAt}` : "The rebase"} was stopped: ${stopped}.`;
-    advice = result.timedOut ? TIMEOUT_ADVICE : "Run land again.";
-  } else if (conflicts) {
-    cause = `Rebase conflicts in:\n${indent(conflicts)}`;
-    advice = `Rebase onto ${MAIN} by hand, resolve them, and run land again.`;
-  } else if (each) {
-    cause = `\`${each}\` failed after ${stoppedAt}.`;
-    advice = "Fix the failing check and run land again.";
-  } else {
-    cause = `Rebase onto ${MAIN} failed.`;
-    advice = "Fix the cause and run land again.";
-  }
-  // Git's advice to continue is stale after an abort. End with the actual state.
-  const failure = `${tail(output, 40)}\n${cause}`;
-  try {
-    git(["rebase", "--abort"]);
-  } catch (error) {
-    throw new Error(
-      `${failure}\n${tail(error.message, 40)}\nCould not abort the rebase; ${MAIN} unchanged. Run git status before retrying land.`,
-      { cause: error },
-    );
-  }
-  throw new Error(
-    `${failure}\nRebase onto ${MAIN} aborted; ${MAIN} and this branch unchanged. No rebase is pending. ${advice}`,
-  );
 }
 
 function checkDiagnosis(args, { checked, mainBase, cwd }, contextLines) {

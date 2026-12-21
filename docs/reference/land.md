@@ -279,7 +279,12 @@ All checks must pass before land updates `main`.
   preserve them. It is incompatible with `--each` (including `land.each`),
   which needs a rebase. A conflict or a failing `--each` aborts the rebase and
   leaves the branch as it was; the error names the conflicting files or the
-  failing commit.
+  failing commit. When a commit write fails with a recognized signing
+  diagnostic (GPG, 1Password or common SSH key and agent errors), Land reports
+  `signing-failed` in the `rebase` phase after a successful abort. An unknown
+  signer diagnostic can still appear as a generic rebase failure.
+  Check your signing key and agent, then retry Land and approve any
+  signing request. Land neither disables signing nor retries it automatically.
 - **`--each "<command>"`** runs a fast check after every rebased commit
   (`git rebase --exec`), so every landed commit passes it, not only the tip.
   It runs without the repository-local Git variables

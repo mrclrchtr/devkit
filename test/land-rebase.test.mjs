@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, it } from "node:test";
 
-import { assertStatus, devkit, isolatedEnv, landFixture, standIn } from "./helpers.mjs";
+import { assertStatus, devkit, isolatedEnv, landEvents, landFixture, standIn } from "./helpers.mjs";
 
 const fixture = landFixture();
 
@@ -265,6 +265,65 @@ describe("devkit land rebase", () => {
     assert.notEqual(head(main), start);
     assert.equal(head(main), readFileSync(join(main, "..", "advanced"), "utf8").trim());
     assert.equal(git(main, "rev-list", "--count", `${start}..HEAD`), "1");
+  });
+
+  it("aborts on a signing failure without running checks or changing either branch", () => {
+    const { main, feature, git, commit, land, head } = fixture();
+    commit(main, "other.txt", "other\n");
+    const refs = git(main, "show-ref");
+    const before = head(feature);
+    const tools = join(main, "..", "tools");
+    standIn(tools, "signer", ['echo "1Password: failed to fill whole buffer" >&2', "exit 1"]);
+    git(main, "config", "user.signingkey", "test-key");
+    git(main, "config", "commit.gpgsign", "true");
+    git(main, "config", "gpg.format", "ssh");
+    git(main, "config", "gpg.ssh.program", join(tools, "signer"));
+
+    const text = land({ env: { LC_ALL: "de_DE.UTF-8" } }, "--", "touch ran");
+    assertStatus(text, 1);
+    assert.match(text.stderr, /1Password: failed to fill whole buffer/);
+    assert.match(text.stderr, /Commit signing failed/);
+    assert.match(text.stderr, /No rebase is pending.*signing agent/);
+    standIn(tools, "signer", ['echo "Signing failed: agent refused operation" >&2', "exit 1"]);
+    for (const format of ["--json", "--jsonl"]) {
+      if (format === "--jsonl") {
+        git(main, "config", "gpg.format", "openpgp");
+        git(main, "config", "gpg.program", join(tools, "signer"));
+      }
+      const run = land(format, "--each", "touch ran", "--", "touch ran");
+      const { result } = landEvents(run, "failed", format === "--jsonl");
+      assert.equal(result.phase, "rebase");
+      assert.equal(result.code, "signing-failed");
+      assert.match(result.message, /main and this branch unchanged.*signing agent.*approve/i);
+      assert.doesNotMatch(result.message, /conflict|1Password/);
+    }
+    assert.equal(git(main, "show-ref"), refs);
+    assert.equal(head(feature), before);
+    assert.equal(git(feature, "branch", "--show-current"), "feature");
+    assert.equal(git(feature, "status", "--porcelain"), "");
+    assert.equal(existsSync(join(feature, "ran")), false);
+    assert.equal(git(feature, "config", "commit.gpgsign"), "true");
+  });
+
+  it("does not mistake signing diagnostics from a failed --each for a failed replay", () => {
+    const { main, feature, git, land } = fixture();
+    const refs = git(main, "show-ref");
+    const each =
+      "echo 'error: gpg failed to sign the data'; echo 'error: failed to write commit object'";
+    for (const stop of ["exit 1", "echo dirty >> a.txt"]) {
+      const run = land(
+        { env: { LC_ALL: "de_DE.UTF-8" } },
+        "--each",
+        `echo "locale=$LC_ALL"; ${each}; ${stop}`,
+        "--",
+        "true",
+      );
+      assertStatus(run, 1);
+      assert.match(run.stderr, /locale=de_DE.UTF-8\n/);
+      assert.match(run.stderr, /Fix the failing check and run land again/);
+    }
+    assert.equal(git(main, "show-ref"), refs);
+    assert.equal(git(feature, "branch", "--show-current"), "feature");
   });
 
   it("aborts a conflicting rebase, names the files, and leaves both branches unchanged", () => {
