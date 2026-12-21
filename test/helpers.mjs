@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import {
   chmodSync,
   cpSync,
@@ -145,6 +145,96 @@ export function pushedHistory() {
     git("remote", "set-url", "origin", origin);
     return { ...repositoryTools(repo, git), shas: [...history.shas] };
   };
+}
+
+// Enough distinct lines for the revert guard to judge a commit.
+export const reversalLines = Array.from({ length: 12 }, (_, index) => `line ${index}`).join("\n");
+
+/**
+ * A repository with `main` checked out and a linked worktree on `feature`, one
+ * commit ahead. The names select the directories and the worktree's branch.
+ * Replacing the only line of a.txt on feature counts as a complete reversal
+ * of the seed commit, so the revert guard reports a small reversal by default.
+ */
+export function landFixture() {
+  const seed = suiteTemporaryDirectory("devkit-land-seed-");
+  let seedReady = false;
+  return function fixture({ repository = "main", worktree = "feature", branch = "feature" } = {}) {
+    const root = temporaryDirectory("devkit-land-test-");
+    const main = join(root, repository);
+    const feature = join(root, worktree);
+    const env = isolatedEnv();
+    const git = (cwd, ...args) => {
+      const result = spawnSync("git", args, { cwd, env, encoding: "utf8" });
+      assert.equal(result.status, 0, result.stderr);
+      return result.stdout.trim();
+    };
+    const commit = (cwd, file, content, message = `feat: change ${file}`) => {
+      writeFileSync(join(cwd, file), content);
+      git(cwd, "add", file);
+      git(cwd, "commit", "-q", "--no-verify", "-m", message);
+    };
+    // Copy only the initial history. Linked worktrees store absolute paths,
+    // so Git must create each one in its final location.
+    if (!seedReady) {
+      git(seed, "init", "-q", "-b", "main");
+      git(seed, "config", "user.name", "Land test");
+      git(seed, "config", "user.email", "land@example.invalid");
+      commit(seed, "a.txt", "base\n");
+      git(seed, "switch", "-q", "-c", "feature");
+      commit(seed, "a.txt", "feature\n");
+      git(seed, "switch", "-q", "main");
+      seedReady = true;
+    }
+    cpSync(seed, main, { recursive: true });
+    if (branch !== "feature") git(main, "branch", "-m", "feature", branch);
+    git(main, "worktree", "add", "-q", feature, branch);
+    // A leading object adds environment variables for this call.
+    const land = (...args) => {
+      const extra = typeof args[0] === "object" ? args.shift().env : {};
+      return devkit(feature, { ...env, ...extra }, "land", ...args);
+    };
+    // A land that runs in the background: `output` resolves once stdout matches.
+    const landAsync = (...args) => {
+      const cwd = typeof args[0] === "object" ? args.shift().cwd : feature;
+      const child = spawn(process.execPath, [bin, "land", ...args], { cwd, env });
+      let stdout = "";
+      let stderr = "";
+      const waiters = [];
+      child.stdout.setEncoding("utf8").on("data", (chunk) => {
+        stdout += chunk;
+        for (const waiter of waiters.splice(0)) {
+          if (waiter.pattern.test(stdout)) waiter.resolve();
+          else waiters.push(waiter);
+        }
+      });
+      child.stderr.setEncoding("utf8").on("data", (chunk) => (stderr += chunk));
+      const done = new Promise((resolve) =>
+        child.on("close", (status, signal) => resolve({ status, signal, stdout, stderr })),
+      );
+      const output = (pattern) =>
+        pattern.test(stdout)
+          ? Promise.resolve()
+          : new Promise((resolve, reject) => {
+              waiters.push({ pattern, resolve });
+              done.then((result) =>
+                reject(new Error(`land exited first:\n${result.stdout}${result.stderr}`)),
+              );
+            });
+      return { output, done, kill: (signal) => child.kill(signal) };
+    };
+    const head = (cwd) => git(cwd, "rev-parse", "HEAD");
+    return { main, feature, git, commit, land, landAsync, head };
+  };
+}
+
+export function landEvents(run, outcome, jsonl = true) {
+  assertStatus(run, outcome === "failed" ? 1 : 0);
+  assert.equal(run.stderr, "");
+  if (!jsonl) assert.equal(run.stdout.trimEnd().split("\n").length, 1);
+  const parsed = events(run.stdout, outcome);
+  if (outcome !== "landed") assert.ok(!("issueFollowUp" in parsed.result));
+  return parsed;
 }
 
 function repositoryTools(repo, git) {

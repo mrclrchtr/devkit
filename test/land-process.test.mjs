@@ -1,0 +1,129 @@
+import assert from "node:assert/strict";
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { describe, it } from "node:test";
+import { setTimeout as sleep } from "node:timers/promises";
+
+import { assertStatus, isolatedEnv, landFixture, standIn, temporaryDirectory } from "./helpers.mjs";
+
+const fixture = landFixture();
+
+/** Whether the process whose ID `pid` holds still runs. */
+function running(pid) {
+  try {
+    process.kill(Number(pid), 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+describe("devkit land process", () => {
+  // Allow for Git and process startup under load, independently of Land's 1.8 s deadline.
+  const runnerTimeout = { timeout: 15_000 };
+  it(
+    "stops a check that runs longer than --timeout with every process it started",
+    runnerTimeout,
+    () => {
+      const { main, feature, land, head } = fixture();
+      const pidFile = join(main, "..", "sleep.pid");
+      const mainBefore = head(main);
+      const featureBefore = head(feature);
+
+      const tools = temporaryDirectory("devkit-ps-");
+      standIn(tools, "ps", ["echo private-probe >&2", "exit 1"]);
+      const result = land(
+        { env: isolatedEnv(tools) },
+        "--timeout",
+        "0.03",
+        "--",
+        `sleep 300 & echo $! > ${pidFile}; wait`,
+      );
+      assert.match(result.stderr, /Host snapshot .*context only/);
+      assert.match(result.stderr, /start [\d.]+ \/ sampled peak [\d.]+ \/ end [\d.]+/);
+      assert.doesNotMatch(result.stderr, /private-probe/);
+      assert.ok(existsSync(result.stderr.match(/Full log: (.+)/)[1]));
+
+      assertStatus(result, 1);
+      assert.match(
+        result.stderr,
+        /Check stopped: it did not finish within 0\.03 min; main unchanged\. Find what hangs, or raise --timeout or land\.timeout in devkit\.toml, then run land again\./,
+      );
+      assert.equal(running(readFileSync(pidFile, "utf8")), false);
+      assert.equal(head(main), mainBefore);
+      assert.equal(head(feature), featureBefore);
+      assert.equal(existsSync(join(main, ".git", "devkit-land.lock")), false);
+    },
+  );
+
+  it(
+    "stops an --each command after the timeout of devkit.toml and aborts the rebase",
+    runnerTimeout,
+    () => {
+      const { main, feature, git, commit, land, head } = fixture();
+      commit(main, "b.txt", "b\n");
+      commit(feature, "devkit.toml", "[land]\ntimeout = 0.03\n");
+      const mainBefore = head(main);
+      const featureBefore = head(feature);
+
+      const result = land("--expect", "2", "--each", "sleep 300", "--", "true");
+
+      assertStatus(result, 1);
+      assert.match(
+        result.stderr,
+        /`sleep 300` after \w+ feat: change a\.txt was stopped: it did not finish within 0\.03 min per commit\.\nRebase onto main aborted; main and this branch unchanged\. No rebase is pending\. Find what hangs/,
+      );
+      assert.equal(head(main), mainBefore);
+      assert.equal(head(feature), featureBefore);
+      assert.equal(git(feature, "status", "--porcelain"), "");
+    },
+  );
+
+  it("stops pre-commit steps that run longer than --timeout", runnerTimeout, () => {
+    const { main, feature, commit, land, head } = fixture();
+    const bin = join(main, "..", "bin");
+    standIn(bin, "mise", ['case "$*" in *pre-commit*) sleep 300 ;; esac']);
+    commit(feature, "hk.pkl", "// hk configuration\n");
+    const mainBefore = head(main);
+
+    const result = land(
+      { env: { PATH: `${bin}:${process.env.PATH}` } },
+      "--expect",
+      "2",
+      "--timeout",
+      "0.03",
+      "--",
+      "touch ran",
+    );
+
+    assertStatus(result, 1);
+    assert.match(
+      result.stderr,
+      /The pre-commit steps were stopped: it did not finish within 0\.03 min; main unchanged\. Find what hangs/,
+    );
+    assert.doesNotMatch(result.stdout, /→ check/);
+    assert.equal(head(main), mainBefore);
+  });
+
+  it("forwards a signal to the running check and releases the land lock", async () => {
+    const { main, feature, landAsync, head } = fixture();
+    const pidFile = join(main, "..", "sleep.pid");
+    const mainBefore = head(main);
+
+    const landing = landAsync("--", `sleep 300 & echo $! > ${pidFile}; wait`);
+    await landing.output(/→ check/);
+    while (!existsSync(pidFile) || !readFileSync(pidFile, "utf8").trim()) await sleep(20);
+    landing.kill("SIGTERM");
+    const result = await landing.done;
+
+    assertStatus(result, 1);
+    assert.match(
+      result.stderr,
+      /Check stopped: land received SIGTERM; main unchanged\. Run land again\./,
+    );
+    assert.equal(running(readFileSync(pidFile, "utf8")), false);
+    assert.equal(head(main), mainBefore);
+    assert.notEqual(head(main), head(feature));
+    assert.equal(existsSync(join(main, ".git", "devkit-land.lock")), false);
+  });
+});

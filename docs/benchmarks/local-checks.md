@@ -26,7 +26,11 @@ supervisor: other projects can compete without waiting for this benchmark.
 
 ```sh
 mise run bench-tests
-mise run bench-tests -- --rounds 2 --workers 1,2 test/land.test.mjs test/worktree.test.mjs
+mise run bench-tests -- --rounds 2 --workers 1,2 \
+  test/land.test.mjs test/land-output.test.mjs test/land-stats.test.mjs \
+  test/land-revert.test.mjs test/land-rebase.test.mjs test/land-lock.test.mjs \
+  test/land-process.test.mjs test/land-checks.test.mjs test/land-diagnostics.test.mjs \
+  test/land-worktree.test.mjs test/worktree.test.mjs
 mise run bench-tests -- --count --rounds 1 --workers 2
 ```
 
