@@ -3,6 +3,7 @@ import { existsSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 
 import { parseArgs } from "node:util";
 
 import { currentRepository, ghJson } from "./gh.mjs";
+import { reconcileFields, resolveFields } from "./issues-fields.mjs";
 import { plan, schema } from "./issues-plan.mjs";
 
 const list = (path) => ghJson(["api", path, "--paginate", "--slurp"]).flat();
@@ -56,9 +57,10 @@ function inspect(path, number, issue, parent, expected) {
   };
 }
 
-function link(root, issue, number, parent, expected) {
+function link(root, issue, number, parent, expected, values) {
   const path = `${root}/issues/${number}`;
   const { child, needsParent, needed } = inspect(path, number, issue, parent, expected);
+  reconcileFields(path, issue, values, list, post);
   if (!needsParent && !needed.length) return child;
   if (needsParent) post(`${root}/issues/${parent.number}/sub_issues`, { sub_issue_id: child.id });
   for (const blocker of needed) post(`${path}/dependencies/blocked_by`, { issue_id: blocker.id });
@@ -108,7 +110,7 @@ function loadState(file, resume, root, batch, parent) {
   return { state, numbers, keys };
 }
 
-function execute(stateFile, owner, root, batch, parent) {
+function execute(stateFile, owner, root, batch, parent, fields) {
   const { state, numbers, keys } = owner.snapshot;
   function save() {
     if (readFileSync(`${stateFile}.lock`, "utf8") !== owner.id)
@@ -129,10 +131,16 @@ function execute(stateFile, owner, root, batch, parent) {
   try {
     for (const issue of batch.issues) {
       const { key, title, labels, body } = issue;
+      const values = fields.get(key);
       if (!numbers.has(key)) {
         state.creating = key;
         save();
-        const { number } = post(`${root}/issues`, { title, body, labels });
+        const { number } = post(`${root}/issues`, {
+          title,
+          body,
+          labels,
+          issue_field_values: values,
+        });
         if (!Number.isSafeInteger(number) || number < 1)
           throw new Error(`Missing issue number for ${key}`);
         numbers.set(key, number);
@@ -141,12 +149,12 @@ function execute(stateFile, owner, root, batch, parent) {
         save();
       }
       const expected = issue.blockedBy.map((key) => verified.get(key));
-      verified.set(key, link(root, issue, numbers.get(key), parent, expected));
+      verified.set(key, link(root, issue, numbers.get(key), parent, expected, values));
     }
     console.log(JSON.stringify(urls()));
   } catch (error) {
     throw new Error(
-      `${error.message}\nCreated: ${JSON.stringify(urls())}\nVerified: ${[...verified.keys()].join(", ") || "none"}\nPending: ${keys.filter((key) => !verified.has(key)).join(", ")}\nCheck ${stateFile}, correct any conflicting labels, links or mapping on GitHub, then retry with --resume.`,
+      `${error.message}\nCreated: ${JSON.stringify(urls())}\nVerified: ${[...verified.keys()].join(", ") || "none"}\nPending: ${keys.filter((key) => !verified.has(key)).join(", ")}\nCheck ${stateFile}, correct any conflicting labels, fields, links or mapping on GitHub, then retry with --resume.`,
       { cause: error },
     );
   }
@@ -183,23 +191,25 @@ export function publish(args) {
   const { values, file } = parse(args);
   if (values.schema) return process.stdout.write(schema);
   const state = `${file.replace(/\.json$/, "")}.state.json`;
-  let batch, root, parent;
+  let batch, root, parent, fields;
   try {
     batch = plan(file);
     root = `repos/${currentRepository()}`;
     parent = preflight(root, batch);
+    fields = resolveFields(root, batch.issues);
   } catch (error) {
-    throw new Error(
-      `${file}: ${error.message}\nGitHub unchanged. Correct the input or access and retry.`,
-      { cause: error },
-    );
+    const next =
+      values.resume || existsSync(state)
+        ? "Restore the original batch and Markdown if changed, and any missing labels, fields, options or access on GitHub. Retry with --resume."
+        : "Correct the input or access and retry.";
+    throw new Error(`${file}: ${error.message}\nGitHub unchanged. ${next}`, { cause: error });
   }
   if (values["dry-run"]) {
     console.log(
       JSON.stringify(
         {
           parent: parent.html_url,
-          issues: batch.issues.map(({ key, blockedBy }) => ({ key, blockedBy })),
+          issues: batch.issues.map(({ key, blockedBy, fields }) => ({ key, blockedBy, fields })),
         },
         null,
         2,
@@ -227,7 +237,7 @@ export function publish(args) {
         { cause: error },
       );
     }
-    execute(state, { id, snapshot }, root, batch, parent);
+    execute(state, { id, snapshot }, root, batch, parent, fields);
   } finally {
     try {
       if (readFileSync(lock, "utf8") === id) unlinkSync(lock);

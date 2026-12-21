@@ -36,14 +36,32 @@ const respond = data => console.log(JSON.stringify(data));
 const issue = db.find(x => path === base + '/' + x.number);
 const blocked = db.find(x => path === base + '/' + x.number + '/dependencies/blocked_by');
 const labels = path === 'repos/owner/project/labels';
+const fields = db.find(x => path === base + '/' + x.number + '/issue-field-values');
 assert.equal(cmd, 'api');
-if (options.includes('--method')) {
+if (path === 'graphql') {
+  assert.ok(options.includes('--paginate') && options.includes('--slurp'));
+  assert.ok(options.includes('owner=owner') && options.includes('repo=project'));
+  const {permission, visible, nodes} = JSON.parse(fs.readFileSync('catalog'));
+  respond(nodes.map(node => ({data:{repository:{viewerPermission:permission,
+    viewerCanSeeIssueFields:visible,issueFields:{nodes:[node]}}}})));
+} else if (options.includes('--method')) {
   assert.deepEqual(options, ['--method', 'POST', '--input', '-']);
   const data = JSON.parse(fs.readFileSync(0));
   if (path === base) {
-    assert.deepEqual(Object.keys(data).sort(), ['body','labels','title']);
+    if (data.issue_field_values) {
+      assert.deepEqual(data.issue_field_values, [{field_id:7,value:'High'},{field_id:8,value:'Medium'}]);
+      const entries = fs.existsSync('partial') ? data.issue_field_values.slice(0,1) : data.issue_field_values;
+      data.fields = [{issue_field_id:9,value:'keep'}, ...entries.map(({field_id,value})=>
+        ({issue_field_id:field_id,single_select_option:{name:value}}))];
+      delete data.issue_field_values;
+    }
+    assert.deepEqual(Object.keys(data).sort(), data.fields ? ['body','fields','labels','title'] : ['body','labels','title']);
     assert.ok(data.title && data.body && Array.isArray(data.labels));
     db.push({...item(42+db.length), ...data, labels:data.labels.map(name=>({name})), blockers:[]});
+  } else if (fields) {
+    assert.deepEqual(data, {issue_field_values:[{field_id:8,value:'Medium'}]});
+    assert.ok(!fields.fields.some(x=>x.issue_field_id===8));
+    if (!fs.existsSync('skip')) fields.fields.push({issue_field_id:8,value:'Medium'});
   } else if (path === base + '/42/sub_issues') {
     assert.deepEqual(Object.keys(data), ['sub_issue_id']);
     if (fs.existsSync('fail-link')) process.exit(1);
@@ -53,8 +71,12 @@ if (options.includes('--method')) {
     blocked.blockers.push(db.find(x=>x.id===data.issue_id).number);
   } else throw Error(path);
   fs.writeFileSync('db',JSON.stringify(db));
+  if (fields && fs.existsSync('lost-field')) { console.error('timeout'); process.exit(1); }
   if (path === base && fs.existsSync('lost')) { console.error('timeout'); process.exit(1); }
   respond(db.at(-1));
+} else if (fields) {
+  assert.deepEqual(options, ['--paginate', '--slurp']);
+  respond([[],fields.fields]);
 } else if (labels || blocked) {
   assert.deepEqual(options, ['--paginate', '--slurp']);
   if (labels) respond([[{name:'ready'}]]);
@@ -102,6 +124,8 @@ it("prints the schema and plans one prerequisite and four independent dependents
 
 for (const [issues, pattern] of [
   [[{ ...setup, body: "inline" }], /additional properties: body/],
+  [[{ ...setup, fields: { " ": "High" } }], /schema errors/],
+  [[{ ...setup, fields: { Priority: "" } }], /schema errors/],
   [[setup, setup], /Duplicate/],
   [[child], /unknown blocker/],
   [[child, { ...setup, blockedBy: ["build"] }], /cycle/],
@@ -114,6 +138,91 @@ for (const [issues, pattern] of [
     assert.match(result.stderr, pattern);
     assert.ok(!f.exists("db") && !f.exists("batch.state.json"));
   });
+
+const priority = {
+  name: "Priority",
+  dataType: "SINGLE_SELECT",
+  fullDatabaseId: "7",
+  options: [{ name: "High" }],
+};
+const effort = { ...priority, name: "Effort", fullDatabaseId: "8", options: [{ name: "Medium" }] };
+const catalog = { permission: "WRITE", visible: true, nodes: [priority, effort] };
+const assigned = { ...child, fields: { Priority: "High", Effort: "Medium" } };
+
+it("validates all selections before publishing even the field-free prerequisite", () => {
+  const f = fixture([assigned, setup]);
+  for (const [changes, pattern] of [
+    [{ permission: "TRIAGE" }, /build: field "Priority": .*push access/],
+    [{ visible: false }, /build: field "Priority": .*not visible/],
+    [{ nodes: [priority] }, /build: field "Effort": Unknown or inaccessible field/],
+    [{ nodes: [priority, effort, effort] }, /build: field "Effort": Ambiguous field/],
+    [
+      { nodes: [priority, { ...effort, dataType: "DATE" }] },
+      /build: field "Effort": .*single-select/,
+    ],
+    [
+      { nodes: [priority, { ...effort, fullDatabaseId: "9007199254740993" }] },
+      /build: field "Effort": Invalid field ID/,
+    ],
+    [
+      { nodes: [priority, { ...effort, options: [] }] },
+      /build: field "Effort": Unknown or inaccessible option "Medium"/,
+    ],
+    [
+      { nodes: [priority, { ...effort, options: [...effort.options, ...effort.options] }] },
+      /build: field "Effort": Ambiguous option/,
+    ],
+  ]) {
+    f.write("catalog", JSON.stringify({ ...catalog, ...changes }));
+    refused(f, ["--dry-run"], pattern);
+  }
+  refused(f, [], /Ambiguous option/);
+});
+
+it("plans and verifies native issue fields with an installation token without a user role", () => {
+  const f = fixture([assigned, setup]);
+  f.write("catalog", JSON.stringify({ ...catalog, permission: null }));
+  const dry = f.publish("--dry-run");
+  assertStatus(dry, 0);
+  assert.deepEqual(JSON.parse(dry.stdout).issues[1].fields, assigned.fields);
+  assert.ok(!f.exists("db") && !f.exists("batch.state.json"));
+  assertStatus(f.publish(), 0);
+  assert.deepEqual(f.db()[2].blockers, [43]);
+  f.write("batch.json", JSON.stringify({ parent: 42, issues: [child, setup] }));
+  refused(f, ["--resume"], /Fingerprint mismatch/);
+});
+
+it("reconciles partial creation and resumes after a lost field response without repeating writes", () => {
+  const f = fixture([assigned, setup]);
+  f.write("catalog", JSON.stringify(catalog));
+  f.write("partial", "");
+  f.write("lost-field", "");
+  assert.match(f.publish().stderr, /build: fields .*timeout/s);
+  assert.equal(f.db().length, 3);
+  assert.deepEqual(f.db()[2].fields, [
+    { issue_field_id: 9, value: "keep" },
+    { issue_field_id: 7, single_select_option: { name: "High" } },
+    { issue_field_id: 8, value: "Medium" },
+  ]);
+  f.write(
+    "catalog",
+    JSON.stringify({ ...catalog, nodes: [priority, { ...effort, options: [{ name: "Normal" }] }] }),
+  );
+  for (const args of [["--resume"], ["--dry-run"], []])
+    refused(f, args, /Effort.*Medium.*Restore the original batch.*options/s);
+  f.write("catalog", JSON.stringify(catalog));
+  assertStatus(f.publish("--resume"), 0);
+  const before = f.db();
+  assert.equal(before.length, 3);
+  assert.deepEqual(before[2].blockers, [43]);
+  assertStatus(f.publish("--resume"), 0);
+  assert.deepEqual(f.db(), before);
+  f.write("skip", "");
+  f.remove("lost-field");
+  before[2].fields.pop();
+  f.write("db", JSON.stringify(before));
+  refused(f, ["--resume"], /build: fields .*did not apply: Effort=Medium/);
+});
 
 it("requires every nonempty body even in a dry run", () => {
   const f = fixture();

@@ -24,6 +24,12 @@
             "uniqueItems": true,
             "items": { "type": "string", "pattern": "\\S" }
           },
+          "fields": {
+            "description": "Native single-select issue field names mapped to existing option names.",
+            "type": "object",
+            "propertyNames": { "pattern": "\\S" },
+            "additionalProperties": { "type": "string", "pattern": "\\S" }
+          },
           "blockedBy": {
             "description": "Keys of prerequisite issues in this batch. No cycles.",
             "type": "array",

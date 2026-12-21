@@ -20,7 +20,7 @@ devkit github issues publish batch.json --resume
   "parent": 42,
   "issues": [
     { "key": "setup", "title": "Prepare the workspace", "labels": ["enhancement"] },
-    { "key": "build", "title": "Build the app", "blockedBy": ["setup"] }
+    { "key": "build", "title": "Build the app", "blockedBy": ["setup"], "fields": { "Priority": "High" } }
   ]
 }
 ```
@@ -28,13 +28,23 @@ devkit github issues publish batch.json --resume
 Put each nonempty Markdown body in `<key>.md` beside the JSON file (here
 `setup.md` and `build.md`). Use unique lowercase alphanumeric keys with optional
 internal hyphens. Blockers must be local keys and cannot form cycles.
-`--dry-run` validates the files, parent and label names and prints the ordered
-plan with blockers without writing. Publishing prints a JSON map of keys to
-URLs after checking each parent, requested labels and exact blocker set.
+
+Optional `fields` maps native GitHub single-select issue field names to option
+names. Both must match existing names exactly. These are not labels or Projects
+fields. The fields must be visible. Users need push access to the repository.
+For GitHub App installations, grant Issues write access. A dry run can check
+field visibility but cannot confirm the installation token's write permissions.
+Batches without assignments need no additional permissions.
+
+`--dry-run` checks the files, parent, labels, field access and selections before
+printing the ordered plan with blockers and field assignments without writing.
+Publishing prints a JSON map of keys to URLs after checking each parent,
+requested labels and field values, and the exact blocker set.
 
 Keep the batch and its generated `batch.state.json` together outside version
 control. After a failure, fix access or conflicting links and use `--resume`
-with the same inputs. It rechecks existing issues and adds only missing links.
+with the same inputs. It rechecks existing issues, adds only missing links and
+restores missing or changed requested field values. Other fields are untouched.
 If `creating` is set, the create request may have succeeded. Check GitHub
 before proceeding. If created, add the key and numeric issue number to
 `numbers` (e.g. `{"setup":43}`); only omit it if confirmed not created.

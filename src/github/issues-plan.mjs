@@ -23,9 +23,9 @@ export function plan(file) {
   }
 
   const issues = new Map();
-  for (const { key, title, labels = [], blockedBy = [] } of batch.issues) {
+  for (const { key, title, labels = [], blockedBy = [], fields } of batch.issues) {
     if (issues.has(key)) throw new Error(`Duplicate issue key: ${key}`);
-    issues.set(key, { key, title, labels, blockedBy });
+    issues.set(key, { key, title, labels, blockedBy, fields });
   }
   const ordered = new Map();
   const visiting = new Set();
