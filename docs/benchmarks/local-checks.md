@@ -17,6 +17,51 @@ The app and Storybook comparisons ran without a scheduler. A separate
 and a land check could share one slot. Neither the worker defaults nor the
 repository workflows changed.
 
+## Can local Land checks start in time?
+
+In [#149](https://github.com/mrclrchtr/devkit/issues/149), the check took
+616 seconds. Local capacity history shows both Node and Bun timed out
+without starting. It does not identify a holder that explains the wait.
+Three suites then requested 14 units each against a budget of 10. That
+forced them to run one at a time, but does not explain the full delay.
+
+By `65d2575`, Devkit had dropped Node 22, changed the weights to 8 for
+Node and 2 for Bun, and set Bun to two workers. On the same budget the
+two remaining suites fit together. A real Land check with SuPi already
+running waited 64 seconds for both suites to start and finished in 134
+seconds **including** that wait.
+
+To separate queueing from execution, I ran Land's configured command
+(`mise exec -- hk check --all --quiet`) outside the Land Lock at `65d2575`
+on macOS arm64 with Node 26.15.0, Bun 1.4.6 and hk 2.16.0. Each pair used
+a fresh `HK_CACHE_DIR` and repeated the check unchanged. An
+[isolated supervisor](#inspect-isolated-reservations) had 10 units.
+The competing job reserved all 10 with `sleep` to reproduce queueing,
+not CPU load. It held them for 65 seconds before a cold check could
+start its tests, or 5 seconds for a warm check. In the reverse order it
+requested 5 seconds of capacity 5 seconds into the cold check or 0.25
+seconds into the warm check.
+
+All 12 checks passed. Times in seconds are ranges across pairs. Wait is
+per suite on a cold check. Node and Bun execution overlapped.
+
+| Request order | Pairs | Wait | Node execution | Bun execution | Cold check | Warm check |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Devkit alone | 3 | 0.11 | 23–28 | 70–83 | 71–84 | 1.49–1.78 |
+| Competitor first | 2 | 64.6–64.7 | 22 | 70–73 | 135–138 | 1.52–1.57 |
+| Devkit first | 1 | 0.12–0.13 | 28 | 81 | 82 | 1.81 |
+
+Warm checks requested no capacity. The competitor waited under 0.2 seconds
+except when it followed a cold check: it waited 76.8 seconds because it
+needed all 10 units, even after Node released 8.
+
+Keep the weights, admission policy and deadlines. No suite waited even
+65 seconds of the 600 allowed, and the longest check took under 139 of
+900 seconds. Smaller weights could let more worktrees compete for CPU;
+longer waits would keep the Land Lock occupied longer. These few runs
+do not rule out timeouts under sustained contention. If one recurs,
+[capture the live queue](../reference/capacity.md#devkit-capacity-status).
+
 ## Compare Devkit test workers
 
 Use a clean, installed Devkit checkout on an idle macOS or Linux machine with

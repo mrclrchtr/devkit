@@ -101,6 +101,14 @@ users of the budget appear without their raw command lines. Choose public
 checkout names. Redaction in Devkit diagnostics does not hide a program
 from operating system process inspection or sanitize its own output.
 
+If a suite is still waiting, capture `devkit capacity status` **while it
+waits**. A timed-out request leaves the queue. Compare the holders and
+queue positions with `devkit capacity stats` and, for Land,
+`devkit land stats --attempts`. A capacity timeout means the program did
+not start, not that the tests ran too slowly. If other work held the budget, retry once it
+finishes. If the queue stalls despite enough free capacity, save the
+timestamp and status for investigation before changing any limits.
+
 If Pitchfork reports no positive CPU budget, run `devkit capacity status`
 in the same environment as the failing check (including any wrapper) and
 compare the result with your normal shell. An overridden `HOME` or a different
