@@ -9,13 +9,18 @@ export const TRANSIENT = /HTTP 5\d\d|stream error|timeout|ECONNRESET/i;
 export const sleep = (seconds) =>
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, seconds * 1000);
 
+// The watcher awaits progress between attempts; other callers sleep directly.
+export function retryDelay(attempt, retries = 3) {
+  return attempt < retries ? attempt * 5 : 0;
+}
+
 /**
  * Run the GitHub CLI and return stdout. Transient GitHub errors are retried,
  * because a single HTTP 5xx or stream error should not fail a command.
  * @param {string[]} args
  * @param {{ input?: string, retries?: number }} [options]
  */
-export function gh(args, { input, retries = 3 } = {}) {
+export function gh(args, { input, retries } = {}) {
   for (let attempt = 1; ; attempt++) {
     try {
       return execFileSync("gh", args, {
@@ -26,10 +31,11 @@ export function gh(args, { input, retries = 3 } = {}) {
       });
     } catch (error) {
       const detail = String(error.stderr || error.message);
-      if (!TRANSIENT.test(detail) || attempt >= retries) {
+      const delay = retryDelay(attempt, retries);
+      if (!TRANSIENT.test(detail) || !delay) {
         throw new Error(`gh ${args.join(" ")}: ${tail(detail, 20)}`, { cause: error });
       }
-      sleep(attempt * 5);
+      sleep(delay);
     }
   }
 }
@@ -51,9 +57,9 @@ export const ghPost = (path, body) =>
   ghJson(["api", "--method", "POST", path, "--input", "-"], { input: JSON.stringify(body) });
 
 /** `owner/name` of the repository: GitHub Actions' GITHUB_REPOSITORY, else the checkout's. */
-export function currentRepository() {
+export function currentRepository(options = {}) {
   return (
     process.env.GITHUB_REPOSITORY ||
-    gh(["repo", "view", "--json", "nameWithOwner", "--jq", ".nameWithOwner"]).trim()
+    gh(["repo", "view", "--json", "nameWithOwner", "--jq", ".nameWithOwner"], options).trim()
   );
 }

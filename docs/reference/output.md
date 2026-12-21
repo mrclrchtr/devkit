@@ -13,7 +13,7 @@ Use `--jsonl` when a caller needs to act before the command finishes.
 | --- | --- |
 | [`land`](land.md#machine-output) | Text, `--json` or `--jsonl`. Use `--jsonl --compact` for progress without raw check logs. `--compact` also works with text and is redundant with `--json`. See [revert previews and refusals](land.md#revert-guard-output). |
 | [`ci stats`](github.md#devkit-ci-stats) | Job and step timings as text or `--json`. |
-| [`github run watch`](github.md#devkit-github-run-watch) | Text or `--json` after waiting. Neither reports live progress. See the exit cases below. |
+| [`github run watch`](github.md#devkit-github-run-watch) | Text or `--json` after waiting, or `--jsonl` for live progress. The stream distinguishes a non-success conclusion from a watcher error (both exit 1). |
 | [`worktree add`](worktree.md) | Text, `--json` or `--jsonl`. JSON success keeps `number`, `path`, `branch` and `base`; failures now return an object too. Use `--jsonl --compact` for live progress without child logs. |
 | [`worktree setup`, `worktree remove`](worktree.md) | Text. Setup repeats the initialization used by add and supports `--compact`. |
 | [`worktree behind`](worktree.md) | Text or `--json`. SuPi and Octalog read `behind` and `overlap` directly. Keep each overlap's `commit`, `subject` and `files`. With `--fail`, being behind exits 1 even with JSON. |
@@ -40,37 +40,11 @@ Reuse [src/output.mjs](../../src/output.mjs) for private logs and JSONL log
 framing. Use [src/process.mjs](../../src/process.mjs) for process groups,
 signal forwarding and backpressure when streaming child output.
 
-## Proposed extensions
-
-These are follow-ups, not available options. Preserve existing text, JSON
-shapes, output channels and exit codes. Do not wrap existing JSON documents
-in a new event format.
-
 For new streams, follow [Land's machine output](land.md#machine-output):
 reject simultaneous `--json` and `--jsonl`, write one UTF-8 object with `v`
 and `type` per LF-terminated line on stdout, and keep child output from
 masquerading as events even when callers merge streams. Require both a
 successful final result and exit 0. An interrupted stream is not success.
+Preserve existing text, JSON shapes, output channels and exit codes.
 See [JSON Lines](https://jsonlines.org/) and the
 [CLI output guidelines](https://clig.dev/#the-basics).
-
-### 1. Watch a GitHub run ([#138](https://github.com/mrclrchtr/devkit/issues/138))
-
-SuPi's release workflow can wait 30 minutes by default without a progress
-update. It distinguishes two causes of exit 1 by the text Devkit prints.
-Keep that distinction explicit in the proposed `--jsonl` result:
-
-| Outcome | Exit | Current text |
-| --- | --- | --- |
-| Success | 0 | Conclusion and URL |
-| Other conclusion | 1 | Conclusion and URL, then failure excerpts when available |
-| Watcher error, including no run found by the deadline | 1 | Error line starting with `✗` |
-| Known run still unfinished at the deadline | 2 | `running` and URL |
-
-Today `--json` prints `id`, `status`, `conclusion`, `url` and `attempt` without
-fetching failure logs. Errors before a result go to stderr with no document.
-
-Report the search, status changes and transient GitHub errors without
-repeating unchanged polls. Status events alone need no compact mode.
-[GitHub CLI's compact watch](https://cli.github.com/manual/gh_run_watch)
-filters displayed steps rather than streaming structured events.

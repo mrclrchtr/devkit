@@ -87,11 +87,10 @@ devkit github run failures [<run-id>] [--attempt <n>]
 
 ## `devkit github run watch`
 
-Wait for a GitHub Actions workflow run to finish and print its result in one
-line.
+Wait for a GitHub Actions workflow run to finish. Optionally stream progress.
 
 ```sh
-devkit github run watch [<run-id> | --commit <sha>] [--workflow <file>] [--interval <seconds>] [--timeout <minutes>] [--json]
+devkit github run watch [<run-id> | --commit <sha>] [--workflow <file>] [--interval <seconds>] [--timeout <minutes>] [--json | --jsonl]
 ```
 
 - **Run.** Without `<run-id>` it waits for the newest run of the workflow
@@ -99,7 +98,7 @@ devkit github run watch [<run-id> | --commit <sha>] [--workflow <file>] [--inter
   until one appears after a push; the newest, because a retry by
   `workflow_dispatch` runs the same commit again.
 - **Waiting.** It reads the run's status every `--interval` seconds (default
-  30) and prints nothing meanwhile. It waits through transient GitHub errors
+  30) and prints nothing meanwhile unless you pass `--jsonl`. It waits through transient GitHub errors
   such as HTTP 502, where `gh run watch --exit-status` exits 1 while the run
   goes on; any other GitHub error ends it at once.
 - **Result.** It prints `<conclusion> <url>` and exits 0 for `success` and 1
@@ -115,3 +114,44 @@ devkit github run watch [<run-id> | --commit <sha>] [--workflow <file>] [--inter
   go to stderr without a JSON object.
 - **Access.** The repository is `GITHUB_REPOSITORY`, else the checkout's
   GitHub repository. It needs an authenticated `gh`.
+
+### Watch a run live
+
+Use `--jsonl` instead of `--json` to receive progress without failure logs.
+Read stdout one LF-terminated UTF-8 JSON object at a time, buffering partial
+lines. As with [Land](land.md#machine-output), ignore unknown fields and event
+types in v1. Neither stream carries prose.
+
+```jsonl
+{"v":1,"type":"status","id":7,"status":"queued","conclusion":null,"url":"https://github.com/owner/repo/actions/runs/7","attempt":1}
+{"v":1,"type":"warning","code":"github-transient","message":"GitHub temporarily unavailable. Retrying.","httpStatus":502}
+{"v":1,"type":"result","outcome":"success","id":7,"status":"completed","conclusion":"success","url":"https://github.com/owner/repo/actions/runs/7","attempt":1}
+```
+
+- `search`: once before searching by commit, with `workflow` and full `sha`.
+  Watching by run ID skips this event.
+- `status`: the first unfinished run and changes to its ID, status or attempt.
+  Includes the same run fields as `--json`. A completed run goes straight to
+  `result`, even on the first poll.
+- `warning`: a transient error before a retry (including repository lookup), with `code: "github-transient"`,
+  a message and optional `httpStatus`. Consecutive failures with the same HTTP
+  status (or no status) produce one warning until GitHub answers again.
+- `result`: one final outcome. The first three rows include the run fields.
+
+| Outcome | Exit | Meaning |
+| --- | --- | --- |
+| `success` | 0 | Run succeeded. |
+| `unsuccessful` | 1 | Run finished with any other conclusion. |
+| `timeout` | 2 | The last observed run status was unfinished. `refreshFailed: true` means the deadline request failed and this status may be stale. |
+| `watch-error` | 1 | The watcher failed. Inspect `code` and `message`. |
+
+Use `code` for decisions, not the diagnostic message, which can include
+untrusted tool output. Codes are `invalid-options` (including both formats
+together), `repository-error`, `unknown-commit`, `github-error` (permanent),
+`github-unavailable` (no run observed and the last request failed transiently
+at the deadline), `run-not-found` (empty search at the deadline) and
+`watch-failed` (unexpected error).
+
+Require both a final `success` result and exit 0. An interruption can leave
+a partial line or no result. Never treat malformed output or an unsupported
+version as success.

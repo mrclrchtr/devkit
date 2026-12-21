@@ -152,7 +152,7 @@ Examples:
   "github run watch": [
     runWatch,
     RUN_WATCH_USAGE,
-    "Wait for a run by ID or commit (default HEAD, workflow ci.yml). Exit 2 if still running at timeout.",
+    "Wait for a run by ID or commit (default HEAD, workflow ci.yml). --json prints the result; --jsonl streams progress and the result. Exit 2 if still running at timeout.",
   ],
   "release prepare": [
     releasePrepare,
