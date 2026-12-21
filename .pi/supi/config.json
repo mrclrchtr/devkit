@@ -1,0 +1,8 @@
+{
+  "skills": {
+    "$schemaVersion": 2,
+    "diagnosing-bugs": {
+      "modelInvocation": "disabled"
+    }
+  }
+}
