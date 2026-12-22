@@ -160,7 +160,12 @@ variable. See [step attribution](land.md#decisions-and-estimated-check-time)
 for optional `DEVKIT_LAND_STEP_ID`. Land records queue intervals through
 observed admission or withdrawal (including timeout or cancellation),
 not commands, samples or the full capacity record. Missing endpoints
-mean unknown wait. Independent capacity history is unchanged.
+mean unknown wait.
+
+Capacity and Land keep separate histories. When changing how runs are
+classified, check both `devkit capacity stats` and [devkit land stats](land.md#devkit-land-stats),
+including Land’s estimates of check time saved.
+
 `--json` returns `days`, the selected `purpose`, the matching request count
 `records`, counts for the other purposes in `excluded`, `purposeFlag`
 (`--purpose`) and `profiles` with outcome
