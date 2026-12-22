@@ -1,5 +1,34 @@
 # Changelog
 
+## [5.1.0](https://github.com/mrclrchtr/devkit/compare/v5.0.0...v5.1.0) (2026-12-22)
+
+Preview reversals before landing, follow worktree and CI progress live, and keep benchmarks out of verification statistics.
+
+**Hook Baseline:** `pkl-v2.3.3` at release time. [Check for newer releases](https://github.com/mrclrchtr/devkit/blob/main/pkl/CHANGELOG.md).
+
+### devkit land
+
+- Use `--dry-run` to preview reversals, then repeat `--allow-undo-commit <sha>` to approve only the intended commits on `main`. Land checks again after rebasing. [#152](https://github.com/mrclrchtr/devkit/issues/152)
+- JSON and JSONL results show which commits, files and line counts triggered a refusal. Successful landings list referenced issues and follow-up actions without changing GitHub. [#151](https://github.com/mrclrchtr/devkit/issues/151)
+- Machine output identifies rejected commits, conflicting files and failed per-commit checks. Land now distinguishes recognized signing failures from conflicts and catches pre-push rejections even when the hook prints nothing.
+- `--compact` names failed hk steps and, when available, shows test counts or explains that a capacity timeout prevented the tests from starting. [#150](https://github.com/mrclrchtr/devkit/issues/150)
+
+### GitHub Actions and issues
+
+- Use `devkit ci inspect <job-url>` to compare step timings with an earlier attempt or a previous success. Add `--step <number>` to find hk checks that started without a recorded finish. [#134](https://github.com/mrclrchtr/devkit/issues/134)
+- `devkit github run watch --jsonl` streams status changes, retry warnings and the final outcome without raw logs. Workflow names such as `timeout.yml` no longer cause retries on a 404. [#138](https://github.com/mrclrchtr/devkit/issues/138)
+- `devkit github issues publish` accepts native single-select issue fields in batches. It validates selections before creating issues and restores missing or changed selections on `--resume`. [#158](https://github.com/mrclrchtr/devkit/issues/158)
+
+### devkit worktree
+
+- Follow creation and setup with `add --jsonl`. On failure, `add --json` now returns a failure object instead of empty stdout, with recovery instructions if the checkout exists. The success object is unchanged. [#137](https://github.com/mrclrchtr/devkit/issues/137)
+- Use `--compact` with `add` or `setup` to keep setup output in a private log that devkit removes on success.
+
+### Capacity and Land statistics
+
+- Set `DEVKIT_CAPACITY_PURPOSE` to `diagnostic` or `benchmark` to exclude experiments from default statistics and Land estimates. Use `--purpose` with `devkit capacity stats` or `devkit land stats` to view them separately. [#118](https://github.com/mrclrchtr/devkit/issues/118)
+- `devkit capacity stats` warns that sampling can miss CPU and memory use by short-lived processes.
+
 ## [5.0.0](https://github.com/mrclrchtr/devkit/compare/v4.0.0...v5.0.0) (2026-12-20)
 
 This release raises the Node.js minimum, queues concurrent landings in order, and helps you spot overlapping work and slow checks.
