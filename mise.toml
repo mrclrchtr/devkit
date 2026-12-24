@@ -7,7 +7,7 @@ minimum_release_age = "7d"
 
 [tools]
 # Keep package.json engines and @types/node aligned with the supported Node.js release.
-node = "26.15.0"
+node = "26.15.1"
 # Bun also installs the dependencies, lints, and formats. `bun lint` ships only
 # in canary builds so far, and mise pins no Bun canary: this takes one canary
 # from npm, at least as old as `minimum_release_age`. Return to
