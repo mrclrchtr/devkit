@@ -4,6 +4,7 @@ import { stripVTControlCharacters } from "node:util";
 
 import { runGit } from "../git.mjs";
 import { privateLog } from "../output.mjs";
+import { MAX_REPORT } from "./failure-report.mjs";
 import { hkFailures } from "./hk-failures.mjs";
 import { landWarning } from "./output.mjs";
 
@@ -76,7 +77,6 @@ export function rebaseFailure(result, command) {
   return { details, conflicts };
 }
 
-const MAX_REPORT = 256 * 1024;
 const MAX_SUMMARY = 1500;
 
 // Never follow a link to another run or wait on a pipe left by a stopped check.

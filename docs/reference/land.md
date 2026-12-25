@@ -486,6 +486,58 @@ characters and counts omitted entries. `Report:` points to the complete
 accepted report. Missing or unreadable reports leave the hk steps and log
 path available.
 
+### Optional Vitest reporter
+
+Use the Vitest version pinned in devkit's `package.json` (initially 5.1.2).
+Install Vitest in your project and append
+`--reporter=@mrclrchtr/devkit/vitest` to the **same** `vitest run` command.
+Keep your existing reporters. For example, to keep agent output and a JSON
+timing file while including test line numbers in Land:
+
+```sh
+vitest run --includeTaskLocation --reporter=agent \
+  --reporter=json --outputFile.json=timings.json \
+  --reporter=@mrclrchtr/devkit/vitest
+```
+
+Vitest is not a runtime dependency of devkit. The reporter is silent and
+inactive without `DEVKIT_LAND_FAILURE_REPORT` or when replaying blobs with
+`--merge-reports` (replays contain runtime metadata). It uses the hk step `test`.
+For another step, configure the reporter in Vitest instead, for example
+`reporters: ['agent', ['@mrclrchtr/devkit/vitest', { step: 'integration' }]]`.
+Use a fixed step name of up to 64 ASCII letters, digits or `_.:-`, starting
+with a letter or digit. Invalid values fall back to `test`.
+
+Vitest titles can contain parameters or secrets. Instead, Land shows positions
+such as `src/jobs.test.ts — Suite 2 > Test 3 (line 42)`. Suites and tests are
+numbered separately from 1 within each parent. Paths are relative to the Vitest project root.
+Unsafe or outside paths are replaced by a module number.
+A project number distinguishes
+matching paths across projects. The line appears only when Vitest supplies it.
+
+To publish a label, set `meta.devkitName` on that suite or test:
+
+```ts
+describe('jobs', { meta: { devkitName: 'Jobs' } }, () => {
+  test('rejects overflow', { meta: { devkitName: 'Rejects overflow' } }, checkOverflow)
+})
+```
+
+**Use only fixed, public literals.** The reporter cannot tell whether a value
+already present at collection came from the environment. It ignores later
+changes and labels identical to the parent's. Labels start with a letter or
+number and allow letters, numbers, spaces, dots, underscores and hyphens
+(up to 64 characters). Repeated and parameterized labels include positions.
+
+Only final test outcomes count, so retries count once and pending tests do not
+count. Module, suite and unhandled errors count separately from failed tests.
+Errors ignored by Vitest's `dangerouslyIgnoreUnhandledErrors` do not count.
+The report contains fixed reason codes, not exception text. A run without
+failures writes nothing. Invalid results, write failures and reports over
+256 KiB leave Land's usual diagnostics available without changing the test
+exit status. Use one run per path: reports are not merged, and the last
+successfully published failure report wins.
+
 ## Dependency-sensitive per-commit checks
 
 If a check reads installed packages, run the repository's frozen install
