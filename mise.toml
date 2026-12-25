@@ -8,14 +8,9 @@ minimum_release_age = "7d"
 [tools]
 # Keep package.json engines and @types/node aligned with the supported Node.js release.
 node = "26.15.1"
-# Bun also installs the dependencies, lints, and formats. `bun lint` ships only
-# in canary builds so far, and mise pins no Bun canary: this takes one canary
-# from npm, at least as old as `minimum_release_age`. Return to
-# `bun = "<version>"` with the first stable release that has `bun lint`.
-# Bun also type checks (`bun check`, hk step `typecheck`); with each update,
-# set the `typescript` devDependency, which the editor uses, to
-# `bun -p process.versions.typescript`.
-"http:bun" = { version = "1.4.5-canary.20261126.1", url = 'https://registry.npmjs.org/@oven/bun-{{ os(macos="darwin") }}-{{ arch(arm64="aarch64") }}/-/bun-{{ os(macos="darwin") }}-{{ arch(arm64="aarch64") }}-{{ version }}.tgz' }
+# Keep the editor's TypeScript version aligned with `bun check`: on each Bun
+# update, set the typescript devDependency to `bun -p process.versions.typescript`.
+bun = "1.5.0"
 opentofu = "1.13.12"
 tflint = "0.66.0"
 # 2.16.0 reads HK_QUIET, which quiets the Git hooks for agents (README); pinned

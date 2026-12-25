@@ -2,6 +2,66 @@
 
 lockfile_version = 4
 
+[[tools.bun]]
+version = "1.5.0"
+backend = "core:bun"
+specifiers = ["1.5.0"]
+
+[tools.bun."platforms.linux-arm64"]
+checksum = "sha256:24f0230bcb70747cf48920197a22ba4e057d67636381a3a764b6a77f7062f159"
+url = "https://github.com/oven-sh/bun/releases/download/bun-v1.5.0/bun-linux-aarch64.zip"
+url_api = "https://api.github.com/repos/oven-sh/bun/releases/assets/900958539"
+
+[tools.bun."platforms.linux-arm64-musl"]
+checksum = "sha256:b5f0ded586b0df8b01e6ed6747c7e34fe3deed2f3e2a5600c5c43172b2af2d43"
+url = "https://github.com/oven-sh/bun/releases/download/bun-v1.5.0/bun-linux-aarch64-musl.zip"
+url_api = "https://api.github.com/repos/oven-sh/bun/releases/assets/900959080"
+
+[tools.bun."platforms.linux-x64"]
+checksum = "sha256:a88270d43012c3dd0bf41f1977af753851c383b179c889ae1dba822c43533b8e"
+url = "https://github.com/oven-sh/bun/releases/download/bun-v1.5.0/bun-linux-x64.zip"
+url_api = "https://api.github.com/repos/oven-sh/bun/releases/assets/900958804"
+
+[tools.bun."platforms.linux-x64-baseline"]
+checksum = "sha256:95e57eecbe15d4570b0353bad0e9eee33656c8a4e533aee867781adbe2da701d"
+url = "https://github.com/oven-sh/bun/releases/download/bun-v1.5.0/bun-linux-x64-baseline.zip"
+url_api = "https://api.github.com/repos/oven-sh/bun/releases/assets/900961103"
+
+[tools.bun."platforms.linux-x64-musl"]
+checksum = "sha256:f8fbc2b0bdb495733e70306a627e4ea86d82ae6d4193b7f0a1c941a7c33f7d71"
+url = "https://github.com/oven-sh/bun/releases/download/bun-v1.5.0/bun-linux-x64-musl.zip"
+url_api = "https://api.github.com/repos/oven-sh/bun/releases/assets/900959252"
+
+[tools.bun."platforms.linux-x64-musl-baseline"]
+checksum = "sha256:a68553da0160d45be95d8eca6d4a34320877edf6e5b81286d69080cd956bfa74"
+url = "https://github.com/oven-sh/bun/releases/download/bun-v1.5.0/bun-linux-x64-musl-baseline.zip"
+url_api = "https://api.github.com/repos/oven-sh/bun/releases/assets/900961582"
+
+[tools.bun."platforms.macos-arm64"]
+checksum = "sha256:f194c2c97c18cf3b1e55b5be86bcc6f31d8fb614e196da266986df44027e6e67"
+url = "https://github.com/oven-sh/bun/releases/download/bun-v1.5.0/bun-darwin-aarch64.zip"
+url_api = "https://api.github.com/repos/oven-sh/bun/releases/assets/900958532"
+
+[tools.bun."platforms.macos-x64"]
+checksum = "sha256:02fc11bf84ae4fc0ff8b63e744f4e25599a277109e144f65b0e2f491bc9e29d5"
+url = "https://github.com/oven-sh/bun/releases/download/bun-v1.5.0/bun-darwin-x64.zip"
+url_api = "https://api.github.com/repos/oven-sh/bun/releases/assets/900958534"
+
+[tools.bun."platforms.macos-x64-baseline"]
+checksum = "sha256:4a680c67c2534ead464546ef32f541a74de6559790ff9876e029e937d0dfc4ec"
+url = "https://github.com/oven-sh/bun/releases/download/bun-v1.5.0/bun-darwin-x64-baseline.zip"
+url_api = "https://api.github.com/repos/oven-sh/bun/releases/assets/900961075"
+
+[tools.bun."platforms.windows-x64"]
+checksum = "sha256:a0d14cdac6a3b97cb232fa0786fd371f2634241067e3e6b7f0ed73dcb3054511"
+url = "https://github.com/oven-sh/bun/releases/download/bun-v1.5.0/bun-windows-x64.zip"
+url_api = "https://api.github.com/repos/oven-sh/bun/releases/assets/900960334"
+
+[tools.bun."platforms.windows-x64-baseline"]
+checksum = "sha256:b6f2774ac46a886adfc51882b1246fb2bc7ea54eda23de045877c09c65990238"
+url = "https://github.com/oven-sh/bun/releases/download/bun-v1.5.0/bun-windows-x64-baseline.zip"
+url_api = "https://api.github.com/repos/oven-sh/bun/releases/assets/900962348"
+
 [[tools.git-cliff]]
 version = "2.14.2"
 backend = "aqua:orhun/git-cliff"
@@ -206,55 +266,6 @@ checksum = "sha256:9da1c6ba2225b7e8f0677cfcab94073a0d16cc5587e31a30e58340513636f
 url = "https://github.com/jdx/hk/releases/download/v2.17.0/hk-x86_64-pc-windows-msvc.zip"
 signer = "sigstore-oidc:https://github.com/jdx/hk/.github/workflows/release.yml"
 repository_ids = { repository = "922514152" }
-
-[[tools."http:bun"]]
-version = "1.4.5-canary.20261126.1"
-backend = "http:bun"
-specifiers = ["1.4.5-canary.20261126.1"]
-
-[tools."http:bun"."platforms.linux-arm64"]
-checksum = "sha256:3282045b9626651a9177f185323f80f61faf1cacbcf84808c2f2b5289812da8a"
-url = "https://registry.npmjs.org/@oven/bun-linux-aarch64/-/bun-linux-aarch64-1.4.5-canary.20261126.1.tgz"
-
-[tools."http:bun"."platforms.linux-arm64-musl"]
-checksum = "sha256:3282045b9626651a9177f185323f80f61faf1cacbcf84808c2f2b5289812da8a"
-url = "https://registry.npmjs.org/@oven/bun-linux-aarch64/-/bun-linux-aarch64-1.4.5-canary.20261126.1.tgz"
-
-[tools."http:bun"."platforms.linux-x64"]
-checksum = "sha256:9fa192900578d4dad6baf68d141b32a7fc7ab766634a3006080b970adf71a2c0"
-url = "https://registry.npmjs.org/@oven/bun-linux-x64/-/bun-linux-x64-1.4.5-canary.20261126.1.tgz"
-
-[tools."http:bun"."platforms.linux-x64-baseline"]
-checksum = "sha256:9fa192900578d4dad6baf68d141b32a7fc7ab766634a3006080b970adf71a2c0"
-url = "https://registry.npmjs.org/@oven/bun-linux-x64/-/bun-linux-x64-1.4.5-canary.20261126.1.tgz"
-
-[tools."http:bun"."platforms.linux-x64-musl"]
-checksum = "sha256:9fa192900578d4dad6baf68d141b32a7fc7ab766634a3006080b970adf71a2c0"
-url = "https://registry.npmjs.org/@oven/bun-linux-x64/-/bun-linux-x64-1.4.5-canary.20261126.1.tgz"
-
-[tools."http:bun"."platforms.linux-x64-musl-baseline"]
-checksum = "sha256:9fa192900578d4dad6baf68d141b32a7fc7ab766634a3006080b970adf71a2c0"
-url = "https://registry.npmjs.org/@oven/bun-linux-x64/-/bun-linux-x64-1.4.5-canary.20261126.1.tgz"
-
-[tools."http:bun"."platforms.macos-arm64"]
-checksum = "sha256:cbdb3355cf4991aa804490e4a92d1b408d14584f103682a694f93fbe6bd5046e"
-url = "https://registry.npmjs.org/@oven/bun-darwin-aarch64/-/bun-darwin-aarch64-1.4.5-canary.20261126.1.tgz"
-
-[tools."http:bun"."platforms.macos-x64"]
-checksum = "sha256:ac0679a1f467d8dc9144f59a593b5ae9266541a09fa71345e56354862b2bab61"
-url = "https://registry.npmjs.org/@oven/bun-darwin-x64/-/bun-darwin-x64-1.4.5-canary.20261126.1.tgz"
-
-[tools."http:bun"."platforms.macos-x64-baseline"]
-checksum = "sha256:ac0679a1f467d8dc9144f59a593b5ae9266541a09fa71345e56354862b2bab61"
-url = "https://registry.npmjs.org/@oven/bun-darwin-x64/-/bun-darwin-x64-1.4.5-canary.20261126.1.tgz"
-
-[tools."http:bun"."platforms.windows-x64"]
-checksum = "sha256:ed95c7cc0409143fcc68df4e7d10b29b951345a18852cb45675557060bf07d3c"
-url = "https://registry.npmjs.org/@oven/bun-windows-x64/-/bun-windows-x64-1.4.5-canary.20261126.1.tgz"
-
-[tools."http:bun"."platforms.windows-x64-baseline"]
-checksum = "sha256:ed95c7cc0409143fcc68df4e7d10b29b951345a18852cb45675557060bf07d3c"
-url = "https://registry.npmjs.org/@oven/bun-windows-x64/-/bun-windows-x64-1.4.5-canary.20261126.1.tgz"
 
 [[tools.node]]
 version = "26.15.1"
