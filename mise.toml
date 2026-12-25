@@ -21,7 +21,7 @@ tflint = "0.66.0"
 # 2.16.0 reads HK_QUIET, which quiets the Git hooks for agents (README); pinned
 # before `minimum_release_age` passed, so Renovate takes over from the next release.
 hk = "2.17.0"
-pkl = "0.33.1"
+pkl = "0.33.2"
 # The Hook Baseline's pre-commit step scans the staged files (pkl/hk.pkl).
 gitleaks = "8.30.1"
 jactionlint = "v2.7.2"
