@@ -380,6 +380,16 @@ hooks = (devkit.hooks("bun install --frozen-lockfile --no-progress")) {
         check = "node bin/devkit.mjs docs links"
         stomp = true
       }
+      // Test the pinned reporters against Land's reader, not just recorded output.
+      ["land-diagnostics"] {
+        glob = List(
+          "tools/check-land-diagnostics.mjs", "src/land/hk-failures.mjs",
+          "src/land/failures.mjs", "src/capacity/progress.mjs",
+          "test/land-diagnostics.test.mjs", "hk.pkl", "pkl/hk.pkl", "mise.toml", "mise.lock"
+        )
+        check = "node tools/check-land-diagnostics.mjs"
+        stomp = true
+      }
       ["check-npm-package"] {
         check = "node tools/check-npm-package.mjs"
         stomp = true
