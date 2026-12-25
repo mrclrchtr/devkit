@@ -10,11 +10,11 @@ import {
   validPurpose,
 } from "../purpose.mjs";
 import { plural } from "../text.mjs";
-import { capacityWait, estimates, median, seconds } from "./check-times.mjs";
+import { capacityWait, estimates, median, printEstimates, seconds } from "./check-times.mjs";
 import { capacityMetric, checkMetric } from "./metrics.mjs";
 import { landWarning } from "./output.mjs";
 
-export const USAGE = `Usage: devkit land stats [--days <n>] ${purposeOption} [--attempts]`;
+export const USAGE = `Usage: devkit land stats [--days <n>] ${purposeOption} [--attempts] [--json]`;
 const HISTORY = "devkit-land.jsonl";
 
 const showWait = (ms) => (ms === null ? "n/a" : seconds(ms));
@@ -97,97 +97,158 @@ function history(common, days) {
   return entries;
 }
 
-function summarize(label, values) {
+function distribution(values) {
   const n = values.length;
-  if (!n) return `${label}: n=0`;
+  if (!n) return { n, mean: null, median: null, p90: null };
   const sorted = values.toSorted((a, b) => a - b);
   const mean = values.reduce((a, b) => a + b, 0) / n;
-  const p90 = sorted[Math.ceil(n * 0.9) - 1];
-  return `${label}: n=${n}, mean ${seconds(mean)}, median ${seconds(median(sorted))}, p90 ${seconds(p90)}`;
+  return { n, mean, median: median(sorted), p90: sorted[Math.ceil(n * 0.9) - 1] };
 }
 
-export function landStats(argv, log = console.log) {
-  const { days, attempts, purpose } = parseStats(argv, USAGE, "attempts");
-  if (!/^[1-9]\d*$/.test(days) || !Number.isSafeInteger(Number(days))) {
-    throw new Error(`Expected a positive whole number of days; history unchanged.\n${USAGE}`);
-  }
-  const common = git(["rev-parse", "--path-format=absolute", "--git-common-dir"]);
-  const { rows: entries, excluded } = selectPurpose(history(common, Number(days)), purpose);
-  log(`Local land attempts in the last ${days} days: ${entries.length}`);
-  printPurpose(log, purpose, excluded);
-  if (!entries.length) return;
-  log(
-    summarize(
-      "Elapsed",
-      entries.map((row) => row.elapsedMs),
-    ),
+function elapsed(rows) {
+  return distribution(Array.from(rows, (row) => row.elapsedMs));
+}
+
+function metricKind([kind, records]) {
+  const executed = records.filter(
+    ({ metric }) => !metric.reused && metric.outcome !== "not-started",
   );
-  log(summarize("Land Lock wait", entries.map((row) => row.lockMs).filter(duration)));
+  const countBy = (field) =>
+    Object.fromEntries(
+      Array.from(
+        Map.groupBy(records, ({ metric }) => metric[field]),
+        ([key, items]) => [key, items.length],
+      ),
+    );
+  return {
+    kind,
+    reused: records.filter(({ metric }) => metric.reused).length,
+    executedMs: distribution(executed.map(({ metric }) => metric.durationMs)),
+    outcomes: kind === "legacy" ? null : countBy("outcome"),
+    reasons: kind === "legacy" ? null : countBy("reason"),
+  };
+}
+
+function metricGroup([name, group]) {
+  // A retry or repeated label must not count the same landing twice.
+  const attempts = new Set(group.map(({ row }) => row));
+  const kinds = Map.groupBy(group, ({ metric }) => metric.kind ?? "legacy");
+  return { name, elapsedMs: elapsed(attempts), kinds: Array.from(kinds, metricKind) };
+}
+
+function summarize(entries, attempts) {
   const waits = entries.map((row) => capacityWait(row.capacity));
-  log(summarize("Capacity wait", waits.filter(duration)));
-  if (attempts) {
-    log("Finished (UTC) · Outcome · Elapsed · Land Lock wait · Capacity wait");
-    entries.forEach((row, i) =>
-      log(
-        `${new Date(row.finished).toISOString()} · ${row.outcome} · ${seconds(row.elapsedMs)} · ${showWait(row.lockMs)} · ${showWait(waits[i])}`,
-      ),
-    );
-  }
-  log(`Main moved during ${plural(entries.filter((row) => row.mainMoved).length, "attempt")}`);
-  for (const [outcome, rows] of Map.groupBy(entries, (row) => row.outcome)) {
-    log(
-      summarize(
-        outcome === "landed" ? outcome : `failed: ${outcome}`,
-        rows.map((row) => row.elapsedMs),
-      ),
-    );
-  }
+  const worktrees = [];
   for (const [name, rows] of Map.groupBy(entries, (row) => row.worktree)) {
-    if (typeof name === "string")
-      log(
-        summarize(
-          `Worktree ${JSON.stringify(name)}`,
-          rows.map((row) => row.elapsedMs),
-        ),
-      );
+    if (typeof name === "string") worktrees.push({ name, elapsedMs: elapsed(rows) });
   }
+  const checks = [];
   for (const selection of ["configured", "override"]) {
     const runs = entries
       .filter((row) => row.selection === selection)
       .flatMap((row) => row.checksMs);
-    if (runs.length) log(summarize(`Check (${selection})`, runs));
+    if (runs.length) checks.push({ selection, durationMs: distribution(runs) });
   }
   const reports = entries.flatMap((row) => row.metrics.map((metric) => ({ row, metric })));
-  for (const [name, group] of Map.groupBy(reports, ({ metric }) => metric.name)) {
-    for (const [kind, records] of Map.groupBy(group, ({ metric }) => metric.kind ?? "legacy")) {
-      const executed = records.filter(
-        ({ metric }) => !metric.reused && metric.outcome !== "not-started",
-      );
-      const reused = records.filter(({ metric }) => metric.reused).length;
-      const prefix = kind === "step" ? "" : kind === "total" ? "Total: " : "Legacy: ";
+  return {
+    mainMoved: entries.filter((row) => row.mainMoved).length,
+    timingMs: {
+      elapsed: elapsed(entries),
+      lockWait: distribution(entries.map((row) => row.lockMs).filter(duration)),
+      capacityWait: distribution(waits.filter(duration)),
+    },
+    outcomes: Array.from(
+      Map.groupBy(entries, (row) => row.outcome),
+      ([outcome, rows]) => ({
+        outcome,
+        elapsedMs: elapsed(rows),
+      }),
+    ),
+    worktrees,
+    checks,
+    metrics: Array.from(
+      Map.groupBy(reports, ({ metric }) => metric.name),
+      metricGroup,
+    ),
+    estimates: estimates(reports),
+    attempts: attempts
+      ? entries.map(({ finished, outcome, elapsedMs, lockMs }, i) => ({
+          finished: new Date(finished).toISOString(),
+          outcome,
+          elapsedMs,
+          lockMs,
+          capacityWaitMs: waits[i],
+        }))
+      : undefined,
+  };
+}
+
+function timing(label, { n, mean, median, p90 }) {
+  if (!n) return `${label}: n=0`;
+  return `${label}: n=${n}, mean ${seconds(mean)}, median ${seconds(median)}, p90 ${seconds(p90)}`;
+}
+
+function formatCounts(values) {
+  return Object.entries(values)
+    .map(([key, count]) => `${key} ${count}`)
+    .join(", ");
+}
+
+function print(report, log) {
+  const { days, records, purpose, excluded, timingMs, attempts } = report;
+  log(`Local land attempts in the last ${days} days: ${records}`);
+  printPurpose(log, purpose, excluded);
+  if (!records) return;
+  log(timing("Elapsed", timingMs.elapsed));
+  log(timing("Land Lock wait", timingMs.lockWait));
+  log(timing("Capacity wait", timingMs.capacityWait));
+  if (attempts) {
+    log("Finished (UTC) · Outcome · Elapsed · Land Lock wait · Capacity wait");
+    for (const row of attempts) {
       log(
-        summarize(
-          `${prefix}${name} (reused ${reused}) executed`,
-          executed.map(({ metric }) => metric.durationMs),
-        ),
+        `${row.finished} · ${row.outcome} · ${seconds(row.elapsedMs)} · ${showWait(row.lockMs)} · ${showWait(row.capacityWaitMs)}`,
       );
-      if (kind !== "legacy") {
-        const counts = (field) =>
-          Array.from(
-            Map.groupBy(records, ({ metric }) => metric[field]),
-            ([key, items]) => `${key} ${items.length}`,
-          ).join(", ");
-        log(`  Outcomes: ${counts("outcome")} · Reasons: ${counts("reason")}`);
-      }
     }
-    // A retry or repeated label must not count the same landing twice.
-    const attempts = new Set(group.map(({ row }) => row));
-    log(
-      summarize(
-        `Elapsed with ${name}`,
-        Array.from(attempts, (row) => row.elapsedMs),
-      ),
-    );
   }
-  estimates(reports, log);
+  log(`Main moved during ${plural(report.mainMoved, "attempt")}`);
+  for (const { outcome, elapsedMs } of report.outcomes) {
+    log(timing(outcome === "landed" ? outcome : `failed: ${outcome}`, elapsedMs));
+  }
+  for (const { name, elapsedMs } of report.worktrees) {
+    log(timing(`Worktree ${JSON.stringify(name)}`, elapsedMs));
+  }
+  for (const { selection, durationMs } of report.checks) {
+    log(timing(`Check (${selection})`, durationMs));
+  }
+  for (const { name, kinds, elapsedMs } of report.metrics) {
+    for (const { kind, reused, executedMs, outcomes, reasons } of kinds) {
+      const prefix = kind === "step" ? "" : kind === "total" ? "Total: " : "Legacy: ";
+      log(timing(`${prefix}${name} (reused ${reused}) executed`, executedMs));
+      if (kind !== "legacy")
+        log(`  Outcomes: ${formatCounts(outcomes)} · Reasons: ${formatCounts(reasons)}`);
+    }
+    log(timing(`Elapsed with ${name}`, elapsedMs));
+  }
+  printEstimates(report.estimates, log);
+}
+
+export function landStats(argv, log = console.log) {
+  const { days, attempts, purpose, json } = parseStats(argv, USAGE, {
+    attempts: { type: "boolean" },
+  });
+  if (!/^[1-9]\d*$/.test(days) || !Number.isSafeInteger(Number(days))) {
+    throw new Error(`Expected a positive whole number of days; history unchanged.\n${USAGE}`);
+  }
+  const common = git(["rev-parse", "--path-format=absolute", "--git-common-dir"]);
+  const { rows, excluded } = selectPurpose(history(common, Number(days)), purpose);
+  const report = {
+    days: Number(days),
+    purpose,
+    records: rows.length,
+    excluded,
+    purposeFlag: "--purpose",
+    ...summarize(rows, attempts),
+  };
+  if (json) log(JSON.stringify(report));
+  else print(report, log);
 }

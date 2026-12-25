@@ -28,7 +28,7 @@ export async function capacityStatus(args) {
 }
 
 export async function capacityStats(args) {
-  const values = parseStats(args, STATS, "json");
+  const values = parseStats(args, STATS);
   const days = Number(values.days);
   if (!Number.isInteger(days) || days < 1 || days > 30)
     throw new Error(`Expected 1–30 whole days; history unchanged.\n${STATS}`);

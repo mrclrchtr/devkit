@@ -95,6 +95,7 @@ it("keeps probes out of verification outcomes, timings and CPU thresholds", () =
   append({ purpose: "verification" });
   assert.equal(json().profiles[0].suggestedCpu, 3);
   const before = readFileSync(file, "utf8");
+  assertStatus(stats("--attempts"), 1);
   assertStatus(stats("--purpose", "other"), 1);
   const missing = stats("--purpose");
   assertStatus(missing, 1);

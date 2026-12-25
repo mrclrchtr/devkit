@@ -201,6 +201,58 @@ describe("devkit land stats", () => {
     assert.match(report.stdout, /baseline: median 0.900s \(n=3\)/);
     assert.match(report.stdout, /Estimated aggregate check time avoided: 0.900s/);
     assert.match(report.stdout, /Estimated for 1 of 2 reused steps; 1 insufficient data/);
+    const json = land("stats", "--json");
+    assertStatus(json, 0);
+    assert.match(json.stderr, /Skipped 1 invalid/);
+    const data = JSON.parse(json.stdout);
+    assert.equal(data.records, 5);
+    assert.equal(data.purpose, "verification");
+    assert.deepEqual(data.excluded, { diagnostic: 1, benchmark: 1 });
+    assert.ok(!("attempts" in data));
+    assert.deepEqual(data.estimates, {
+      reused: 2,
+      covered: 1,
+      avoidedMs: 900,
+      groups: [
+        {
+          name: "test:app",
+          selection: "override",
+          context: "full",
+          reused: 1,
+          samples: 3,
+          baselineMs: 900,
+          avoidedMs: 900,
+        },
+        {
+          name: "lint",
+          selection: "override",
+          context: "full",
+          reused: 1,
+          samples: 0,
+          baselineMs: null,
+          avoidedMs: null,
+        },
+      ],
+    });
+    const app = data.metrics.find(({ name }) => name === "test:app");
+    assert.equal(app.elapsedMs.n, 5);
+    assert.equal(app.kinds[0].executedMs.n, 5);
+    assert.equal(app.kinds[0].outcomes["not-started"], 1);
+
+    // Remove the uncovered reuse to exercise a fully covered estimate.
+    writeFileSync(
+      history,
+      [{ ...entry, metrics: [entry.metrics[0]] }, ...samples]
+        .map((row) => JSON.stringify(row))
+        .join("\n"),
+    );
+    const full = JSON.parse(land("stats", "--json").stdout);
+    assert.deepEqual(full.estimates, {
+      reused: 1,
+      covered: 1,
+      avoidedMs: 900,
+      groups: [data.estimates.groups[0]],
+    });
   });
 
   it("keeps partial failure telemetry bounded and missing admission distinct from zero", () => {
@@ -227,10 +279,133 @@ describe("devkit land stats", () => {
     assert.match(report.stdout, /next \(reused 0\) executed: n=0/);
   });
 
+  it("preserves text and reports matching JSON for mixed purposes and no matches", () => {
+    const { main, land } = fixture();
+    const row = {
+      finished: Date.now(),
+      outcome: "landed",
+      elapsedMs: 1000,
+      lockMs: 0,
+      mainMoved: false,
+      selection: "configured",
+      checksMs: [1000],
+      worktree: "__proto__",
+      metrics: [
+        {
+          name: "123",
+          durationMs: 0,
+          reused: true,
+          kind: "step",
+          outcome: "passed",
+          reason: "validated-reuse",
+        },
+        { name: "123", durationMs: 1000, reused: false },
+      ],
+      command: "PRIVATE_ARG",
+    };
+    writeFileSync(
+      join(main, ".git", "devkit-land.jsonl"),
+      `${JSON.stringify(row)}\n${JSON.stringify({ ...row, purpose: "benchmark" })}\n`,
+    );
+    const report = land("stats");
+    assertStatus(report, 0);
+    assert.equal(
+      report.stdout,
+      `Local land attempts in the last 14 days: 1
+Purpose: verification
+Excluded: diagnostic 0, benchmark 1. Use --purpose <name> to inspect another purpose.
+Elapsed: n=1, mean 1.000s, median 1.000s, p90 1.000s
+Land Lock wait: n=1, mean 0.000s, median 0.000s, p90 0.000s
+Capacity wait: n=0
+Main moved during 0 attempts
+landed: n=1, mean 1.000s, median 1.000s, p90 1.000s
+Worktree "__proto__": n=1, mean 1.000s, median 1.000s, p90 1.000s
+Check (configured): n=1, mean 1.000s, median 1.000s, p90 1.000s
+123 (reused 1) executed: n=0
+  Outcomes: passed 1 · Reasons: validated-reuse 1
+Legacy: 123 (reused 0) executed: n=1, mean 1.000s, median 1.000s, p90 1.000s
+Elapsed with 123: n=1, mean 1.000s, median 1.000s, p90 1.000s
+123 [configured, no context] baseline: insufficient data (n=0, minimum=3)
+Estimated aggregate check time avoided: insufficient data
+Estimated for 0 of 1 reused steps; 1 insufficient data. Parallel checks can overlap.
+`,
+    );
+    const empty = land("stats", "--purpose", "diagnostic");
+    assertStatus(empty, 0);
+    assert.equal(
+      empty.stdout,
+      `Local land attempts in the last 14 days: 0
+Purpose: diagnostic
+Excluded: verification 1, benchmark 1. Use --purpose <name> to inspect another purpose.
+`,
+    );
+    const missing = { n: 0, mean: null, median: null, p90: null };
+    const second = { n: 1, mean: 1000, median: 1000, p90: 1000 };
+    const json = land("stats", "--attempts", "--json");
+    assertStatus(json, 0);
+    assert.doesNotMatch(json.stdout, /PRIVATE_ARG/);
+    const data = JSON.parse(json.stdout);
+    assert.deepEqual(data.attempts, [
+      {
+        finished: new Date(row.finished).toISOString(),
+        outcome: "landed",
+        elapsedMs: 1000,
+        lockMs: 0,
+        capacityWaitMs: null,
+      },
+    ]);
+    assert.deepEqual(data.timingMs, {
+      elapsed: second,
+      lockWait: { n: 1, mean: 0, median: 0, p90: 0 },
+      capacityWait: missing,
+    });
+    assert.deepEqual(data.worktrees, [{ name: "__proto__", elapsedMs: second }]);
+    assert.deepEqual(data.checks, [{ selection: "configured", durationMs: second }]);
+    assert.deepEqual(data.outcomes, [{ outcome: "landed", elapsedMs: second }]);
+    assert.deepEqual(data.metrics, [
+      {
+        name: "123",
+        elapsedMs: second,
+        kinds: [
+          {
+            kind: "step",
+            reused: 1,
+            executedMs: missing,
+            outcomes: { passed: 1 },
+            reasons: { "validated-reuse": 1 },
+          },
+          { kind: "legacy", reused: 0, executedMs: second, outcomes: null, reasons: null },
+        ],
+      },
+    ]);
+    assert.equal(data.estimates.avoidedMs, null);
+    assert.equal(data.estimates.groups[0].context, null);
+    const none = land("stats", "--json", "--purpose", "diagnostic", "--attempts");
+    assertStatus(none, 0);
+    assert.deepEqual(JSON.parse(none.stdout), {
+      days: 14,
+      purpose: "diagnostic",
+      records: 0,
+      excluded: { verification: 1, benchmark: 1 },
+      purposeFlag: "--purpose",
+      mainMoved: 0,
+      timingMs: { elapsed: missing, lockWait: missing, capacityWait: missing },
+      outcomes: [],
+      worktrees: [],
+      checks: [],
+      metrics: [],
+      attempts: [],
+      estimates: { reused: 0, covered: 0, avoidedMs: null, groups: [] },
+    });
+  });
+
   it("limits the window by completion time and ignores damaged records", () => {
     const { main, land, head } = fixture();
     const before = head(main);
     const history = join(main, ".git", "devkit-land.jsonl");
+    const empty = land("stats", "--json");
+    assertStatus(empty, 0);
+    assert.equal(JSON.parse(empty.stdout).records, 0);
     const rows = [1, 2, 4, 9, 100].map((n) =>
       JSON.stringify({
         finished: Date.now() - n * 86_400_000,
@@ -249,6 +424,12 @@ describe("devkit land stats", () => {
     assert.match(report.stdout, /Elapsed: n=4, mean 4.000s, median 3.000s, p90 9.000s/);
     assert.match(report.stdout, /Check \(configured\): n=4, mean 2.000s/);
     assert.match(report.stderr, /Skipped 1 invalid/);
+    const json = land("stats", "--days", "10", "--json");
+    assertStatus(json, 0);
+    assert.match(json.stderr, /Skipped 1 invalid/);
+    const data = JSON.parse(json.stdout);
+    assert.deepEqual(data.timingMs.elapsed, { n: 4, mean: 4000, median: 3000, p90: 9000 });
+    assert.deepEqual(data.worktrees, []);
     assertStatus(land("stats", "--days", "0"), 1);
     assertStatus(land("stats", "--purpose", "other"), 1);
     const missing = land("stats", "--purpose");

@@ -17,13 +17,14 @@ export function runPurpose(unchanged) {
   return value ?? "verification";
 }
 
-export function parseStats(args, usage, flag) {
+export function parseStats(args, usage, extraOptions = {}) {
   let values;
   try {
     ({ values } = parseArgs({
       args,
       options: {
-        [flag]: { type: "boolean" },
+        ...extraOptions,
+        json: { type: "boolean" },
         days: { type: "string", default: "14" },
         purpose: { type: "string", default: "verification" },
       },

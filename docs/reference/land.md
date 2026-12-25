@@ -643,13 +643,13 @@ check after it validates its inputs on the final tree.
 
 ## `devkit land stats`
 
-`devkit land stats [--days <n>] [--purpose <verification|diagnostic|benchmark>] [--attempts]`
+`devkit land stats [--days <n>] [--purpose <verification|diagnostic|benchmark>] [--attempts] [--json]`
 summarizes attempts that finished in the
 last `n` × 24 hours (positive integer, default 14) across all local worktrees.
 The report shows elapsed time overall, by worktree and by outcome, Land Lock acquisition
 time for attempts that reached it, and final check duration by selection
 (`configured` for `land.check`, `override` for a command after `--`).
-Times are in seconds, with sample count, mean, median and nearest-rank p90.
+Text reports show times in seconds, with sample count, mean, median and nearest-rank p90.
 Use `--attempts` for one line per invocation with its completion time,
 outcome, elapsed time, Land Lock wait and capacity wait. Distributions
 omit missing measurements. Failures name the stage or reason. A branch already behind at startup is
@@ -679,6 +679,48 @@ Plans and dry runs never write history. A killed process or failed write
 can leave missing data; recording failures only warn. Stats skips malformed
 records with a warning. History stays local until you remove the file;
 it never decides whether a check runs.
+
+### Land stats JSON
+
+Use `devkit land stats --json --purpose benchmark --days 7 --attempts` to
+compare individual attempts and aggregate results. On success stdout contains
+one JSON document. Warnings go to stderr. The report never includes raw
+history rows or commands.
+
+All durations are in milliseconds. Each distribution contains `n` (sample
+count), `mean`, `median` and nearest-rank `p90` without display rounding.
+Missing measurements do not count as zero. With no samples, `n` is zero
+and the other three values are null.
+
+- `days`, `purpose`, `records` (matching attempts), `excluded` (counts for
+  both other purposes) and `purposeFlag` (`--purpose`) follow
+  [capacity stats](capacity.md#devkit-capacity-stats). Even with no matches
+  the report includes these fields, empty distributions and empty group arrays.
+- `mainMoved` counts attempts during which main moved. `timingMs` contains
+  the `elapsed`, `lockWait` and `capacityWait` distributions.
+- Each entry in `outcomes` has an `outcome` and an `elapsedMs` distribution.
+  Each entry in `worktrees` has a `name` and an `elapsedMs` distribution.
+  Attempts without a worktree name still count in `records`, so worktree
+  counts can sum to less than that total.
+- `checks` groups the `durationMs` distribution by `selection` (`configured`
+  or `override`). Each retry contributes another check run.
+- Each entry in `metrics` has a `name`, an `elapsedMs` distribution counting
+  each matching attempt once across retries and kinds, and a `kinds` array.
+  Each kind reports `kind` (`step`, `total` or `legacy`), a `reused` count,
+  an `executedMs` distribution excluding reused and unstarted checks, and
+  `outcomes` and `reasons` mapping labels to counts across all reports of that
+  kind. Both maps are null for legacy metrics.
+- `estimates` reports the number of reused steps (`reused`), the number with
+  sufficient data (`covered`) and their summed `avoidedMs`. This is a partial
+  sum when coverage is incomplete and null when nothing is covered, including
+  when nothing was reused. Parallel checks can overlap. Its `groups` array
+  includes only groups with reuse. Each has `name`, `selection`, `context`
+  (null if absent), `reused`, `samples` (eligible execution count),
+  `baselineMs` (median) and `avoidedMs` (baseline times reuse count).
+  Both durations are null with fewer than three samples.
+- Only `--attempts` adds the `attempts` array. Each entry contains `finished`
+  (ISO 8601 UTC), `outcome`, `elapsedMs`, `lockMs` and `capacityWaitMs`.
+  Unknown waits are null. Measured zero waits are 0.
 
 ### Reporting individual checks
 

@@ -33,7 +33,8 @@ export function median(sorted) {
 
 export const seconds = (ms) => `${(ms / 1000).toFixed(3)}s`;
 
-export function estimates(reports, log) {
+export function estimates(reports) {
+  const baselines = [];
   const steps = reports.filter(({ metric }) => metric.kind === "step");
   const groups = Map.groupBy(steps, ({ row, metric }) =>
     JSON.stringify([row.selection, metric.name, metric.context]),
@@ -46,24 +47,45 @@ export function estimates(reports, log) {
     if (!count) continue;
     reused += count;
     const { row, metric } = group[0];
-    const label = `${metric.name} [${row.selection}, ${metric.context ?? "no context"}]`;
     const samples = group
       .map(sample)
       .filter((ms) => ms > 0)
       .sort((a, b) => a - b);
-    if (samples.length < 3) {
-      log(`${label} baseline: insufficient data (n=${samples.length}, minimum=3)`);
-      continue;
+    const baselineMs = samples.length >= 3 ? median(samples) : null;
+    const avoidedMs = baselineMs === null ? null : count * baselineMs;
+    if (avoidedMs !== null) {
+      covered += count;
+      total += avoidedMs;
     }
-    const baseline = median(samples);
-    covered += count;
-    total += count * baseline;
-    log(
-      `${label} baseline: median ${seconds(baseline)} (n=${samples.length}); estimated check time avoided: ${seconds(count * baseline)}`,
-    );
+    baselines.push({
+      name: metric.name,
+      selection: row.selection,
+      context: metric.context ?? null,
+      reused: count,
+      samples: samples.length,
+      baselineMs,
+      avoidedMs,
+    });
   }
+  return { reused, covered, avoidedMs: covered ? total : null, groups: baselines };
+}
+
+export function printEstimates({ reused, covered, avoidedMs, groups }, log) {
   if (!reused) return;
-  log(`Estimated aggregate check time avoided: ${covered ? seconds(total) : "insufficient data"}`);
+  for (const group of groups) {
+    const { name, selection, context, samples, baselineMs } = group;
+    const label = `${name} [${selection}, ${context ?? "no context"}]`;
+    if (baselineMs === null) {
+      log(`${label} baseline: insufficient data (n=${samples}, minimum=3)`);
+    } else {
+      log(
+        `${label} baseline: median ${seconds(baselineMs)} (n=${samples}); estimated check time avoided: ${seconds(group.avoidedMs)}`,
+      );
+    }
+  }
+  log(
+    `Estimated aggregate check time avoided: ${avoidedMs === null ? "insufficient data" : seconds(avoidedMs)}`,
+  );
   log(
     `Estimated for ${covered} of ${reused} reused steps; ${reused - covered} insufficient data. Parallel checks can overlap.`,
   );
