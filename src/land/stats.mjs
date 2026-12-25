@@ -183,9 +183,9 @@ function summarize(entries, attempts) {
   };
 }
 
-function timing(label, { n, mean, median, p90 }) {
+function timing(label, { n, mean, median: medianMs, p90 }) {
   if (!n) return `${label}: n=0`;
-  return `${label}: n=${n}, mean ${seconds(mean)}, median ${seconds(median)}, p90 ${seconds(p90)}`;
+  return `${label}: n=${n}, mean ${seconds(mean)}, median ${seconds(medianMs)}, p90 ${seconds(p90)}`;
 }
 
 function formatCounts(values) {

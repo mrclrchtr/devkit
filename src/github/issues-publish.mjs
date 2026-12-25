@@ -148,7 +148,7 @@ function execute(stateFile, owner, root, batch, parent, fields) {
         state.creating = null;
         save();
       }
-      const expected = issue.blockedBy.map((key) => verified.get(key));
+      const expected = issue.blockedBy.map((blocker) => verified.get(blocker));
       verified.set(key, link(root, issue, numbers.get(key), parent, expected, values));
     }
     console.log(JSON.stringify(urls()));
@@ -191,12 +191,12 @@ export function publish(args) {
   const { values, file } = parse(args);
   if (values.schema) return process.stdout.write(schema);
   const state = `${file.replace(/\.json$/, "")}.state.json`;
-  let batch, root, parent, fields;
+  let batch, root, parent, resolvedFields;
   try {
     batch = plan(file);
     root = `repos/${currentRepository()}`;
     parent = preflight(root, batch);
-    fields = resolveFields(root, batch.issues);
+    resolvedFields = resolveFields(root, batch.issues);
   } catch (error) {
     const next =
       values.resume || existsSync(state)
@@ -237,7 +237,7 @@ export function publish(args) {
         { cause: error },
       );
     }
-    execute(state, { id, snapshot }, root, batch, parent, fields);
+    execute(state, { id, snapshot }, root, batch, parent, resolvedFields);
   } finally {
     try {
       if (readFileSync(lock, "utf8") === id) unlinkSync(lock);

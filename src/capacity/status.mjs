@@ -10,10 +10,10 @@ const noReservation = "No capacity reservation was made.";
 
 // Pitchfork exposes the full worker command. Only put public labels on it.
 export function label({ project, checkout, phase, id }) {
-  for (const [name, value] of Object.entries({ project, checkout, phase, id })) {
+  for (const [field, value] of Object.entries({ project, checkout, phase, id })) {
     if (!isCapacityName(value))
       throw new Error(
-        `Invalid capacity ${name} label. ${noReservation} Use short ASCII identifiers.`,
+        `Invalid capacity ${field} label. ${noReservation} Use short ASCII identifiers.`,
       );
   }
   return (

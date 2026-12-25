@@ -276,8 +276,8 @@ function report(prepared, changed) {
       `Commits since ${previous ? unit.tag(previous) : "the first commit"} per package:`,
       "",
     );
-    for (const { directory, notes } of packageDrafts) {
-      lines.push(`### ${directory}`, "", notes.replace(/^(#+) /gm, "$1# "), "");
+    for (const { directory, notes: packageNotes } of packageDrafts) {
+      lines.push(`### ${directory}`, "", packageNotes.replace(/^(#+) /gm, "$1# "), "");
     }
   }
   if (dryRun) return lines.join("\n");

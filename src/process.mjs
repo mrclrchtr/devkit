@@ -73,7 +73,7 @@ export async function runProcess(command, args, options) {
 
   // `close` waits until every process that holds the output pipes has exited,
   // so the escalation also reaches those that ignore SIGTERM.
-  const { status, signal, error } = await new Promise((resolve) => {
+  const result = await new Promise((resolve) => {
     child.on("error", (error) => resolve({ error }));
     child.on("close", (status, signal) => resolve({ status, signal }));
   });
@@ -83,5 +83,6 @@ export async function runProcess(command, args, options) {
   // output and ignored SIGTERM.
   if (timedOut || interrupted) signalGroup("SIGKILL");
   for (const name of FORWARDED) process.off(name, forward);
+  const { status, signal, error } = result;
   return { status, signal, timedOut, interrupted, error };
 }

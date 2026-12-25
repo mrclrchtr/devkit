@@ -64,7 +64,7 @@ export function worktreeBranch(root, worktrees) {
   return number !== null && name === `${basename(worktrees[0].path)}-wt${number}` ? name : null;
 }
 
-function options(argv, config, usage) {
+function parse(argv, config, usage) {
   try {
     return parseArgs({ args: argv, ...config });
   } catch (error) {
@@ -109,7 +109,7 @@ async function setup(root, mainRoot, number, output, json = false) {
   const execute = (program, args) =>
     output.streaming ? output.run(program, args, root, env) : run(program, args, root, env, json);
   const commands = loadConfig(root).worktree.setup ?? [];
-  for (const file of MISE_CONFIGS.filter((file) => existsSync(join(root, file)))) {
+  for (const file of MISE_CONFIGS.filter((candidate) => existsSync(join(root, candidate)))) {
     output.phase("trust", output.streaming ? `mise trust ${file}` : "");
     if (!(await execute("mise", ["trust", join(root, file)]))) {
       throw new Error(`mise trust ${file} failed.`);
@@ -131,7 +131,7 @@ async function setup(root, mainRoot, number, output, json = false) {
 }
 
 export async function setupWorktree(argv, log = console.log) {
-  const { values } = options(argv, { options: { compact: { type: "boolean" } } }, SETUP_USAGE);
+  const { values } = parse(argv, { options: { compact: { type: "boolean" } } }, SETUP_USAGE);
   const root = git(["rev-parse", "--show-toplevel"]);
   const [main, ...linked] = listWorktrees();
   const number = worktreeNumber(basename(root));
@@ -198,7 +198,7 @@ function inspectCreation({ path, branch }) {
 export async function addWorktree(argv, log = console.log) {
   let values;
   try {
-    ({ values } = options(
+    ({ values } = parse(
       argv,
       {
         options: {
@@ -354,7 +354,7 @@ function collectBehind(main, behind) {
  * prints the count and subjects in shell, without the overlap.
  */
 export function behindMain(argv, log = console.log) {
-  const { values } = options(
+  const { values } = parse(
     argv,
     {
       options: {
@@ -416,7 +416,7 @@ function describeWorktree({ path, branch, ahead, behind, dirty }) {
 }
 
 export function listCommand(argv, log = console.log) {
-  const { values } = options(argv, { options: { json: { type: "boolean" } } }, LIST_USAGE);
+  const { values } = parse(argv, { options: { json: { type: "boolean" } } }, LIST_USAGE);
   const main = resolveCommit(`refs/heads/${MAIN}`);
   const env = worktreeEnvironment();
   const rows = listWorktrees().map((worktree) =>
@@ -462,7 +462,7 @@ function landLockHolder() {
 }
 
 export function statusCommand(argv, log = console.log) {
-  const { values } = options(argv, { options: { json: { type: "boolean" } } }, STATUS_USAGE);
+  const { values } = parse(argv, { options: { json: { type: "boolean" } } }, STATUS_USAGE);
   const path = git(["rev-parse", "--show-toplevel"]);
   const branch = git(["branch", "--show-current"]) || null;
   const main = resolveCommit(`refs/heads/${MAIN}`);
@@ -531,7 +531,7 @@ function processesInside(root) {
 }
 
 export function removeWorktree(argv, log = console.log) {
-  const { values, positionals } = options(
+  const { values, positionals } = parse(
     argv,
     { allowPositionals: true, options: { force: { type: "boolean", default: false } } },
     REMOVE_USAGE,

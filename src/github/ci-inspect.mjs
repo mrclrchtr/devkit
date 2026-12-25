@@ -244,13 +244,13 @@ function print({ repo, target, baseline, diff, notes, log }) {
   for (const [i, step] of (target.steps ?? []).entries()) {
     const change = diff?.steps[i];
     const other = baseline?.steps?.find((item) => item.number === change.baselineNumber);
-    const comparison = other
+    const comparisonText = other
       ? ` vs ${other.outcome ?? other.status} ${duration(other.seconds)}, delta ${duration(change.deltaSeconds)}`
       : baseline
         ? " (no matching step)"
         : "";
     lines.push(
-      `${step.number}. ${step.name}: ${step.outcome ?? step.status} ${duration(step.seconds)}${comparison}`,
+      `${step.number}. ${step.name}: ${step.outcome ?? step.status} ${duration(step.seconds)}${comparisonText}`,
     );
   }
   if (log) {

@@ -817,7 +817,7 @@ function returnToWorktreeBranch(landed, log, reporter, worktree) {
     old = runGit(["rev-parse", "--verify", "--quiet", ref]).stdout.trim();
     const landedCommit = git(["rev-parse", "HEAD"]);
     if (old) {
-      const elsewhere = worktrees.find((worktree) => worktree.branch === own);
+      const elsewhere = worktrees.find((other) => other.branch === own);
       if (elsewhere) {
         reporter?.warn("worktree-branch-busy");
         log(

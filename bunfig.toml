@@ -23,6 +23,7 @@ ignorePatterns = [".agents/", ".pi/"]
 files = ["src/**/*.mjs", "bin/**/*.mjs"]
 
 [lint.overrides.rules]
+"no-shadow" = "error"
 "max-lines" = ["error", { max = 500, skipBlankLines = true, skipComments = true }]
 
 # Cap the two oversized files at their current counts until they fit the shared limit.
