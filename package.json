@@ -39,7 +39,7 @@
   "devDependencies": {
     "@types/node": "26.6.12",
     "@types/semver": "7.8.0",
-    "renovate": "45.40.4",
+    "renovate": "45.41.0",
     "typescript": "7.0.2"
   }
 }
