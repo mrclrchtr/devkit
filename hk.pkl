@@ -123,10 +123,10 @@ steps = (devkit.steps) {
     check = "tflint --chdir=infra --recursive --config=\"$PWD/infra/.tflint.hcl\""
     stomp = true
   }
-  // jactionlint checks every workflow and runs ShellCheck on their run steps.
+  // arbitre checks every workflow and runs ShellCheck on their run steps.
   ["workflow-lint"] {
     glob = List(".github/workflows/*.{yml,yaml}")
-    check = "jactionlint"
+    check = "arbitre"
     stomp = true
   }
   // The preset every repository extends, and this repository's own configuration.
