@@ -22,7 +22,7 @@
 
 ## Consumers
 
-The repositories that use devkit: `mrclrchtr/supi` and `mrclrchtr/octalog-next`. Check them before changing a shared standard. Consumers may use either `AGENTS.md` or `CLAUDE.md` for project instructions.
+Before changing a shared standard or adding a reusable workflow, check `mrclrchtr/supi`, `mrclrchtr/octalog-next` (`AGENTS.md` or `CLAUDE.md`) and [setup-devkit](skills/setup-devkit/SKILL.md). Keep shared procedures in `docs/reference/` and give consumers short, task-specific pointers.
 
 ## Agent skills
 
