@@ -101,6 +101,7 @@ import { landOutput, timeoutLines } from "./output.mjs";
 import { closeLandProgress, openLandProgress, relayLandProgress } from "./progress.mjs";
 import { rebase } from "./rebase.mjs";
 import { undoneBaseCommits } from "./revert-guard.mjs";
+import { shadowComparison, shadowRun } from "./shadow.mjs";
 import { recordLand } from "./stats.mjs";
 import { runStep, stopReason, TIMEOUT_ADVICE } from "./step.mjs";
 
@@ -609,49 +610,6 @@ function fastForwardError(target, checked, merge) {
   );
 }
 
-// Only measure opportunities. A matching path cannot prove that the omitted
-// steps have no new readers on main, so never return a command to execute.
-function shadowComparison(checked, policy) {
-  try {
-    const base = currentMain();
-    const range = `${base.slice(0, 8)}..${checked.slice(0, 8)}`;
-    if (runGit(["merge-base", "--is-ancestor", base, checked]).status !== 0) {
-      return `${range}: main moved; no candidate`;
-    }
-    const diff = runGit([
-      "diff",
-      "--raw",
-      "-z",
-      "--no-renames",
-      "--no-relative",
-      "--no-ext-diff",
-      "--ignore-submodules=none",
-      base,
-      checked,
-      "--",
-    ]);
-    if (diff.status !== 0 || diff.error) return `${range}: diff unavailable; no candidate`;
-    // A rename becomes two records. Require exactly one ordinary modification.
-    const fields = diff.stdout.split("\0", 4);
-    const [record, path] = fields;
-    if (
-      fields.length !== 3 ||
-      fields[2] !== "" ||
-      !/^:100644 100644 [a-f0-9]+ [a-f0-9]+ M$/.test(record)
-    ) {
-      return `${range}: not a single regular file edit; no candidate`;
-    }
-    const steps = policy["shadow-steps"];
-    if (path === CONFIG_FILE) return `${range}: configuration changed; no candidate`;
-    if (path !== policy["shadow-path"]) {
-      return `${range}: outside pilot; no candidate`;
-    }
-    return `${range}: only ${JSON.stringify(path)} changed; would omit ${JSON.stringify(steps)}`;
-  } catch (error) {
-    return `main..${checked.slice(0, 8)}: comparison failed; no candidate. Check Git: ${error.message.split("\n")[0].slice(0, 160)}`;
-  }
-}
-
 /**
  * Rebase onto `main`, check the result, and fast-forward `main` to it; repeat
  * while `main` moved during the check and retries are left. Returns the issues
@@ -733,13 +691,17 @@ async function rebaseCheckAndFastForward(options, log, attemptStats) {
         "HEAD moved during pre-commit; main unchanged. Review the branch and run land again.",
       );
     }
-    if (options.shadow)
-      log(`→ shadow (check unchanged): ${shadowComparison(checked, options.shadow)}`);
+    const shadow = options.shadow && shadowComparison(checked, options.shadow);
+    if (shadow) {
+      log(`→ shadow (check unchanged): ${shadow.message}`);
+      if (shadow.candidate === null) options.comparisons.push(shadow.message);
+    }
     if (options.plan) return null;
 
     const mainBase = guardedBase ?? git(["merge-base", checked, "refs/heads/main"]);
     log(`→ check: ${check.join(" ")}`);
     begin("check");
+    let outcome = "failed";
     const started = performance.now();
     try {
       await runCheck(
@@ -748,8 +710,10 @@ async function rebaseCheckAndFastForward(options, log, attemptStats) {
         log,
         phaseEnv("check"),
       ).catch(checkFailure);
+      outcome = "passed";
     } finally {
       attemptStats.checksMs.push(Math.round(performance.now() - started));
+      if (shadow) (attemptStats.shadow ??= []).push(shadowRun({ ...shadow, outcome }));
     }
     begin("post-check");
     if (base) assertMain(base);
@@ -1127,6 +1091,7 @@ async function runLand(options, log, common, stats) {
   let issues;
   let metrics;
   const unused = new Set();
+  const comparisons = [];
   try {
     if (!options.plan) metrics = openMetrics(common, options.reporter);
     issues = await rebaseCheckAndFastForward(
@@ -1147,6 +1112,7 @@ async function runLand(options, log, common, stats) {
         allow,
         approved,
         unused,
+        comparisons,
         revertExclude: defaults["revert-exclude"],
         metrics,
         common,
@@ -1158,6 +1124,7 @@ async function runLand(options, log, common, stats) {
   } finally {
     lock.release();
     // Machine output emits each warning once, including approvals first unused on a retry.
+    if (comparisons.length) options.reporter?.warn("shadow-unavailable", { comparisons });
     if (unused.size) options.reporter?.warn("unused-undo-approval", { commits: [...unused] });
     if (metrics) Object.assign(stats, collectMetrics(metrics));
   }

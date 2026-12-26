@@ -3,6 +3,8 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, it } from "node:test";
 
+import { shadowRun } from "../src/land/shadow.mjs";
+import { summarizeShadow } from "../src/land/stats.mjs";
 import { assertStatus, devkit, isolatedEnv, landFixture } from "./helpers.mjs";
 
 const fixture = landFixture();
@@ -47,6 +49,7 @@ describe("devkit land stats", () => {
       rows.map((row) => row.worktree),
       ["feature", "feature"],
     );
+    assert.ok(rows.every((row) => !("shadow" in row)));
     const report = devkit(main, isolatedEnv(), "land", "stats", "--days", "14");
     assertStatus(report, 0);
     assert.match(report.stdout, /last 14 days: 2/);
@@ -397,6 +400,114 @@ Excluded: verification 1, benchmark 1. Use --purpose <name> to inspect another p
       attempts: [],
       estimates: { reused: 0, covered: 0, avoidedMs: null, groups: [] },
     });
+  });
+
+  it("bounds proposed labels and rejects inconsistent comparisons", () => {
+    const labels = Array.from({ length: 33 }, (_, i) => `test:${i}`);
+    const steps = ["private/path", "echo secret", "x".repeat(81), "test:0", ...labels];
+    const hit = { candidate: true, reason: "candidate", outcome: "passed" };
+    assert.deepEqual(shadowRun({ ...hit, steps, message: "private" }), {
+      ...hit,
+      steps: labels.slice(0, 32),
+    });
+    assert.equal(shadowRun({ ...hit, reason: "outside-pilot" }), null);
+    assert.equal(shadowRun({ ...hit, outcome: "private" }), null);
+  });
+
+  it("keeps candidate and non-candidate timings separate across retries", () => {
+    const report = summarizeShadow([
+      {
+        outcome: "landed",
+        checksMs: [100, 800],
+        shadow: [
+          { candidate: true, reason: "candidate", outcome: "passed" },
+          { candidate: false, reason: "outside-pilot", outcome: "passed" },
+        ],
+      },
+    ]);
+    assert.equal(report.candidateMs.mean, 100);
+    assert.equal(report.nonCandidateMs.mean, 800);
+    assert.equal(report.landedCandidates, 0);
+  });
+
+  it("pairs comparisons with runs and counts only the landed revision", () => {
+    const { main, land } = fixture();
+    const row = {
+      finished: Date.now(),
+      outcome: "landed",
+      mainMoved: true,
+      elapsedMs: 9000,
+      lockMs: 0,
+      selection: "configured",
+      checksMs: [1000, 2000],
+    };
+    const hit = { candidate: true, reason: "candidate", outcome: "passed", steps: ["test"] };
+    const miss = { candidate: false, reason: "outside-pilot", outcome: "passed" };
+    const unknown = { candidate: null, reason: "diff-unavailable", outcome: "passed" };
+    const rows = [
+      row,
+      { ...row, shadow: [hit, miss] },
+      { ...row, shadow: [miss, hit] },
+      { ...row, shadow: [unknown, { ...hit, outcome: "failed" }], outcome: "check" },
+      { ...row, shadow: [{ ...hit, reason: "private/path" }, miss] },
+      { ...row, shadow: [hit] },
+      { ...row, outcome: "check", shadow: [null, hit] },
+      ...["landed", "post-check", "fast-forward", "pre-commit"].map((outcome) => ({
+        ...row,
+        outcome,
+        shadow: [null, { ...hit, outcome: "failed" }],
+      })),
+      { ...row, shadow: [hit, hit], purpose: "benchmark" },
+      { ...row, shadow: [hit, hit], finished: row.finished - 20 * 86400000 },
+    ];
+    writeFileSync(
+      join(main, ".git", "devkit-land.jsonl"),
+      rows.map((r) => JSON.stringify(r)).join("\n"),
+    );
+    const report = land("stats", "--json");
+    assertStatus(report, 0);
+    const data = JSON.parse(report.stdout);
+    assert.equal(data.records, 11);
+    assert.equal(data.checks[0].durationMs.n, 22);
+    assert.deepEqual(data.shadow, {
+      compared: 6,
+      candidates: 3,
+      matchRate: 0.5,
+      inconclusive: 1,
+      landedCandidates: 1,
+      reasons: { candidate: 3, "outside-pilot": 3, "diff-unavailable": 1 },
+      passed: 2,
+      failed: 1,
+      candidateMs: { n: 3, mean: 5000 / 3, median: 2000, p90: 2000 },
+      nonCandidateMs: { n: 3, mean: 5000 / 3, median: 2000, p90: 2000 },
+    });
+    assert.deepEqual(data.metrics, []);
+    assert.equal(data.estimates.reused, 0);
+    const text = land("stats").stdout;
+    assert.match(text, /Candidates: 3 \(50\.0%\).*Landed candidates: 1/);
+    assert.match(text, /Candidate checks: 2 passed, 1 failed/);
+    assert.match(text, /Full check attempts \(non-candidates\): n=3/);
+  });
+
+  it("includes failed starts in full check attempt times", () => {
+    const { main, land } = fixture();
+    writeFileSync(
+      join(main, ".git", "devkit-land.jsonl"),
+      JSON.stringify({
+        finished: Date.now(),
+        outcome: "check",
+        mainMoved: false,
+        elapsedMs: 200,
+        selection: "configured",
+        lockMs: 0,
+        checksMs: [0],
+        shadow: [{ candidate: true, reason: "candidate", outcome: "failed", steps: ["test"] }],
+      }),
+    );
+    const result = land("stats");
+    assertStatus(result, 0);
+    assert.match(result.stdout, /Full check attempts \(candidates\): n=1, mean 0.000s/);
+    assert.match(result.stdout, /Candidate checks: 0 passed, 1 failed/);
   });
 
   it("limits the window by completion time and ignores damaged records", () => {

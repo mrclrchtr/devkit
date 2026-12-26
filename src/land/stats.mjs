@@ -13,6 +13,7 @@ import { plural } from "../text.mjs";
 import { capacityWait, estimates, median, printEstimates, seconds } from "./check-times.mjs";
 import { capacityMetric, checkMetric } from "./metrics.mjs";
 import { landWarning } from "./output.mjs";
+import { shadowRun } from "./shadow.mjs";
 
 export const USAGE = `Usage: devkit land stats [--days <n>] ${purposeOption} [--attempts] [--json]`;
 const HISTORY = "devkit-land.jsonl";
@@ -88,6 +89,20 @@ function history(common, days) {
     row.capacity = Array.isArray(row.capacity)
       ? row.capacity.map(capacityMetric).filter(Boolean)
       : [];
+    // Never compact the array: each slot belongs to the same index in checksMs.
+    row.shadow =
+      row.selection === "configured" &&
+      Array.isArray(row.shadow) &&
+      row.shadow.length === row.checksMs.length
+        ? row.shadow.map(shadowRun)
+        : [];
+    // Only the last check can fail. A guarded failure can also surface as main-moved.
+    for (const [i, run] of row.shadow.entries()) {
+      const last = i === row.shadow.length - 1;
+      if (last && row.outcome === "main-moved") continue;
+      const expected = last && row.outcome === "check" ? "failed" : "passed";
+      if (run?.outcome !== expected) row.shadow[i] = null;
+    }
     entries.push(row);
   }
   if (skipped)
@@ -109,23 +124,22 @@ function elapsed(rows) {
   return distribution(Array.from(rows, (row) => row.elapsedMs));
 }
 
+function countBy(records, key) {
+  return Object.fromEntries(
+    Array.from(Map.groupBy(records, key), ([name, group]) => [name, group.length]),
+  );
+}
+
 function metricKind([kind, records]) {
   const executed = records.filter(
     ({ metric }) => !metric.reused && metric.outcome !== "not-started",
   );
-  const countBy = (field) =>
-    Object.fromEntries(
-      Array.from(
-        Map.groupBy(records, ({ metric }) => metric[field]),
-        ([key, items]) => [key, items.length],
-      ),
-    );
   return {
     kind,
     reused: records.filter(({ metric }) => metric.reused).length,
     executedMs: distribution(executed.map(({ metric }) => metric.durationMs)),
-    outcomes: kind === "legacy" ? null : countBy("outcome"),
-    reasons: kind === "legacy" ? null : countBy("reason"),
+    outcomes: kind === "legacy" ? null : countBy(records, ({ metric }) => metric.outcome),
+    reasons: kind === "legacy" ? null : countBy(records, ({ metric }) => metric.reason),
   };
 }
 
@@ -134,6 +148,29 @@ function metricGroup([name, group]) {
   const attempts = new Set(group.map(({ row }) => row));
   const kinds = Map.groupBy(group, ({ metric }) => metric.kind ?? "legacy");
   return { name, elapsedMs: elapsed(attempts), kinds: Array.from(kinds, metricKind) };
+}
+
+export function summarizeShadow(entries) {
+  const runs = entries.flatMap((row) =>
+    row.shadow.flatMap((run, i) => (run ? [{ ...run, durationMs: row.checksMs[i] }] : [])),
+  );
+  if (!runs.length) return;
+  const candidates = runs.filter((run) => run.candidate);
+  const negatives = runs.filter((run) => run.candidate === false);
+  const compared = candidates.length + negatives.length;
+  const last = entries.filter((row) => row.outcome === "landed" && row.shadow.at(-1)?.candidate);
+  return {
+    compared,
+    candidates: candidates.length,
+    matchRate: compared ? candidates.length / compared : null,
+    inconclusive: runs.length - compared,
+    landedCandidates: last.length,
+    reasons: countBy(runs, (run) => run.reason),
+    passed: candidates.filter((run) => run.outcome === "passed").length,
+    failed: candidates.filter((run) => run.outcome === "failed").length,
+    candidateMs: distribution(candidates.map((run) => run.durationMs)),
+    nonCandidateMs: distribution(negatives.map((run) => run.durationMs)),
+  };
 }
 
 function summarize(entries, attempts) {
@@ -166,6 +203,7 @@ function summarize(entries, attempts) {
     ),
     worktrees,
     checks,
+    shadow: summarizeShadow(entries),
     metrics: Array.from(
       Map.groupBy(reports, ({ metric }) => metric.name),
       metricGroup,
@@ -219,6 +257,18 @@ function print(report, log) {
   }
   for (const { selection, durationMs } of report.checks) {
     log(timing(`Check (${selection})`, durationMs));
+  }
+  const { shadow } = report;
+  if (shadow) {
+    const rate = shadow.matchRate === null ? "n/a" : `${(100 * shadow.matchRate).toFixed(1)}%`;
+    log(`Shadow comparison: ${shadow.compared} compared · ${shadow.inconclusive} inconclusive`);
+    log(
+      `  Candidates: ${shadow.candidates} (${rate}) · No candidate: ${shadow.nonCandidateMs.n} · Landed candidates: ${shadow.landedCandidates}`,
+    );
+    log(`  Candidate checks: ${shadow.passed} passed, ${shadow.failed} failed`);
+    log(`  Reasons: ${formatCounts(shadow.reasons)}`);
+    log(timing("  Full check attempts (candidates)", shadow.candidateMs));
+    log(timing("  Full check attempts (non-candidates)", shadow.nonCandidateMs));
   }
   for (const { name, kinds, elapsedMs } of report.metrics) {
     for (const { kind, reused, executedMs, outcomes, reasons } of kinds) {

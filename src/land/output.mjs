@@ -52,6 +52,7 @@ const warningAdvice = {
     "Metrics unavailable or cleanup failed. Check file permissions and report size.",
   "progress-unavailable": "Cannot create progress file. Check Git directory permissions.",
   "progress-cleanup": "Cannot remove progress file. Inspect the Git common directory.",
+  "shadow-unavailable": "Shadow comparison failed. Follow the Git instructions in comparisons.",
   "history-unavailable": "Cannot save history. Check Git directory permissions and free space.",
   "revert-preview":
     "Preview only. If main is ahead, rebasing can change the result. Land checks again.",

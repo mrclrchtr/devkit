@@ -160,6 +160,10 @@ uncertain comparisons do not qualify. Like the configured check, the pilot
 settings come from the start of the invocation, even on a retry. The names are labels, not commands or verified coverage.
 A new reader on the base can invalidate the shortcut even on a match.
 
+If Git cannot compare the revisions, the `shadow-unavailable` warning in
+machine output includes a `comparisons` array with recovery guidance for each
+failed comparison and its original revisions when available. They are not saved to local history.
+
 The check and its failure behavior never change. An override after `--`
 and `--dry-run` do not participate. Remove the settings to stop reporting.
 
@@ -720,6 +724,29 @@ can leave missing data; recording failures only warn. Stats skips malformed
 records with a warning. History stays local until you remove the file;
 it never decides whether a check runs.
 
+### Shadow statistics
+
+With the [shadow comparison](#shadow-comparison) enabled, each real configured
+check records its comparison and actual check outcome (`passed` or `failed`).
+The optional `shadow` array in local history follows `checksMs` in run order,
+including retries. Each entry contains `candidate`, `reason`, `outcome` and,
+for matches, the first 32 distinct proposed step labels matching
+`^[A-Za-z0-9:._-]{1,80}$`. These are labels only. The comparison stores no
+paths, commands, Git output, raw errors or environment values.
+
+A single qualifying edit is a match (`candidate: true`). A different path,
+a configuration change, a change other than one regular edit or a negative
+ancestry test is a non-match (`false`). Git errors are inconclusive (`null`).
+Only matches and non-matches enter the match rate. Missing or invalid entries
+contribute nothing, not even a non-match. If array lengths differ, stats
+ignores the whole comparison array without dropping the attempt.
+
+A retry counts as another run. Only a match on the final run of a successful
+landing counts as a landed candidate. For example, a match followed by a
+non-match and a successful landing counts as one match in two runs and zero
+landed candidates. Times measure **full check attempts**, including setup, failures to start
+the command and failed runs, not potential savings. A match proves neither safe omission nor actual reuse.
+
 ### Land stats JSON
 
 Use `devkit land stats --json --purpose benchmark --days 7 --attempts` to
@@ -744,6 +771,11 @@ and the other three values are null.
   counts can sum to less than that total.
 - `checks` groups the `durationMs` distribution by `selection` (`configured`
   or `override`). Each retry contributes another check run.
+- `shadow` appears only with valid shadow records. It reports `compared`,
+  `candidates`, `matchRate` (fraction or null without comparisons),
+  `inconclusive`, `landedCandidates`, and `reasons` (counts across all recorded
+  comparisons). `passed` and `failed` count candidate checks only.
+  `candidateMs` and `nonCandidateMs` are full check attempt duration distributions.
 - Each entry in `metrics` has a `name`, an `elapsedMs` distribution counting
   each matching attempt once across retries and kinds, and a `kinds` array.
   Each kind reports `kind` (`step`, `total` or `legacy`), a `reused` count,

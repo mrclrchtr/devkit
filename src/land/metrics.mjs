@@ -4,10 +4,12 @@ import { join } from "node:path";
 
 import { landWarning } from "./output.mjs";
 
+export const metricName = (name) =>
+  typeof name === "string" && /^[A-Za-z0-9:._-]{1,80}$/.test(name);
+
 export function isMetric(value) {
   return (
-    typeof value?.name === "string" &&
-    /^[A-Za-z0-9:._-]{1,80}$/.test(value.name) &&
+    metricName(value?.name) &&
     Number.isSafeInteger(value.durationMs) &&
     value.durationMs >= 0 &&
     typeof value.reused === "boolean"

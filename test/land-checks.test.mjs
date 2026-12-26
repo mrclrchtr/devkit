@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
-import { chmodSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, it } from "node:test";
 
-import { assertStatus, landFixture, standIn } from "./helpers.mjs";
+import { assertStatus, landEvents, landFixture, standIn } from "./helpers.mjs";
 
 const fixture = landFixture();
 
@@ -22,11 +22,19 @@ describe("devkit land checks", () => {
     assert.match(result.stdout, /only "a.txt" changed; would omit \["suite"\]/);
     assert.match(result.stdout, /→ check: exit 7/);
     assert.equal(head(main), before);
+    const history = join(main, ".git", "devkit-land.jsonl");
+    const raw = readFileSync(history, "utf8");
+    assert.deepEqual(JSON.parse(raw).shadow, [
+      { candidate: true, reason: "candidate", steps: ["suite"], outcome: "failed" },
+    ]);
+    assert.doesNotMatch(raw, /a\.txt|exit 7/);
 
     commit(feature, "other.txt", "mixed");
     const plan = land("--expect", "2", "--plan");
     assertStatus(plan, 0);
     assert.match(plan.stdout, /not a single regular file edit; no candidate/);
+    assertStatus(land("--expect", "2", "--dry-run"), 0);
+    assert.equal(readFileSync(history, "utf8"), raw);
     assert.equal(head(main), before);
   });
 
@@ -63,6 +71,46 @@ describe("devkit land checks", () => {
     assert.equal(head(main), before);
   });
 
+  for (const format of ["--json", "--jsonl"]) {
+    it(`keeps Git failures out of the match rate and reports both revisions across retries with ${format}`, () => {
+      const { main, feature, commit, git, land, head } = fixture();
+      const move = `test -e ${main}/b.txt || { echo b > ${main}/b.txt && git -C ${main} add b.txt && git -C ${main} commit -q --no-verify -m 'feat: b'; }`;
+      commit(
+        main,
+        "devkit.toml",
+        `[land]\ncheck = "${move}"\nshadow-path = "a.txt"\nshadow-steps = ["suite"]\n`,
+      );
+      git(feature, "rebase", "main");
+      const bin = join(main, "..", "bin");
+      const ancestry = `merge-base --is-ancestor ${head(main)} ${head(feature)}`;
+      standIn(bin, "git", [
+        `if [ "$*" = "${ancestry}" ]; then exit 128; fi`,
+        'if [ "$1 $2" = "diff --raw" ]; then exit 128; fi',
+        'PATH=${PATH#*:} exec git "$@"',
+      ]);
+      const env = { PATH: `${bin}:${process.env.PATH}` };
+      const plan = land({ env }, "--plan");
+      assertStatus(plan, 0);
+      assert.ok(plan.stdout.includes(ancestry));
+      const { rows, result } = landEvents(land({ env }, format), "landed", format === "--jsonl");
+      const warnings =
+        format === "--json" ? result.warnings : rows.filter((row) => row.type === "warning");
+      const warning = warnings.find((w) => w.code === "shadow-unavailable");
+      assert.match(warning.message, /Land result unchanged/);
+      assert.ok(warning.comparisons[0].includes(ancestry));
+      assert.ok(
+        warning.comparisons[1].includes(
+          `git diff ${git(main, "rev-parse", "HEAD^")} ${head(main)}`,
+        ),
+      );
+      assert.equal(head(main), head(feature));
+      const { shadow } = JSON.parse(land("stats", "--json").stdout);
+      assert.equal(shadow.matchRate, null);
+      assert.equal(shadow.inconclusive, 2);
+      assert.equal(shadow.landedCandidates, 0);
+    });
+  }
+
   it("compares the new base and tip again on retry", () => {
     const { main, feature, commit, git, land, head } = fixture();
     const move = `test -e ${main}/b.txt || { echo b > ${main}/b.txt && git -C ${main} add b.txt && git -C ${main} commit -q --no-verify -m 'feat: b'; }`;
@@ -80,6 +128,10 @@ describe("devkit land checks", () => {
     assert.equal(reports.length, 2);
     assert.ok(reports[0].includes(first + ".."));
     assert.ok(reports[1].includes(second + ".." + head(main).slice(0, 8)));
+    const { shadow } = JSON.parse(land("stats", "--json").stdout);
+    assert.equal(shadow.candidates, 2);
+    assert.equal(shadow.passed, 2);
+    assert.equal(shadow.landedCandidates, 1);
   });
 
   it("rejects messages the repository's commit-msg hook rejects", () => {
