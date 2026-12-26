@@ -1,5 +1,25 @@
 # Changelog
 
+## [5.3.0](https://github.com/mrclrchtr/devkit/compare/v5.2.0...v5.3.0) (2026-12-26)
+
+You can now compare full check times for shadow matches and non-matches, and CI watches stop early when GitHub cannot find the commit.
+
+**Hook Baseline:** `pkl-v2.3.3` at release time. [Check for newer releases](https://github.com/mrclrchtr/devkit/blob/main/pkl/CHANGELOG.md).
+
+### devkit land
+
+- With shadow comparison enabled, `devkit land stats` reports the match rate, how often matching checks passed or failed, and how long full checks took for matches and non-matches. Each retry counts separately. No checks are skipped. [#113](https://github.com/mrclrchtr/devkit/issues/113)
+- When Git cannot compare revisions, the `shadow-unavailable` warning in machine output explains how to recover from each failed comparison.
+
+### GitHub
+
+- `devkit github run watch` tells you to push the commit or select a pushed commit with `--commit` when GitHub cannot find it. If the commit exists but Actions has not created a run yet, the watch keeps waiting.
+- The [GitHub guide](https://github.com/mrclrchtr/devkit/blob/main/docs/reference/github.md#inspect-a-blocker-chain) shows how to inspect two levels of cross-repository issue blockers in one query and distinguish open blockers from work in progress. [#130](https://github.com/mrclrchtr/devkit/issues/130)
+
+### Local capacity
+
+- For optional foreground reservations, use Pitchfork 2.40.0 or later instead of a custom build. The setup guide recommends one global mise pin so projects and worktrees share the same CPU budget.
+
 ## [5.2.0](https://github.com/mrclrchtr/devkit/compare/v5.1.0...v5.2.0) (2026-12-26)
 
 Land makes it easier to diagnose check timeouts, locate Vitest failures, and compare landing attempts.
