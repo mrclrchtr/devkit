@@ -1,5 +1,21 @@
 # Changelog
 
+## [5.2.0](https://github.com/mrclrchtr/devkit/compare/v5.1.0...v5.2.0) (2026-12-26)
+
+Land makes it easier to diagnose check timeouts, locate Vitest failures, and compare landing attempts.
+
+**Hook Baseline:** `pkl-v2.3.3` at release time. [Check for newer releases](https://github.com/mrclrchtr/devkit/blob/main/pkl/CHANGELOG.md).
+
+### devkit land
+
+- Check timeouts now show the time limit and elapsed time. With hk JSONL enabled, Land also lists observed steps still running and their elapsed times. Compact timeout output omits failure excerpts and replay commands but keeps the log path. ([#182](https://github.com/mrclrchtr/devkit/issues/182))
+- Add `--reporter=@mrclrchtr/devkit/vitest` alongside your existing Vitest reporters to locate failures by file and test position without exposing test titles or exception messages. ([#175](https://github.com/mrclrchtr/devkit/issues/175))
+- Use `devkit land stats --json` to compare filtered attempts in scripts without parsing terminal output or reading private history files. ([#157](https://github.com/mrclrchtr/devkit/issues/157))
+
+### setup-devkit
+
+- The setup skill now recommends running worktree startup checks in sequence, with automatic stashing and overwriting ignored files disabled during the merge. ([#180](https://github.com/mrclrchtr/devkit/issues/180))
+
 ## [5.1.0](https://github.com/mrclrchtr/devkit/compare/v5.0.0...v5.1.0) (2026-12-22)
 
 Preview reversals before landing, follow worktree and CI progress live, and keep benchmarks out of verification statistics.
