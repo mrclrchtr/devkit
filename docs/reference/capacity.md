@@ -10,8 +10,9 @@ and projects even outside Land.
 
 1. Upgrade Devkit **before** adding the [configuration](configuration.md).
    Older versions reject unknown tables, including in release commits.
-2. Pin a Pitchfork build with [foreground reservations](https://github.com/jdx/pitchfork/pull/1269)
-   in the participating project. It is not part of the Standard Stack.
+2. Pin [Pitchfork 2.40.0](https://github.com/jdx/pitchfork/releases/tag/v2.40.0)
+   or later in the participating project for foreground reservations.
+   Pitchfork is not part of the Standard Stack.
    Use the same supervisor for every participating session of one user on
    one machine. Different Pitchfork state directories mean different budgets.
 3. Set a positive CPU budget in the user's Pitchfork configuration. Devkit

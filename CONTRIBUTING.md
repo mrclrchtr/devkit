@@ -14,9 +14,8 @@ node --test                    # or: bun test
 hk check --all                 # all CI checks except the commit check and the online workflow audit
 ```
 
-For local full checks, put a Pitchfork build with [foreground reservations](https://github.com/jdx/pitchfork/commit/027692308f84a9385d4e5b11c1872c827ba60b60)
-on `PATH`. The 2.39.0 release predates that commit, so use a local build
-until a release includes it. [Configure a positive Pitchfork CPU
+For local full checks, put [Pitchfork 2.40.0](https://github.com/jdx/pitchfork/releases/tag/v2.40.0)
+or later on `PATH`. [Configure a positive Pitchfork CPU
 budget](docs/reference/capacity.md#opt-in) and verify it with
 `node bin/devkit.mjs capacity status`. An uncached Node suite requests
 8 units and Bun requests 2. A budget of 10 lets them run together but
