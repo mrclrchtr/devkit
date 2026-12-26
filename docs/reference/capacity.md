@@ -10,11 +10,12 @@ and projects even outside Land.
 
 1. Upgrade Devkit **before** adding the [configuration](configuration.md).
    Older versions reject unknown tables, including in release commits.
-2. Pin [Pitchfork 2.40.0](https://github.com/jdx/pitchfork/releases/tag/v2.40.0)
-   or later in the participating project for foreground reservations.
-   Pitchfork is not part of the Standard Stack.
-   Use the same supervisor for every participating session of one user on
-   one machine. Different Pitchfork state directories mean different budgets.
+2. Foreground reservations require [Pitchfork 2.40.0](https://github.com/jdx/pitchfork/releases/tag/v2.40.0)
+   or later. Pin one version globally with mise (for example,
+   `mise use -g --pin pitchfork@2.41.0`) rather than in each project.
+   All participating projects and worktrees for the same user on one machine
+   should share one supervisor. Different Pitchfork state directories mean
+   different budgets. Pitchfork is not part of the Standard Stack.
 3. Set a positive CPU budget in the user's Pitchfork configuration. Devkit
    never changes it. Example for the Octalog pilot machine:
 
