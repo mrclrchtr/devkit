@@ -8,6 +8,63 @@ Issues and specs for this repo live as GitHub issues. Use `gh` directly except w
 - **Count open blockers**: `gh api repos/<owner>/<repo>/issues/<n> --jq .issue_dependencies_summary.blocked_by` (open blockers only; 0 means startable). `gh issue view <n> --json blockedBy` also lists closed blockers, so filter it: `--jq '[.blockedBy.nodes[] | select(.state == "OPEN")] | length'`.
 - **Claim**: before starting work on an issue, `gh issue edit <number> --add-label claimed --add-assignee @me`. When it serves a consumer, link the consumer's adoption issue as in [Consumer adoption](#consumer-adoption); confirm with `gh issue view` that a number the issue names is that issue.
 
+## Inspect a blocker chain
+
+For cross-repository planning, set the three inputs below. This read-only query follows only GitHub’s native `blockedBy` links, not mentions or suggested ordering. It shows up to ten blockers per issue for two levels, repeating shared blockers under each parent.
+
+```sh
+gh api graphql -f owner=mrclrchtr -f repo=octalog-next -F number=1332 -f query='
+  query($owner: String!, $repo: String!, $number: Int!) {
+    repository(owner: $owner, name: $repo) {
+      issue(number: $number) {
+        ...Row
+        blockedBy(first: 10) {
+          pageInfo { hasNextPage }
+          nodes {
+            ...Row
+            blockedBy(first: 10) { pageInfo { hasNextPage } nodes { ...Row } }
+          }
+        }
+      }
+    }
+  }
+  fragment Row on Issue {
+    repository { nameWithOwner }
+    number title state
+    status { name category { key } }
+    issueDependenciesSummary { blockedBy totalBlockedBy }
+    labels(first: 10) { nodes { name } pageInfo { hasNextPage } }
+  }' --jq '
+  def claim:
+    if any(.labels.nodes[]?; .name == "claimed") then "claimed"
+    elif .labels.pageInfo.hasNextPage == false and .labels.nodes != null and all(.labels.nodes[]?; .name != null) then "-"
+    else "claim?" end;
+  def tree($depth):
+    if .repository.nameWithOwner == null or .number == null then "INCOMPLETE: missing issue"
+    else
+      .issueDependenciesSummary as $s | .blockedBy as $b |
+      ([("  " * $depth) + .repository.nameWithOwner + "#" + (.number | tostring),
+       .state, (.status.name // "?"), (.status.category.key // "?"), claim,
+       "\($s.blockedBy // "?")/\($s.totalBlockedBy // "?")",
+       (if $s.blockedBy == null or $s.totalBlockedBy == null or $s.blockedBy > $s.totalBlockedBy then "CHECK"
+        elif $depth == 2 then (if $s.totalBlockedBy > 0 then "depth limit" else "-" end)
+        elif ([$b.nodes[]? | select(.state == "OPEN")] | length) > $s.blockedBy or
+             ([$b.nodes[]? | select(.state == "CLOSED")] | length) > ($s.totalBlockedBy - $s.blockedBy) then "CHECK"
+        elif $b.pageInfo.hasNextPage != false or $b.nodes == null or any($b.nodes[]?; .state == null) then "incomplete"
+        elif ($b.nodes | length) != $s.totalBlockedBy then "CHECK"
+        else "-" end), .title] | @tsv),
+      ($b.nodes[]? | tree($depth + 1))
+    end;
+  if (.errors | length) > 0 then "INCOMPLETE: GraphQL errors"
+  else .data.repository.issue | tree(0) end'
+```
+
+Read each row as issue, state, status, category, claim, **open/total direct blockers**, list check and title. `0/1` means the only blocker is closed. Zero open blockers says nothing about work in progress: `started` is the planning category; `claimed` is the separate work reservation. `?` means unknown. A local commit mention does not prove completion.
+
+On an API error or `CHECK`, verify access and counts before relying on the result. `incomplete` flags missing or paginated entries, not a zero count. For a longer chain, rerun from the issue at the depth limit. For a wider list, increase `first` on the affected connection or [page through it](https://docs.github.com/en/graphql/guides/using-pagination-in-the-graphql-api).
+
+**Compare with separate lookups:** Run without `--jq` and measure JSON bytes with `tr -d '\n' | wc -c`. For each distinct issue, repeat with just `...Row` inside `issue`, adding `blockedBy(first: 10) { pageInfo { hasNextPage } nodes { repository { nameWithOwner } number } }` for expanded issues. Compare rows and parent-child links by full issue reference, then sum calls and bytes. The example returned the same ten issues and links in one call (3,931 bytes) instead of ten (4,845 bytes), excluding trailing newlines. Shared branches can increase response size.
+
 ## Creating issues
 
 Infer the repo from `git remote -v`; `gh` does this automatically when run inside a clone.
