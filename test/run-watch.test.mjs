@@ -32,11 +32,12 @@ const found = (...runs) =>
  * fails like a GitHub server error, a missing queue answers 404. The failed
  * job 70 logs an error. Every `gh api` path is logged to `calls.log`.
  */
-function fixture({ search = [], runs = [] }) {
+function fixture({ search = [], runs = [], commit = ["{}"] }) {
   const root = temporaryDirectory("devkit-run-watch-test-");
   const tools = join(root, "bin");
   writeFileSync(join(root, "search.queue"), search.map((line) => `${line}\n`).join(""));
   writeFileSync(join(root, "run.queue"), runs.map((line) => `${line}\n`).join(""));
+  writeFileSync(join(root, "commit.queue"), commit.map((line) => `${line}\n`).join(""));
   standIn(tools, "gh", [
     `root="${root}"`,
     'path=$2; [ "$2" = --allow-escape-sequences ] && path=$3',
@@ -55,6 +56,7 @@ function fixture({ search = [], runs = [] }) {
     "}",
     'case "$path" in',
     "  view) answer repo ;;",
+    "  */git/commits/*) answer commit ;;",
     "  */runs\\?head_sha=*) answer search ;;",
     "  */actions/runs/7) answer run ;;",
     `  */jobs\\?per_page=100) echo '{"jobs":[{"id":70,"name":"test","conclusion":"failure","steps":[]}]}' ;;`,
@@ -153,7 +155,11 @@ describe("run watch --jsonl", () => {
       url: URL,
       attempt: 2,
     });
-    assert.equal(calls().length, 12);
+    assert.deepEqual(
+      calls().filter((path) => path.includes("/git/commits/")),
+      [`repos/owner/repo/git/commits/${sha}`],
+    );
+    assert.equal(calls().length, 13);
   });
 
   it("distinguishes a cancelled run from a pending run without fetching logs", () => {
@@ -335,9 +341,26 @@ describe("run watch --jsonl", () => {
 });
 
 describe("run watch", () => {
+  it("stops after the first empty search when GitHub cannot find the commit", () => {
+    const { watch, sha, calls } = fixture({
+      search: [found(), found(run("completed", "success"))],
+      commit: [],
+    });
+
+    const lines = events(watch("--commit", sha, "--jsonl"), 1);
+
+    assert.equal(lines.at(-1).code, "commit-not-found");
+    assert.match(lines.at(-1).message, /owner\/repo.*Push it first/);
+    assert.deepEqual(calls(), [
+      `repos/owner/repo/actions/workflows/ci.yml/runs?head_sha=${sha}&per_page=1`,
+      `repos/owner/repo/git/commits/${sha}`,
+    ]);
+  });
+
   it("waits for the run of HEAD through GitHub errors and prints only its result", () => {
     const { sha, calls, watch } = fixture({
-      search: [found(), 502, found(run("in_progress"))],
+      search: [found(), 502, found(), found(run("in_progress"))],
+      commit: [502, "{}"],
       runs: [502, run("in_progress"), run("completed", "success")],
     });
 
@@ -349,7 +372,7 @@ describe("run watch", () => {
       calls()[0],
       `repos/owner/repo/actions/workflows/ci.yml/runs?head_sha=${sha}&per_page=1`,
     );
-    assert.equal(calls().length, 6);
+    assert.equal(calls().length, 9);
   });
 
   it("prints the Run Failures after the result of a failed run", () => {

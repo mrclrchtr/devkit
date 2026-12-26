@@ -81,10 +81,11 @@ function transientFailure(error) {
 }
 
 /** `{ answer }` with the JSON of a GitHub REST GET, or `{ failure }` when GitHub fails transiently. */
-function poll(path) {
+function poll(path, { allowMissing = false } = {}) {
   try {
     return { answer: ghJson(["api", path], { retries: 1 }) };
   } catch (error) {
+    if (allowMissing && /\(HTTP 404\)/.test(error.message)) return { answer: null };
     const failure = transientFailure(error);
     if (failure) return { failure };
     throw Object.assign(error, { watchCode: "github-error" });
@@ -197,6 +198,7 @@ async function watch(options, repo, sha, log) {
   if (report && sha) await event({ type: "search", workflow: options.workflow, sha });
   let run;
   let refreshFailed;
+  let commitConfirmed = false;
   for (;;) {
     const id = run?.id ?? options.runId;
     const { answer, failure } = poll(id ? `repos/${repo}/actions/runs/${id}` : search);
@@ -221,7 +223,20 @@ async function watch(options, repo, sha, log) {
       if (failure) refreshFailed = true;
       break;
     }
-    if (report) await report(run, failure);
+    let retryFailure = failure;
+    // A pushed commit can be visible before Actions creates its run.
+    if (!run && !failure && !commitConfirmed) {
+      const commit = poll(`repos/${repo}/git/commits/${sha}`, { allowMissing: true });
+      if (commit.answer === null) {
+        throw watchError(
+          "commit-not-found",
+          `Commit ${shortSha} not found in ${repo}. Push it first or watch a pushed commit with --commit.`,
+        );
+      }
+      commitConfirmed = !commit.failure;
+      retryFailure = commit.failure;
+    }
+    if (report) await report(run, retryFailure);
     sleep(options.interval);
   }
   const completed = run.status === "completed";

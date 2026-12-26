@@ -190,7 +190,9 @@ devkit github run watch [<run-id> | --commit <sha>] [--workflow <file>] [--inter
 - **Run.** Without `<run-id>` it waits for the newest run of the workflow
   `--workflow` (default `ci.yml`) for the commit `--commit` (default `HEAD`),
   until one appears after a push; the newest, because a retry by
-  `workflow_dispatch` runs the same commit again.
+  `workflow_dispatch` runs the same commit again. Before waiting after an
+  empty search, it checks the commit on GitHub. If GitHub cannot find it,
+  the watch exits 1 immediately.
 - **Waiting.** It reads the run's status every `--interval` seconds (default
   30) and prints nothing meanwhile unless you pass `--jsonl`. It waits through transient GitHub errors
   such as HTTP 502, where `gh run watch --exit-status` exits 1 while the run
@@ -241,7 +243,8 @@ types in v1. Neither stream carries prose.
 
 Use `code` for decisions, not the diagnostic message, which can include
 untrusted tool output. Codes are `invalid-options` (including both formats
-together), `repository-error`, `unknown-commit`, `github-error` (permanent),
+together), `repository-error`, `unknown-commit` (local), `commit-not-found` (GitHub),
+`github-error` (permanent),
 `github-unavailable` (no run observed and the last request failed transiently
 at the deadline), `run-not-found` (empty search at the deadline) and
 `watch-failed` (unexpected error).
