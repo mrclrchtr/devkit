@@ -3,6 +3,12 @@
   "extends": ["github>mrclrchtr/devkit"],
   "packageRules": [
     {
+      "matchManagers": ["npm"],
+      "matchDepNames": ["renovate"],
+      "groupName": null,
+      "schedule": ["* 0-5 * * 1"]
+    },
+    {
       "groupName": "terraform",
       "separateMajorMinor": false,
       "matchDepNames": ["opentofu", "opentofu/opentofu"]
