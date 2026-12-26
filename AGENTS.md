@@ -1,7 +1,13 @@
 ## Workflow
 
-- Work in a numbered worktree (`node bin/devkit.mjs worktree add`). In an existing one, run `git merge --ff-only main` before reading code, so analysis sees the current `main`.
-- Find checkouts with `node bin/devkit.mjs worktree list` and inspect the current one with `node bin/devkit.mjs status`. If installation fails, fix the cause and run `node bin/devkit.mjs worktree setup` in the new worktree. If dependencies are missing, run the original checkout's `bin/devkit.mjs` by absolute path from there.
+- Work in a numbered worktree. Find one with `node bin/devkit.mjs worktree list` or create one with `node bin/devkit.mjs worktree add`. If installation fails, fix the cause and run `node bin/devkit.mjs worktree setup` in the new worktree. If dependencies are missing, run the original checkout's `bin/devkit.mjs` by absolute path from there.
+- In an existing numbered worktree, run this as one command before reading code. Wait for it to finish before running other Git commands in that worktree. On failure, stop and report the error.
+
+  ```sh
+  git status --short --branch &&
+    git merge --ff-only --no-autostash --no-overwrite-ignore main &&
+    node bin/devkit.mjs status
+  ```
 - For formatting and lint fixes, run `hk fix <changed files...>`.
 - When writing tests, check [test/helpers.mjs](test/helpers.mjs) for reusable fixtures and assertions before adding helpers. See [Tests](CODING_STANDARDS.md#tests) for fixture and regression requirements.
 - Before changing `pkl/`, see [Comments and documents](CODING_STANDARDS.md#comments-and-documents) for the Hook Baseline version rule.
