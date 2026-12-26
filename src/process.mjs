@@ -55,6 +55,8 @@ export async function runProcess(command, args, options) {
       () => {
         timedOut = true;
         stop("SIGTERM");
+        // Sample before processing cancellation output or waiting for cleanup.
+        if (!interrupted) options.onTimeout?.();
       },
       Math.min(timeoutMs, MAX_DELAY_MS),
     );

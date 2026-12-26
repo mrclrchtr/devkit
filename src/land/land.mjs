@@ -93,10 +93,11 @@ import {
   fastForward,
   MainMovedError,
 } from "./fast-forward.mjs";
+import { hkActivity } from "./hk-activity.mjs";
 import { hostSnapshot, loadSampler } from "./host-snapshot.mjs";
 import { acquireLandLock } from "./lock.mjs";
 import { collectMetrics, openMetrics, startRound } from "./metrics.mjs";
-import { landOutput } from "./output.mjs";
+import { landOutput, timeoutLines } from "./output.mjs";
 import { closeLandProgress, openLandProgress, relayLandProgress } from "./progress.mjs";
 import { rebase } from "./rebase.mjs";
 import { undoneBaseCommits } from "./revert-guard.mjs";
@@ -358,6 +359,7 @@ async function runPreCommit(timeout, log, env, root) {
 
 function checkDiagnosis(args, { checked, mainBase, cwd }, contextLines) {
   const lines = [`Checked HEAD: ${checked}`, `Main base: ${mainBase}`, ...contextLines];
+  if (!args) return lines;
   // A diagnostic must not replace the original failure if Git cannot start.
   const directory = runGit(["rev-parse", "--sq-quote", cwd]);
   const command = runGit(["rev-parse", "--sq-quote", ...args]);
@@ -386,17 +388,37 @@ async function runCheck({ check, compact, timeout, metrics, reporter }, context,
   const timer = load ? setInterval(load.sample, 5_000).unref() : undefined;
   const relay = progress ? setInterval(() => relayLandProgress(progress), 100).unref() : undefined;
   const evidence = checkEvidence(context.common, env, compact, reporter);
+  const activity = hkActivity(check);
+  const budgetMs = timeout * 60_000;
+  let timing;
   let result;
   let summary;
   try {
+    const start = performance.now();
     result = await runStep(check[0], check.slice(1), {
       shell,
-      timeoutMs: timeout * 60_000,
+      timeoutMs: budgetMs,
       stdin: "inherit",
       env,
-      onOutput: evidence.output,
+      onOutput(target, chunk) {
+        if (target === process.stdout && !timing) activity?.write(chunk);
+        evidence.output(target, chunk);
+      },
+      onTimeout() {
+        const now = performance.now();
+        timing = {
+          budgetMs,
+          elapsedMs: Math.round(now - start),
+          activeSteps: activity?.snapshot(now) ?? null,
+        };
+      },
       streamLogs: reporter?.logs,
     });
+    // Both signals can arrive during cleanup. Only the first stop caused it.
+    if (result.timedOut && result.interrupted) {
+      if (timing) result.interrupted = null;
+      else result.timedOut = false;
+    }
   } finally {
     summary = evidence.finish(result);
     clearInterval(timer);
@@ -408,23 +430,25 @@ async function runCheck({ check, compact, timeout, metrics, reporter }, context,
     if (reporter) {
       const code = result.error
         ? "check-start"
-        : result.timedOut
+        : timing
           ? "check-timeout"
           : stopped
             ? "check-interrupted"
             : "check-failed";
       throw Object.assign(new Error(code), {
-        failure: { code, exitCode: result.status, signal: result.signal, ...summary },
+        failure: { code, exitCode: result.status, signal: result.signal, ...summary, ...timing },
       });
     }
     const headline = result.error
       ? `Check could not start: ${result.error.message}; ${MAIN} unchanged.`
       : stopped
-        ? `Check stopped: ${stopped}; ${MAIN} unchanged. ${result.timedOut ? TIMEOUT_ADVICE : "Run land again."}`
+        ? `Check stopped: ${stopped}; ${MAIN} unchanged. ${timing ? TIMEOUT_ADVICE : "Run land again."}`
         : `Check failed (exit ${result.status ?? result.signal}); ${MAIN} unchanged.`;
     const snapshot = result.error || result.interrupted ? [] : hostSnapshot(load);
     const args = shell ? ["/bin/sh", "-c", check[0]] : check;
-    const diagnosis = checkDiagnosis(args, context, [...snapshot, ...summary]);
+    const lines = [...snapshot, ...summary];
+    if (timing) lines.unshift(...timeoutLines(timing));
+    const diagnosis = checkDiagnosis(timing && compact ? undefined : args, context, lines);
     throw new Error([headline, ...diagnosis].join("\n  "));
   }
 }

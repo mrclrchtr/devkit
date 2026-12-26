@@ -69,6 +69,14 @@ const warningAdvice = {
   "breaking-across-units": "Review breaking changes across Release Units.",
 };
 
+export function timeoutLines({ budgetMs, elapsedMs, activeSteps }) {
+  const steps = activeSteps?.map((step) => `${step.name} (${step.elapsedMs} ms)`).join(", ");
+  return [
+    `Check elapsed: ${elapsedMs} ms (budget: ${budgetMs} ms).`,
+    `Active hk steps: ${steps === undefined ? "unavailable" : steps || "none observed"}.`,
+  ];
+}
+
 export function landWarning(reporter, code, text) {
   if (reporter) reporter.warn(code);
   else console.warn(text);

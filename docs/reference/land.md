@@ -297,7 +297,24 @@ All checks must pass before land updates `main`.
   runs as its own process group and session, so the signals reach every
   process it started, and the step has no terminal to prompt on. Land forwards
   SIGINT, SIGTERM, and SIGHUP to the group, so Ctrl-C still stops it. Decimals
-  are allowed (`--timeout 0.5`).
+  are allowed (`--timeout 0.5`). Use `--timeout 30` for a single unusually
+  expensive run. If normal checks regularly need more time, set `timeout = 30`
+  under `[land]` in `devkit.toml`. Investigate repeated stalls before raising either limit.
+
+  On a final check timeout, Land reports the budget and elapsed check time
+  before cleanup (`budgetMs` and `elapsedMs` in the `check-timeout` result).
+  To see concurrent steps, opt into [hk JSONL](https://hk.jdx.dev/cli/check.html#flags)
+  in the project, for example `check = "mise exec -- hk check --all --quiet --format jsonl"`.
+  This changes the check log to events, so the usual human failure headers
+  may be absent. Land does not rewrite commands. It tracks a single hk v1
+  event stream on stdout from a simple `hk check` or `mise exec -- hk check`
+  command. Use public identifiers for step names, never secrets.
+  `activeSteps` lists each observed `name` and `elapsedMs` since Land received
+  its start, not CPU time or proof that it is stuck. An empty array means no
+  observed step was active; `null` means unavailable (for example quiet text,
+  wrappers, incomplete events, more than 256 steps, events over 1,048,576
+  UTF-16 code units or unsupported names). Compact timeout output
+  omits the replay command and failure excerpts.
 - **Rebase.** A rebase can flatten merge commits. Use `--no-rebase` to
   preserve them. It is incompatible with `--each` (including `land.each`),
   which needs a rebase. A conflict or a failing `--each` aborts the rebase and
@@ -359,7 +376,7 @@ All checks must pass before land updates `main`.
   arguments run as one program without a shell. Its output streams unless you use
   `--compact`, which keeps Land progress visible but sends check output only
   to the log. On failure, see the [failure summary](#failure-summary).
-  Land names the checked HEAD and its main base and gives
+  Land names the checked HEAD and its main base. Except on compact timeouts, it gives
   a command to rerun just the check in its original directory. The command
   requires the same HEAD but does not restore local files or the environment.
   After a failure or timeout, land also reports available
@@ -455,6 +472,8 @@ After a normal nonzero exit, Land reads explicit failed headers from those
 stderr header is not evidence of failure. Where unambiguous, Land shows
 a capacity timeout before execution or Node or Bun test counts. Missing, hidden or inconclusive output leaves the existing
 diagnostics available. Land skips step logs on interruption or timeout.
+On compact text timeouts it flags failure headers or report entries without
+printing their contents or attributing the timeout to them.
 
 For test names and reasons,
 the check can write one UTF-8 JSON file (at most 256 KiB) to the fresh

@@ -223,6 +223,12 @@ export function checkEvidence(common, env, compact, reporter) {
         locations.push("Ignored invalid failure report. Check the v1 format and 256 KiB limit.");
       if (report) locations.push(`Report: ${display(path)}`);
       if (log.available) locations.push(`Full log: ${display(join(directory, "check.log"))}`);
+      // A timeout is not evidence that a step failed.
+      if (result.timedOut && compact) {
+        if (steps.size || report?.failures.length)
+          locations.unshift("Failure markers also found. Inspect the log or report separately.");
+        return locations;
+      }
       // A stopped outer hook can leave only a nested hook's files behind.
       if (hkDir && !stopped && result.status > 0) hkFailures(hkDir, steps);
       return formatFailures(steps, report, locations);
