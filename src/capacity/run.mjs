@@ -114,6 +114,8 @@ export async function run({ project, phase, cpu, command, purpose }) {
       [
         "exec",
         "--quiet",
+        "--name",
+        `${project}/${checkout}/${phase}`,
         "--cpu",
         String(cpu),
         "--",

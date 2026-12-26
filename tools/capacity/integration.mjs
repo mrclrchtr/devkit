@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
 import { existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -16,7 +16,24 @@ await experiment(2, async ({ start, status, root, env }) => {
 
   const cancelled = phase("cancelled", "require('node:fs').writeFileSync(process.argv[1], 'ran')");
   await until(() => status().queue[0]?.project === "cancelled");
-  assert.doesNotMatch(JSON.stringify(status()), /unexpected|writeFileSync/);
+  const snapshot = status();
+  assert.doesNotMatch(JSON.stringify(snapshot), /unexpected|writeFileSync/);
+  const resources = JSON.parse(
+    execFileSync("pitchfork", ["resources", "--json"], {
+      cwd: root,
+      env,
+      encoding: "utf8",
+      timeout: 5000,
+    }),
+  );
+  assert.equal(
+    resources.granted[0].holder.Exec.name,
+    `holder/${snapshot.holders[0].checkout}/check`,
+  );
+  assert.equal(
+    resources.queued[0].holder.Exec.name,
+    `cancelled/${snapshot.queue[0].checkout}/check`,
+  );
   cancelled.stop();
   assert.equal((await cancelled.done).code, 143);
   await until(() => status().queue.length === 0);

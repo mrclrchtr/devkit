@@ -103,6 +103,11 @@ users of the budget appear without their raw command lines. Choose public
 checkout names. Redaction in Devkit diagnostics does not hide a program
 from operating system process inspection or sanitize its own output.
 
+Run `pitchfork tui --compact --resources` to watch reservations and wait
+times live. Both the TUI and `pitchfork resources` show Devkit reservations
+as `project/checkout/phase`. Unlike Devkit, Pitchfork may show other
+commands in full.
+
 If a suite is still waiting, capture `devkit capacity status` **while it
 waits**. A timed-out request leaves the queue. Compare the holders and
 queue positions with `devkit capacity stats` and, for Land,
