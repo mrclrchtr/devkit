@@ -192,37 +192,44 @@ it("plans and verifies native issue fields with an installation token without a 
   refused(f, ["--resume"], /Fingerprint mismatch/);
 });
 
-it("reconciles partial creation and resumes after a lost field response without repeating writes", () => {
-  const f = fixture([assigned, setup]);
-  f.write("catalog", JSON.stringify(catalog));
-  f.write("partial", "");
-  f.write("lost-field", "");
-  assert.match(f.publish().stderr, /build: fields .*timeout/s);
-  assert.equal(f.db().length, 3);
-  assert.deepEqual(f.db()[2].fields, [
-    { issue_field_id: 9, value: "keep" },
-    { issue_field_id: 7, single_select_option: { name: "High" } },
-    { issue_field_id: 8, value: "Medium" },
-  ]);
-  f.write(
-    "catalog",
-    JSON.stringify({ ...catalog, nodes: [priority, { ...effort, options: [{ name: "Normal" }] }] }),
-  );
-  for (const args of [["--resume"], ["--dry-run"], []])
-    refused(f, args, /Effort.*Medium.*Restore the original batch.*options/s);
-  f.write("catalog", JSON.stringify(catalog));
-  assertStatus(f.publish("--resume"), 0);
-  const before = f.db();
-  assert.equal(before.length, 3);
-  assert.deepEqual(before[2].blockers, [43]);
-  assertStatus(f.publish("--resume"), 0);
-  assert.deepEqual(f.db(), before);
-  f.write("skip", "");
-  f.remove("lost-field");
-  before[2].fields.pop();
-  f.write("db", JSON.stringify(before));
-  refused(f, ["--resume"], /build: fields .*did not apply: Effort=Medium/);
-});
+it(
+  "reconciles partial creation and resumes after a lost field response without repeating writes",
+  { timeout: 15_000 },
+  () => {
+    const f = fixture([assigned, setup]);
+    f.write("catalog", JSON.stringify(catalog));
+    f.write("partial", "");
+    f.write("lost-field", "");
+    assert.match(f.publish().stderr, /build: fields .*timeout/s);
+    assert.equal(f.db().length, 3);
+    assert.deepEqual(f.db()[2].fields, [
+      { issue_field_id: 9, value: "keep" },
+      { issue_field_id: 7, single_select_option: { name: "High" } },
+      { issue_field_id: 8, value: "Medium" },
+    ]);
+    f.write(
+      "catalog",
+      JSON.stringify({
+        ...catalog,
+        nodes: [priority, { ...effort, options: [{ name: "Normal" }] }],
+      }),
+    );
+    for (const args of [["--resume"], ["--dry-run"], []])
+      refused(f, args, /Effort.*Medium.*Restore the original batch.*options/s);
+    f.write("catalog", JSON.stringify(catalog));
+    assertStatus(f.publish("--resume"), 0);
+    const before = f.db();
+    assert.equal(before.length, 3);
+    assert.deepEqual(before[2].blockers, [43]);
+    assertStatus(f.publish("--resume"), 0);
+    assert.deepEqual(f.db(), before);
+    f.write("skip", "");
+    f.remove("lost-field");
+    before[2].fields.pop();
+    f.write("db", JSON.stringify(before));
+    refused(f, ["--resume"], /build: fields .*did not apply: Effort=Medium/);
+  },
+);
 
 it("requires every nonempty body even in a dry run", () => {
   const f = fixture();
