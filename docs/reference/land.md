@@ -649,16 +649,37 @@ may run during that time, so it is **not** subtracted from execution.
 No reports or an unfinished wait give `n/a`, not a measured zero. Lost
 reports and older wrappers can leave gaps. Host-load guards are not queues.
 
-Land already checks commit messages and runs pre-push before waiting. It does
-not run the final check speculatively: an arbitrary command can have side
-effects, and a clean rebase says nothing about unchanged test inputs. In one
-Octalog run ([#92](https://github.com/mrclrchtr/devkit/issues/92)), 545.5 of
-646.1 seconds were waiting and 88.3 seconds were the final check. Warming a
-cache could save at most those 88.3 seconds under the lock, not the preceding
-wait. A full miss could cost another 88.3 seconds of work per waiter at the
-same speed, competing with the holder. Even a hit on the install step alone
-would save at most 23 ms there. Prefer reusing results inside the configured
-check after it validates its inputs on the final tree.
+Land checks commit messages and runs pre-push before waiting. It does not
+run a preparation hook while waiting ([#124](https://github.com/mrclrchtr/devkit/issues/124)).
+The final check remains mandatory under the lock. Only the consumer can
+[reuse results after verifying inputs on the final tree](#reusing-service-checks-after-a-rebase).
+A clean rebase alone proves nothing about those inputs.
+
+In one Octalog run ([#92](https://github.com/mrclrchtr/devkit/issues/92)),
+545.5 of 646.1 seconds were spent waiting. The entire final check took 88.3
+seconds, a ceiling on possible savings under the lock, not time a cache
+could recover from the preceding wait. Both later attempts in #124 failed
+in `terraform:lock:check`. Warming the [OpenTofu plugin cache](https://opentofu.org/docs/cli/config/config-file/#provider-plugin-cache)
+for `init` does not fix those [connection resets](https://github.com/mrclrchtr/octalog-next/issues/1325):
+[`providers lock`](https://opentofu.org/docs/cli/commands/providers/lock/)
+queries upstream registries by default and updates the lock file.
+
+Two isolated trials with OpenTofu 1.13.11 timed `init -backend=false -lockfile=readonly`
+across Octalog's bootstrap and production roots. A cold start took 9.1–11.8 s,
+installed providers took 0.6–2.4 s and a plugin cache hit took about 0.3 s.
+These are samples, not bounds. One trial also timed filling an empty cache:
+
+| State while waiting | Time saved under the lock | Work while waiting |
+| --- | --- | --- |
+| Cache already warm | 0 s from further warming | Redundant lookup |
+| Cache miss, fill completed and usable | 8.8–11.5 s versus cold; 0.3–2.1 s versus installed | 5.9 s to fill |
+| New base invalidates all prepared inputs | 0 s | Entire fill wasted (5.9 s if completed) |
+
+All four sampled Octalog worktrees already had provider directories. We did
+not measure holder slowdown. With providers installed, delaying the holder
+by just 0.3–2.1 s would offset the observed savings. Reconsider preparation
+only if contention tests show a net gain with isolated resources, capacity
+available without waiting and inputs the consumer can verify after rebase.
 
 ## `devkit land stats`
 
