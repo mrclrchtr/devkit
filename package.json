@@ -10,6 +10,10 @@
   },
   "type": "module",
   "exports": {
+    "./capacity": {
+      "types": "./src/capacity/buffered.d.mts",
+      "default": "./src/capacity/buffered.mjs"
+    },
     "./vitest": "./src/vitest/reporter.mjs",
     "./*": "./*"
   },

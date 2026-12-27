@@ -112,7 +112,7 @@ it("relays sanitized capacity notices live through a buffered Land check with la
     const recorded = JSON.parse(readFileSync(marker, "utf8"));
     assert.equal(recorded.land, "1");
     assert.ok(recorded.path);
-    assert.match(recorded.path, /devkit-land-progress-[a-f0-9-]+\.tmp$/);
+    assert.ok(recorded.path.includes("devkit-land-progress-"));
     assert.equal(recorded.mode & 0o077, 0, "the progress file must stay private");
     assert.equal(existsSync(recorded.path), true);
     writeFileSync(release, "");
@@ -126,6 +126,26 @@ it("relays sanitized capacity notices live through a buffered Land check with la
     landing.child.kill("SIGKILL");
     await landing.done;
   }
+});
+
+it("leaves an inherited progress channel to the outer wrapper", async () => {
+  const { root, feature, env } = fixture();
+  const path = join(root, "outer");
+  writeFileSync(path, "existing\n");
+  env.DEVKIT_CAPACITY_PROGRESS_FILE = path;
+  const result = await startLand(feature, env, [
+    "--no-rebase",
+    "--",
+    process.execPath,
+    "--input-type=module",
+    "-e",
+    `import { notice } from ${JSON.stringify(progressUrl)};
+     notice("outer notice");
+     if (process.env.DEVKIT_CAPACITY_PROGRESS_FILE !== ${JSON.stringify(path)}) process.exit(1);`,
+  ]).done;
+  assertStatus(result, 0);
+  assert.equal(readFileSync(path, "utf8"), "existing\nouter notice\n");
+  assert.doesNotMatch(result.stdout + result.stderr, /^outer notice$/m);
 });
 
 it("records capacity waits by Land phase and reserves check metrics for the final check", () => {

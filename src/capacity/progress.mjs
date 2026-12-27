@@ -3,7 +3,7 @@
  * output of `devkit capacity run` sets DEVKIT_CAPACITY_PROGRESS_FILE to a
  * private file and relays complete safe lines while the command still runs.
  * Without the variable, notices go to stderr.
- * For Land's relay, see src/land/progress.mjs and test/capacity-land.test.mjs.
+ * See relay.mjs for the shared reader used by Land and withCapacityProgress.
  */
 import { appendFileSync, writeSync } from "node:fs";
 

@@ -69,7 +69,6 @@ import { existsSync, lstatSync, realpathSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 
-import { PROGRESS_ENV } from "../capacity/progress.mjs";
 import { CONFIG_FILE, loadConfig } from "../config.mjs";
 import { git, listWorktrees, runGit, worktreeOf } from "../git.mjs";
 import { runPurpose } from "../purpose.mjs";
@@ -98,7 +97,7 @@ import { hostSnapshot, loadSampler } from "./host-snapshot.mjs";
 import { acquireLandLock } from "./lock.mjs";
 import { collectMetrics, openMetrics, startRound } from "./metrics.mjs";
 import { landOutput, timeoutLines } from "./output.mjs";
-import { closeLandProgress, openLandProgress, relayLandProgress } from "./progress.mjs";
+import { withLandProgress } from "./progress.mjs";
 import { rebase } from "./rebase.mjs";
 import { undoneBaseCommits } from "./revert-guard.mjs";
 import { shadowComparison, shadowRun } from "./shadow.mjs";
@@ -380,14 +379,9 @@ async function runCheck({ check, compact, timeout, metrics, reporter }, context,
   const shell = check.length === 1;
   if (process.stdout.isTTY) env.FORCE_COLOR = "1";
   if (metrics) env.DEVKIT_LAND_METRICS_FILE = metrics.path;
-  // Do not let an inherited path hide the check's notices from land.
-  delete env[PROGRESS_ENV];
-  const progress = openLandProgress(context.common, log, reporter);
-  if (progress) env[PROGRESS_ENV] = progress.path;
   // Windows reports zeroes rather than a load average.
   const load = process.platform === "win32" ? null : loadSampler();
   const timer = load ? setInterval(load.sample, 5_000).unref() : undefined;
-  const relay = progress ? setInterval(() => relayLandProgress(progress), 100).unref() : undefined;
   const evidence = checkEvidence(context.common, env, compact, reporter);
   const activity = hkActivity(check);
   const budgetMs = timeout * 60_000;
@@ -396,25 +390,32 @@ async function runCheck({ check, compact, timeout, metrics, reporter }, context,
   let summary;
   try {
     const start = performance.now();
-    result = await runStep(check[0], check.slice(1), {
-      shell,
-      timeoutMs: budgetMs,
-      stdin: "inherit",
+    result = await withLandProgress(
+      (checkEnv) =>
+        runStep(check[0], check.slice(1), {
+          shell,
+          timeoutMs: budgetMs,
+          stdin: "inherit",
+          env: checkEnv,
+          onOutput(target, chunk) {
+            if (target === process.stdout && !timing) activity?.write(chunk);
+            evidence.output(target, chunk);
+          },
+          onTimeout() {
+            const now = performance.now();
+            timing = {
+              budgetMs,
+              elapsedMs: Math.round(now - start),
+              activeSteps: activity?.snapshot(now) ?? null,
+            };
+          },
+          streamLogs: reporter?.logs,
+        }),
       env,
-      onOutput(target, chunk) {
-        if (target === process.stdout && !timing) activity?.write(chunk);
-        evidence.output(target, chunk);
-      },
-      onTimeout() {
-        const now = performance.now();
-        timing = {
-          budgetMs,
-          elapsedMs: Math.round(now - start),
-          activeSteps: activity?.snapshot(now) ?? null,
-        };
-      },
-      streamLogs: reporter?.logs,
-    });
+      context.common,
+      log,
+      reporter,
+    );
     // Both signals can arrive during cleanup. Only the first stop caused it.
     if (result.timedOut && result.interrupted) {
       if (timing) result.interrupted = null;
@@ -423,8 +424,6 @@ async function runCheck({ check, compact, timeout, metrics, reporter }, context,
   } finally {
     summary = evidence.finish(result);
     clearInterval(timer);
-    clearInterval(relay);
-    closeLandProgress(progress);
   }
   const stopped = stopReason(result, `${timeout} min`);
   if (result.error || stopped || result.status !== 0) {

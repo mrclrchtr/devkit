@@ -82,13 +82,35 @@ Check for leftover workers before retrying after a hard interruption.
 
 After two seconds, a waiter reports its queue position and current holders.
 It reports changes, a reminder every minute and the transition to running.
-Normally it writes to stderr. Land supplies a separate private
-`DEVKIT_CAPACITY_PROGRESS_FILE` for the final check. A standalone buffering
-runner should create its own private file only if none is inherited. Pass
-the absolute path down unchanged, relay complete UTF-8 lines to the visible
-caller while the check runs and remove the file on exit. Accept at most
-500 characters per line, without control or format characters or Unicode
-line separators. Never write arbitrary test output there.
+Normally it writes to stderr. If your Node or Bun runner buffers output,
+wrap its asynchronous launcher and pass the supplied environment to the child:
+
+```js
+import { withCapacityProgress } from "@mrclrchtr/devkit/capacity";
+
+const result = await withCapacityProgress((env) => launch(command, args, env));
+```
+
+The optional second argument accepts `env` (default: `process.env`) and a
+synchronous `report(line)` (default: `console.error`). Keep human notices out
+of structured stdout. Synchronous launchers block live updates. The helper
+does not reserve capacity, select checks, skip CI or handle signals. Your
+launcher should forward cancellation and settle after the child stops.
+The helper preserves its result or error even if reporting fails.
+
+Only the outermost wrapper creates, reads and removes a private file.
+Land follows the same rule for its final check. An inherited
+`DEVKIT_CAPACITY_PROGRESS_FILE` passes through unchanged; its owner must
+relay the notices. Do not retain this variable in a daemon or a later shell:
+a stale path silently loses notices after the owner exits. Unset the variable
+before starting an independent check. Use an absolute path and write only newline-terminated
+UTF-8 notices of at most 500 characters, without control or format characters
+or Unicode line separators. Never write arbitrary test output there.
+
+On completion the owner drains complete lines and removes the file. An
+explicit `process.exit()` also triggers synchronous cleanup. Handle SIGINT
+and SIGTERM in the launcher: unhandled signals or a forced kill can leave
+the file behind.
 
 `DEVKIT_CAPACITY_WORKER` and `DEVKIT_CAPACITY_REQUEST` are internal to the
 Pitchfork handoff (worker URL and private temporary directory). Do not set
@@ -162,7 +184,7 @@ with `DEVKIT_LAND_ACTIVE=1`. For real attempts it also passes internal
 `DEVKIT_LAND_CAPACITY_FILE` (the private telemetry file),
 `DEVKIT_LAND_PHASE` (rebase, pre-commit or check) and `DEVKIT_LAND_ROUND`
 (one-based retry round). Preserve them through wrappers. A nested Land
-clears inherited channels. Only the final check gets the consumer metrics
+clears inherited telemetry channels, not the capacity progress path. Only the final check gets the consumer metrics
 variable. See [step attribution](land.md#decisions-and-estimated-check-time)
 for optional `DEVKIT_LAND_STEP_ID`. Land records queue intervals through
 observed admission or withdrawal (including timeout or cancellation),
