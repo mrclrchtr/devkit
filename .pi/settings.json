@@ -13,6 +13,9 @@
     "npm:@mrclrchtr/supi-review",
     "npm:@mrclrchtr/supi-settings",
     "npm:@mrclrchtr/supi-skills",
-    "npm:@mrclrchtr/supi-web"
+    "npm:@mrclrchtr/supi-web",
+    "npm:@mrclrchtr/supi-codemode",
+    "npm:@mrclrchtr/supi-context",
+    "npm:@mrclrchtr/supi-processes"
   ]
 }
