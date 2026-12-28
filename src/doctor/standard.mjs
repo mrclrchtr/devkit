@@ -13,6 +13,8 @@ function comparison(current, target) {
   return ["✓", semver.gt(pin, target) ? `${pin} (keep; target ${target})` : values];
 }
 
+// When changing standard checks, verify the corresponding guidance in
+// skills/setup-devkit/SKILL.md and docs/reference/doctor.md.
 export async function survey(root, hookInstalled, log) {
   const { mise, renovate, pkl, land, manifest, manager, cli, pin, pm } = configuration(root);
   const target = await targets();
