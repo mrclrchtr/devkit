@@ -1,4 +1,9 @@
-# Land may omit checks only with evidence that they cannot be affected
+# Conditions for omitting checks in Land
+
+[ADR 0007](0007-reviewed-land-inputs.md) accepts reviewed input declarations
+instead of proof that changed files cannot affect a check, but only where
+CI independently runs the full checks without local result reuse on pull
+requests and pushes to `main`. The safeguards below still apply.
 
 CI and Land share check definitions, not necessarily the same selection.
 This replaces only the equal-coverage rule in [ADR 0003](0003-ci-runs-the-land-checks.md).
@@ -11,9 +16,8 @@ this decision approves no omissions.
   jobs. Standalone verification stays unchanged. Land keeps commit checks,
   secret scans, pre-commit, per-commit commands and Git safeguards regardless
   of the final tree diff.
-- For each omission, show why the changed inputs cannot affect the check,
-  how new dependencies invalidate that evidence, and how the policy fares
-  against full checks and deliberate failures. A path match alone is not
+- For each omission, document the evidence, how new dependencies invalidate
+  it and how the policy fares against full checks and deliberate failures. A path match alone is not
   evidence. In the [pilot](../benchmarks/land-selection.md), adding a test
   that read a report title made a later report-only edit fail that test.
 - Recompute the minimum under the Land Lock after every rebase or retry
@@ -27,10 +31,8 @@ this decision approves no omissions.
 
 ## Local reuse of test results
 
-**Amendment for devkit's local hk cache only.** The conditions above still
-apply to Land's check selection. Land selects all supported runtime suites.
-For these suites we
-accept reviewed, explicit hk cache inputs instead of requiring proof that
+Devkit selects all supported runtime suites in Land. For local result
+reuse, we accept reviewed, explicit hk cache inputs instead of proof that
 no future test can read another file. This applies to standalone local
 checks too. Update the inputs with the reader, as required by the
 [testing standards](../../CODING_STANDARDS.md#tests).
