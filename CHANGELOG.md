@@ -1,5 +1,31 @@
 # Changelog
 
+## [5.4.0](https://github.com/mrclrchtr/devkit/compare/v5.3.0...v5.4.0) (2026-12-28)
+
+Land can now select checks using reviewed rules, Doctor reports setup findings as JSON, and buffered checks can show live capacity notices.
+
+**Hook Baseline:** `pkl-v2.3.3` at release time. [Check for newer releases](https://github.com/mrclrchtr/devkit/blob/main/pkl/CHANGELOG.md).
+
+### `devkit land`
+
+- Opt in with `[land.selection]` to run checks based on changes since the verified base. Without it, Land still runs the full configured check or your override. Upgrade all callers before opting in, remove command overrides after `--` from wrappers, and keep full checks in CI. [#111](https://github.com/mrclrchtr/devkit/issues/111)
+- Use `--plan` to see which checks Land would run and why. With selection enabled, add named checks with `--also` or include the full check with `--full`.
+
+### `devkit doctor` and setup
+
+- `doctor --standard --json` returns versioned findings by ID, including current and target values and reasons for missing evidence. The setup skill reuses this report when available. [#194](https://github.com/mrclrchtr/devkit/issues/194)
+- Doctor recognizes hk’s `--format jsonl` as a logging option for Land. A matching command does not certify which checks its scripts run. [#193](https://github.com/mrclrchtr/devkit/issues/193)
+- The setup skill allows one retry for a clear mechanical error introduced by its own edits, unless the repository has stricter rules. [#192](https://github.com/mrclrchtr/devkit/issues/192)
+
+### Local capacity
+
+- Land shows live capacity notices even when check output is buffered. Node and Bun runners can do the same with `withCapacityProgress` from `@mrclrchtr/devkit/capacity`. [#191](https://github.com/mrclrchtr/devkit/issues/191)
+- Pitchfork lists reservations as `project/checkout/phase` so you can tell which worktree is using capacity.
+
+### CLI help
+
+- Command help now describes previously undocumented options.
+
 ## [5.3.0](https://github.com/mrclrchtr/devkit/compare/v5.2.0...v5.3.0) (2026-12-26)
 
 You can now compare full check times for shadow matches and non-matches, and CI watches stop early when GitHub cannot find the commit.
