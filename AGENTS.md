@@ -14,6 +14,7 @@
 - For documentation-only changes, validate the changed files directly (`node bin/devkit.mjs docs links <files...>` for Markdown). Run the validators' own tests only when changing the validators.
 - For other changes, commit first and rebase onto local `main` if it has advanced. Then, before review (or landing if no review is required), run only the affected tests with `node --test test/<file>.test.mjs`. For changes involving runtime behavior, process spawning, or module loading, also run `bun test test/<file>.test.mjs`. For large integration suites, you can select the affected cases with `--test-name-pattern` before the file name in either command.
 - Seek independent design review before implementing architecture decisions that are expensive to reverse.
+- Before committing review fixes, follow [Git](CODING_STANDARDS.md#git).
 - Before landing, assess the combined change from the edits and check results already in context. Fill gaps with a diff summary and selected hunks.
 - Run the [code-review skill](.agents/skills/code-review/SKILL.md) against the merge base with local `main` on request or for substantial non-mechanical changes, architecture changes, complex interactions or costly failure modes (e.g. data loss, concurrent Git operations, process cleanup, hook enforcement, release safeguards). Let the skill select the review axes even without an originating issue.
 - A clean rebase needs no second review. If the rebase conflicts, review the resolution before landing again.
