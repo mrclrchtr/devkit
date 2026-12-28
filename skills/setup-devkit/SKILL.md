@@ -197,7 +197,9 @@ Check: from the repository root, `npx --yes --package renovate -- renovate-confi
 
 ### 6. Agent workflow
 
-The standard setup configures Land to run the full shared checks. When `<pm> exec devkit land --help` names `land.check`, set `check = "mise exec -- hk check --all --quiet"` under `[land]` in `devkit.toml`. Older versions require the explicit check below.
+The standard setup configures Land to run the full shared checks. When `<pm> exec devkit land --help` names `land.check`, set `check = "mise exec -- hk check --all --quiet"` under `[land]` in `devkit.toml`. Keep an existing `mise exec -- hk check --all --quiet --format jsonl`: it changes log output, not check selection. Older versions require the explicit check below.
+
+Even when Doctor reports a match, follow the `check` steps into their scripts. Treat checks skipped based on changed paths (for example, tests or OpenTofu) as narrower Land coverage under ADR 0006 below. A path match alone is insufficient evidence. Assess hk result caching separately (area 4).
 
 Treat a different existing check as a replacement in step 2: preserve its checks in `hk.pkl` or keep the maintainer's chosen command. Keep a narrower Land check only if the repository separately reviewed and adopted it and the evidence still meets [ADR 0006](https://github.com/mrclrchtr/devkit/blob/main/docs/adr/0006-land-check-coverage.md). Otherwise propose restoring full coverage.
 

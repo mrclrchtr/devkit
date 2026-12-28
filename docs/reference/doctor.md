@@ -37,5 +37,10 @@ even with deviations or unavailable sources. Failure to start the survey
   the Renovate preset in `.github/renovate.json` or `.jsonc`, and `land.check`.
   This checks declarations, not the effects of Pkl code or preset overrides.
 
+For `land.check`, Doctor accepts exactly `mise exec -- hk check --all --quiet`
+or the same command with ` --format jsonl` appended for [timeout diagnostics](land.md#land-flow).
+A match identifies the command, not which checks its scripts actually run.
+The `setup-devkit` skill inspects those scripts for coverage gaps.
+
 The survey does not install tools, execute hooks or edit the repository.
 Review release notes and local customizations before changing a pin.

@@ -87,7 +87,10 @@ export async function survey(root, hookInstalled, log) {
     preset,
   );
   const command = "mise exec -- hk check --all --quiet";
-  check("land.check", "devkit.toml", land && land.check === command, command);
+  const accepted = [command, `${command} --format jsonl`];
+  const matches = land && accepted.includes(land.check);
+  check("land.check", "devkit.toml", matches, matches ? land.check : command);
+  if (matches) log("  Command selection only; downstream script coverage is not verified.");
   log(
     "Nothing changed. Review deviations (!) and verify unavailable evidence (?) before applying changes.",
   );

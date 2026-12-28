@@ -138,8 +138,35 @@ it("reports a matching pnpm checkout without changing files, running hooks or re
   assert.match(report, /✓ Hook Baseline: 2\.10\.0 → 2\.10\.0/);
   assert.match(report, /✓ minimumReleaseAgeExclude: .*pnpm-workspace.yaml/);
   assert.match(report, /✓ post-rewrite/);
+  assert.match(report, /✓ land\.check: mise exec -- hk check --all --quiet \[devkit\.toml\]/);
   assert.equal(readFileSync(calls, "utf8").trim().split("\n").length, 4);
   assert.equal(git("status", "--porcelain"), before);
+});
+
+it("preserves JSONL diagnostics without certifying downstream checks", () => {
+  const { write, survey } = fixture();
+  const command = "mise exec -- hk check --all --quiet --format jsonl";
+  write("devkit.toml", `[land]\ncheck="${command}"`);
+  const report = survey();
+  assert.ok(report.includes(`✓ land.check: ${command} [devkit.toml]`));
+  assert.match(report, /downstream script coverage is not verified/);
+});
+
+it("flags restricted, wrapped and compound Land commands without printing them", () => {
+  const { write, survey } = fixture();
+  const standard = "mise exec -- hk check --all --quiet";
+  for (const command of [
+    `${standard} --step test`,
+    `private-output ${standard}`,
+    `${standard} || true`,
+  ]) {
+    write("devkit.toml", `[land]\ncheck="${command}"`);
+    const report = survey();
+    assert.ok(
+      report.includes(`! land.check: missing or different; expected ${standard} [devkit.toml]`),
+    );
+    assert.ok(!report.includes(command));
+  }
 });
 
 it("uses mise without package.json, applies the hk floor and keeps a newer cooldown pin", () => {
