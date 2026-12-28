@@ -6,7 +6,7 @@ import { loadConfig } from "./config.mjs";
 import { git, runGit, worktreeOf } from "./git.mjs";
 import { installCommand } from "./worktree/worktree.mjs";
 
-export const USAGE = "Usage: devkit doctor [--standard]";
+export const USAGE = "Usage: devkit doctor [--standard [--json]]";
 
 export function hasActiveHook(listing) {
   return listing.split("\n").some((line) => line && !/^(?:event-)?disabled\t/.test(line));
@@ -31,9 +31,12 @@ function available(program, ...args) {
 }
 
 export function doctor(argv, log = console.log) {
-  if (argv.length === 1 && argv[0] === "--standard") {
+  const json = argv.length === 2 && argv.includes("--json");
+  if ((argv.length === 1 || json) && argv.includes("--standard")) {
     const root = git(["rev-parse", "--show-toplevel"]);
-    return import("./doctor/standard.mjs").then(({ survey }) => survey(root, hookInstalled, log));
+    return import("./doctor/standard.mjs").then(({ survey }) =>
+      survey(root, hookInstalled, log, json),
+    );
   }
   if (argv.length) throw new Error(USAGE);
   const root = git(["rev-parse", "--show-toplevel"]);

@@ -25,7 +25,8 @@ Use `--jsonl` when a caller needs to act before the command finishes.
 | [`github issues publish`](github.md#devkit-github-issues-publish) | No flag needed: success prints a JSON map from issue keys to URLs. `--dry-run` prints a JSON plan; `--schema` prints the input schema. |
 | [`release plan`](release.md) | Text on stdout. When set, `GITHUB_OUTPUT` receives `mode`, `sha`, `version` and `unit`. |
 | [`land stats`](land.md#devkit-land-stats) | Text or `--json` for a report, with optional `--attempts` details. |
-| [`doctor`](doctor.md), [`commit-msg`](commits.md), [`docs links`](docs-links.md) | Text reports or diagnostics. |
+| [`doctor`](doctor.md) | Text diagnostics by default. `--standard` supports text or `--json` with original configuration values. |
+| [`commit-msg`](commits.md), [`docs links`](docs-links.md) | Text reports or diagnostics. |
 | [`github run failures`](github.md#devkit-github-run-failures) | Text excerpts from failed jobs. |
 | [`release prepare`, `release create`, `release publish`](release.md) | Text describing release steps. |
 | `--help`, `--version` | Usage or version text. |

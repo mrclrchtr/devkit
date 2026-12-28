@@ -19,7 +19,13 @@ devkit's reference has the details, one file per topic. The `docs/reference/` pa
 
 Once `HEAD` contains local `main` (or there is no local `main`), record the starting state before the survey. In a Git worktree, run the installed devkit's `status` once if available. Use the local executable (`node_modules/.bin/devkit` or the already installed mise tool); never fetch or install it for this check. Record commits ahead of local `main` separately from uncommitted changes, even when the worktree is clean. Use `git status --short` and, when both refs exist, `git log --oneline main..HEAD` to fill gaps. Keep this prior work separate from setup commits and landing decisions.
 
-If devkit is already installed, check its `doctor --help` without fetching or installing it. When it lists `--standard`, run `<pm> exec devkit doctor --standard` once. Reuse its version targets and findings for areas 1–6, keeping newer pins. Read the report even on exit 0: verify unavailable evidence (`?`) and fill gaps manually. If the command is absent or fails, survey manually as below. In either case, inspect custom behavior, release notes and migration impact yourself; hook registration alone does not prove what runs.
+If devkit is already installed, check its `doctor --help` without fetching or installing it. Run at most one survey:
+
+- With both options, run `<pm> exec devkit doctor --standard --json`. On exit 0, parse all of stdout before selecting fields for display. For `schemaVersion: 1`, read `findings` by `id` (see `docs/reference/doctor.md`). Original values can contain secrets; keep them out of shared logs.
+- With only `--standard`, run `<pm> exec devkit doctor --standard` and read the text report.
+- Without a usable report (including failure or an unknown schema), survey manually as below.
+
+Reuse version targets and findings for areas 1–6, keeping newer pins. Even on exit 0, verify unavailable evidence (`unavailable` or `?`) and fill gaps manually. Always inspect custom behavior, release notes and migration impact yourself; hook registration alone does not prove what runs.
 
 For each remaining check, select the relevant keys or sections first (for example, just `[install]` in `bunfig.toml`). Use an available parser or read the range between section headings. Expand only to resolve a question, following references into scripts and shared configuration.
 

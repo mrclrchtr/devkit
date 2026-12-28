@@ -23,13 +23,23 @@ function jsonc(text) {
 }
 
 // A missing file has no settings. A failed read or parse proves nothing.
-function read(root, file, parse) {
+function readFile(root, file, parse, errors) {
+  let text;
   try {
-    const value = parse(readFileSync(join(root, file), "utf8"));
-    if (value && typeof value === "object" && !Array.isArray(value)) return value;
+    text = readFileSync(join(root, file), "utf8");
   } catch (error) {
     if (error.code === "ENOENT") return {};
+    errors[file] = "read_failed";
+    return undefined;
   }
+  try {
+    const value = parse(text);
+    if (value && typeof value === "object" && !Array.isArray(value)) return value;
+  } catch {
+    errors[file] = "invalid_config";
+    return undefined;
+  }
+  errors[file] = file === "hk.pkl" ? "ambiguous_import" : "invalid_config";
   return undefined;
 }
 
@@ -44,22 +54,22 @@ function baseline(text) {
     const match = code.match(
       /^import\s+"package:\/\/github\.com\/mrclrchtr\/devkit\/releases\/download\/pkl-v(\d+\.\d+\.\d+)\/devkit@\1#\/hk\.pkl"(?:\s+as\s+\w+)?\s*(?:\/\/.*)?$/,
     );
-    return { version: match?.[1] ?? null };
+    return { version: match?.[1] ?? null, declaration: code };
   }
   return {};
 }
 
-function locked(root, manager, range) {
+function locked(read, manager, range) {
   let file;
   let version;
   if (manager === "pnpm") {
     file = "pnpm-lock.yaml";
-    const entry = read(root, file, yaml)?.importers?.["."]?.devDependencies?.[CLI];
+    const entry = read(file, yaml)?.importers?.["."]?.devDependencies?.[CLI];
     if (entry?.specifier === range && typeof entry.version === "string")
       version = entry.version.split("(")[0];
   } else if (manager === "bun") {
     file = "bun.lock";
-    const lock = read(root, file, jsonc);
+    const lock = read(file, jsonc);
     if (lock?.workspaces?.[""]?.devDependencies?.[CLI] === range) {
       const resolved = lock.packages?.[CLI]?.[0];
       if (typeof resolved === "string" && resolved.startsWith(`${CLI}@`))
@@ -67,7 +77,7 @@ function locked(root, manager, range) {
     }
   } else if (manager === "npm") {
     file = "package-lock.json";
-    const packages = read(root, file, JSON.parse)?.packages;
+    const packages = read(file, JSON.parse)?.packages;
     if (packages?.[""]?.devDependencies?.[CLI] === range)
       version = packages[`node_modules/${CLI}`]?.version;
   }
@@ -77,9 +87,9 @@ function locked(root, manager, range) {
   };
 }
 
-function miseConfig(root, has) {
+function miseConfig(read, has) {
   const files = ["mise.toml", ".mise.toml"].filter(has);
-  const configs = files.map((file) => read(root, file, toml));
+  const configs = files.map((file) => read(file, toml));
   const file = files.join(" + ") || "mise.toml";
   if (configs.includes(undefined)) return { file, pin: () => null, settings: undefined };
   // mise loads the dotted file last, overriding individual tools and settings.
@@ -88,12 +98,12 @@ function miseConfig(root, has) {
   return { file, settings, pin: (name) => tools[name]?.version ?? tools[name] };
 }
 
-function cooldown(root, manager) {
+function cooldown(read, manager) {
   if (manager === "pnpm") {
     const file = "pnpm-workspace.yaml";
     return {
       file,
-      settings: read(root, file, yaml),
+      settings: read(file, yaml),
       age: 10080,
       unit: "minutes",
       key: "minimumReleaseAgeExclude",
@@ -101,7 +111,7 @@ function cooldown(root, manager) {
   }
   if (manager === "bun") {
     const file = "bunfig.toml";
-    const config = read(root, file, toml);
+    const config = read(file, toml);
     return {
       file,
       settings: config && (config.install ?? {}),
@@ -115,21 +125,25 @@ function cooldown(root, manager) {
 
 export function configuration(root) {
   const has = (file) => existsSync(join(root, file));
-  const mise = miseConfig(root, has);
+  const errors = {};
+  const read = (file, parse) => readFile(root, file, parse, errors);
+  const mise = miseConfig(read, has);
+  const miseError = errors["mise.toml"] ?? errors[".mise.toml"];
   const renovateFile =
     has(".github/renovate.jsonc") && !has(".github/renovate.json")
       ? ".github/renovate.jsonc"
       : ".github/renovate.json";
-  const renovate = { file: renovateFile, settings: read(root, renovateFile, jsonc) };
-  const pkl = read(root, "hk.pkl", baseline);
+  const renovate = { file: renovateFile, settings: read(renovateFile, jsonc) };
+  const pkl = read("hk.pkl", baseline);
   let land;
   try {
     land = loadConfig(root).land;
-  } catch {
+  } catch (error) {
+    errors["devkit.toml"] = error.code ? "read_failed" : "invalid_config";
     // Invalid configuration can contain secrets, including in the parser diagnostic.
   }
   const manifest = has("package.json");
-  const pkg = manifest ? read(root, "package.json", JSON.parse) : undefined;
+  const pkg = manifest ? read("package.json", JSON.parse) : undefined;
   const manager =
     manifest &&
     (installCommand(root)?.split(" ")[0] ??
@@ -139,8 +153,20 @@ export function configuration(root) {
   if (manifest) {
     cli =
       typeof pin === "string" && !exact(pin)
-        ? locked(root, manager, pin)
+        ? locked(read, manager, pin)
         : { file: "package.json", version: pkg ? pin : null };
   }
-  return { mise, renovate, pkl, land, manifest, manager, cli, pin, pm: cooldown(root, manager) };
+  return {
+    mise,
+    miseError,
+    errors,
+    renovate,
+    pkl,
+    land,
+    manifest,
+    manager,
+    cli,
+    pin,
+    pm: cooldown(read, manager),
+  };
 }
