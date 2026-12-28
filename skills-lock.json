@@ -15,8 +15,8 @@
       "sourceType": "github"
     },
     "code-review": {
-      "commit": "ec8efd1a2cb49639d44de2f3414707a64b835da9",
-      "computedHash": "59858f3be70465c690b89e50fb69fbe450bf5640a067854b75ddf3ca8beea96b",
+      "commit": "efb7d5e1705722e93ac558417922c1cd35dff3c2",
+      "computedHash": "7d3ffc7dfa0a26f4706191f28942de11d9d986ae548ec216a8dd3f7352bb7215",
       "skillPath": "skills/engineering/code-review/SKILL.md",
       "source": "mrclrchtr/supi",
       "sourceType": "github"
@@ -29,8 +29,8 @@
       "sourceType": "github"
     },
     "commit": {
-      "commit": "ec8efd1a2cb49639d44de2f3414707a64b835da9",
-      "computedHash": "31d32bbc97396a46f14dca73f16ca4d229ca64218269fab1d6a7e356d0e8b03b",
+      "commit": "efb7d5e1705722e93ac558417922c1cd35dff3c2",
+      "computedHash": "fe6457a12a969e1adc9b8a8841e8336ea2afa3b01ad4501078aaa40d23ce2ad5",
       "skillPath": "skills/commit/SKILL.md",
       "source": "mrclrchtr/supi",
       "sourceType": "github"
