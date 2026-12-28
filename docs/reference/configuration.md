@@ -24,6 +24,24 @@ shadow-steps = ["test", "test-bun", "terraform"]
 # Default for --timeout: minutes each step of a land may run (default 15).
 timeout = 30
 
+# Optional. Omit this whole section unless the repository has reviewed
+# the inputs and coverage described in the Land reference.
+[land.selection]
+implementations = ["scripts/", "pnpm-lock.yaml", "pkl/"]
+inputs = ["test/", "fixtures/"]
+covers = ["links", "tests"]
+
+[land.selection.checks.links]
+paths = ["docs/report.md", "src/example.js"]
+run = "pnpm check-links"
+
+[land.selection.checks.tests]
+paths = ["src/example.js"]
+run = "pnpm test"
+
+[land.selection.checks.services]
+run = "pnpm test-services"
+
 # Optional. See the capacity reference before enabling local reservations.
 [capacity]
 project = "octalog-next"

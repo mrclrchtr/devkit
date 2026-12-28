@@ -19,6 +19,37 @@ it("rejects a blank or non-string land check", () => {
   }
 });
 
+it("rejects unsafe selection policies before running any commands", () => {
+  const valid = `[land]
+check = "verify"
+[land.selection]
+implementations = ["scripts/"]
+inputs = []
+covers = ["suite"]
+[land.selection.checks.suite]
+run = "test"
+covers = ["lint"]
+[land.selection.checks.lint]
+paths = ["src/index.js"]
+run = "lint"`;
+  assert.doesNotThrow(() => parseConfig(valid));
+  for (const [from, to, error] of [
+    ['check = "verify"', "", /requires land.check/],
+    ['"scripts/"', "", /must not be empty/],
+    ['"scripts/"', '"devkit.toml"', /cannot include/],
+    ["inputs", "input", /unknown key/],
+    ["src/index.js", "../file", /literal/],
+    ["src/index.js", "src/*", /literal/],
+    ["checks.suite", "checks.full", /reserved/],
+    ['run = "test"', 'run = " "', /non-empty/],
+    ['covers = ["lint"]', 'covers = ["missing"]', /unknown check/],
+    ['covers = ["lint"]', 'covers = ["suite"]', /cycle/],
+    ['covers = ["lint"]', "", /path-selected/],
+    ['run = "lint"', 'run = "lint"\ncovers = ["suite"]', /cycle/],
+  ])
+    assert.throws(() => parseConfig(valid.replace(from, to)), error);
+});
+
 it("accepts a boolean key only as true or false", () => {
   assert.equal(
     parseConfig("[release]\npackage-changelogs = true\n").release["package-changelogs"],

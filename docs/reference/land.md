@@ -4,7 +4,7 @@ Land the current worktree branch on local `main`, so that `main` only receives
 commits that passed the checks in their final form.
 
 ```sh
-devkit land [--plan | --dry-run] [--expect <n>] [--no-rebase] [--each "<command>"] [--allow-undo | --allow-undo-commit <sha>...] [--json | --jsonl] [--compact] [--retries <n>] [--timeout <min>] [-- <check command...>]
+devkit land [--plan | --dry-run] [--expect <n>] [--full] [--also <name>...] [--no-rebase] [--each "<command>"] [--allow-undo | --allow-undo-commit <sha>...] [--json | --jsonl] [--compact] [--retries <n>] [--timeout <min>] [-- <check command...>]
 ```
 
 ### Machine output
@@ -148,6 +148,66 @@ gh issue view 9 -R other/lib --json blocking --jq '.blocking.nodes[] | select(.s
 [GitHub CLI 2.108.0](https://github.com/cli/cli/blob/v2.108.0/api/query_builder.go)
 requests only the first 50 dependencies before filtering for open issues.
 
+### Reviewed check selection
+
+By default Land runs the configured check or your replacement after `--`.
+To opt in, review the [configuration example](configuration.md) against
+your own runners. Upgrade all callers first. Keep a working full
+`land.check` and hk commit, pre-push secret scan and pre-commit hooks on
+`main` before adding `[land.selection]`. Keep CI independent: run the full
+checks without local result reuse on pull requests and pushes to `main`.
+Standalone verification does not use this policy.
+
+In the example, changing only the report runs links. Changing the
+JavaScript file runs links and tests. Add `--also services` to run the
+extra check as well. Repeat `--also` to add more names. `--full` adds
+`land.check` without dropping extras it does not cover. Full does not
+disable runner caches. Neither the branch nor the caller may replace
+the minimum with a command after `--`.
+
+- Review every omitted check's direct and indirect reads. Use literal
+  repository-relative file names in `paths`, not globs. A check without
+  paths is extra-only. List additional data dependencies in `inputs`
+  and runner code, configuration, imports, lockfiles and tool pins in
+  `implementations`. These two lists also accept directory prefixes
+  ending in `/`. Update them with each new reader. A missed dependency
+  can leave local `main` broken until CI detects it.
+- In `selection.covers`, name the checks that the full command includes.
+  Each path-selected check must be covered. A named check may itself
+  declare `covers`. Verify every relationship on identical inputs with
+  deliberate failures before relying on it. Coverage is transitive;
+  cycles and unknown names are errors. Land runs full first if required,
+  then the remaining names alphabetically, once each, sequentially,
+  stopping on failure with one shared check deadline.
+- Under the Land Lock each attempt uses the policy on the verified
+  `main` commit. It unions matches for the final tree diff, including
+  deletions and both sides of moves. Empty diffs, unknown paths,
+  non-regular or executable files, changed inputs and policy edits
+  require the previous full command. New rules cannot reduce coverage
+  until a later landing. Implementation paths declared on either side
+  apply immediately: change the runner separately from its declaration.
+  Non-UTF-8 paths stop Land because it cannot verify runner changes.
+  Changes to implementations (including `hk.pkl`, `package.json`,
+  `mise.toml`, `.mise.toml`, `mise.lock`, `hk-baseline.json` and `.gitattributes`) stop Land:
+  review and remove selection in a separate full landing before migrating
+  the runner. Do not rely on the same command string to prove coverage.
+- Run from a clean repository root, including local-only files. Do not opt
+  in with `merge.verifySignatures`: the guarded update cannot enforce it.
+  Remove coverage overrides before running Land: `HK_SKIP_*`, `HK_PROFILE`,
+  `HK_PROFILES`, `HK_EXCLUDE`, `HK_FILE`, `HK_CONFIG_DIR`, `HK_BASELINE`
+  and Git keys starting with `hk.skip`, `hk.profile`, `hk.exclude`,
+  `hk.file` or `hk.baseline`.
+- Land repeats commit checks and the mandatory range
+  scan after rebase. If the base moves before the selected checks start,
+  Land stops: rerun it to verify the new range. Moves during a successful
+  check use the normal retry budget for forward progress only. A rewrite
+  of the selected base or main enabling selection during an unselected
+  run requires a restart. Shadow comparison is disabled for
+  selected attempts. `--plan` reports the base, tip, paths, coverage,
+  fallback reasons and commands without running the selected checks.
+  `--dry-run` defers selection. Machine output includes `selection`
+  (base, tip, names and reasons); JSONL also emits a selection per attempt.
+
 ### Shadow comparison
 
 Set both `land.shadow-path` and a non-empty `land.shadow-steps` list in
@@ -178,7 +238,8 @@ flowchart TD
   T --> L["Take the Land Lock (wait while another land holds it)"]
   L --> D["Rebase onto main or verify the pinned base with --no-rebase"]
   D --> E["Refuse unapproved reversals of recent main commits and report smaller ones"]
-  E --> P["Run the hk pre-commit steps on the changed files"]
+  E --> V["With selection, repeat commit checks and the secret scan on the final range"]
+  V --> P["Run the hk pre-commit steps on the changed files"]
   P -->|"--plan"| S["Stop without running the check or moving main"]
   P -->|"otherwise"| F["Run the check on the final tip"]
   F --> G["HEAD and worktree unchanged?"]
@@ -295,7 +356,9 @@ All checks must pass before land updates `main`.
     stop all lands before moving the queue directory aside and retrying.
 - **`--timeout <min>`** (default 15) limits each step that runs while land
   holds the Land Lock: the rebase (with `--each`, the limit applies once per
-  commit), the pre-commit steps, and the check. A step that runs longer gets
+  commit), the repeated range verification with selection, the pre-commit
+  steps, and the final check (one shared deadline for all selected commands).
+  A step that runs longer gets
   SIGTERM and, 10 seconds later, SIGKILL; land stops with `main` unchanged and
   releases the lock, so a hung test does not block every later land. Each step
   runs as its own process group and session, so the signals reach every
@@ -375,7 +438,7 @@ All checks must pass before land updates `main`.
   commits. The check command need not repeat these steps.
 - **Check.** Every mode requires a check. Set `check` in the `[land]` table of
   `devkit.toml` to a non-empty shell command, or supply a command after `--` to
-  override it. A bare `--` or a blank command is an error even with a default.
+  override it only without reviewed selection. A bare `--` or a blank command is an error even with a default.
   A single argument runs through the shell (`-- "a && b"`); several
   arguments run as one program without a shell. Its output streams unless you use
   `--compact`, which keeps Land progress visible but sends check output only
@@ -405,14 +468,14 @@ All checks must pass before land updates `main`.
   worktree that has `main` checked out. Immediately before merging, land stops
   if that checkout switched branches or detached HEAD. If local changes in
   its checkout appear during the check and block the merge, the error
-  names the paths. With `--no-rebase` or predicted skips, land uses
+  names the paths. With reviewed selection, `--no-rebase` or predicted skips, land uses
   `git update-ref --stdin` to lock
   `main` at its recorded commit before `git read-tree -u -m` updates the index
   and checkout. If Git cannot confirm the update, inspect the checkout and
   ref before retrying: files may already have changed. A failed `post-merge`
   only warns; the commit landed, so repeat the hook, not the landing.
   By default land uses `git merge --ff-only`. Repositories
-  requiring `merge.verifySignatures` must use that mode with all checks inside
+  requiring `merge.verifySignatures` must use that mode without selection and with all checks inside
   land, since the guarded update cannot enforce Git's signature policy.
   In those repositories, rebase manually to remove copies before landing.
 - **`--retries <n>`** (default 1, ignored with `--no-rebase`): when a move of `main` prevents a fast-forward, for
@@ -692,7 +755,8 @@ summarizes attempts that finished in the
 last `n` × 24 hours (positive integer, default 14) across all local worktrees.
 The report shows elapsed time overall, by worktree and by outcome, Land Lock acquisition
 time for attempts that reached it, and final check duration by selection
-(`configured` for `land.check`, `override` for a command after `--`).
+(`configured` for `land.check`, `override` for a command after `--`,
+`selected` for reviewed selection including full fallbacks).
 Text reports show times in seconds, with sample count, mean, median and nearest-rank p90.
 Use `--attempts` for one line per invocation with its completion time,
 outcome, elapsed time, Land Lock wait and capacity wait. Distributions
@@ -769,8 +833,8 @@ and the other three values are null.
   Each entry in `worktrees` has a `name` and an `elapsedMs` distribution.
   Attempts without a worktree name still count in `records`, so worktree
   counts can sum to less than that total.
-- `checks` groups the `durationMs` distribution by `selection` (`configured`
-  or `override`). Each retry contributes another check run.
+- `checks` groups the `durationMs` distribution by `selection` (`configured`,
+  `override` or `selected`). Each retry contributes another check run.
 - `shadow` appears only with valid shadow records. It reports `compared`,
   `candidates`, `matchRate` (fraction or null without comparisons),
   `inconclusive`, `landedCandidates`, and `reasons` (counts across all recorded

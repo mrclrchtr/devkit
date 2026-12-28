@@ -99,7 +99,9 @@ const COMMANDS = {
   --compact          Keep check output in a log instead of streaming it.
   --retries <n>      Retry if main prevents fast-forward (default 1, none with --no-rebase).
   --timeout <min>    Limit each step in minutes.
-  -- <command...>    Override land.check; quote a shell command as one argument.
+  --also <name>      Add a named check to land.selection. Repeat for more checks.
+  --full             Add full coverage to land.selection without dropping extras.
+  -- <command...>    Override land.check only without selection; quote a shell command as one argument.
 
 Examples:
   devkit land

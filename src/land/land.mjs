@@ -19,7 +19,8 @@
  * mismatches only for verified copies of commits on `main`,
  * runs the repository's own `commit-msg` hook on every message (commits made
  * with `--no-verify` skipped it), and runs its hk `pre-push` hook over the
- * commits, where the Hook Baseline scans them for secrets. It also
+ * commits, where the Hook Baseline scans them for secrets. Selection repeats
+ * both on the rebased range under the lock. Land also
  * stops when uncommitted or untracked files in `main`'s checkout overlap the
  * files the branch changes,
  * because the fast-forward would fail on them after the checks. A failed rebase
@@ -50,7 +51,8 @@
  * main must not move. Otherwise land rebases onto new commits and checks
  * again, `--retries <n>` times (default 1), and reports the commits that
  * arrived on `main`. Each step under the lock (the rebase with `--each`, the
- * pre-commit steps, the check) stops after `--timeout <min>` minutes (default
+ * repeated range scan, pre-commit steps, all checks together) stops after
+ * `--timeout <min>` minutes (default
  * 15), so a hung step cannot hold the lock forever.
  *
  * After the fast-forward, in a Numbered Worktree that landed another branch, it
@@ -75,13 +77,20 @@ import { runPurpose } from "../purpose.mjs";
 import { indent, plural, tail } from "../text.mjs";
 import { worktreeBranch } from "../worktree/worktree.mjs";
 import {
+  checkPlan,
+  explainPlan,
+  plannedCommands,
+  roundPolicy,
+  selectionPreflight,
+} from "./check-plan.mjs";
+import {
   blockedCommand,
   closeCommand,
   closedIssues,
   issueName,
   openDependents,
 } from "./closing-refs.mjs";
-import { checkCommits, refusal } from "./commit-checks.mjs";
+import { checkCommits, refusal, verifySelectedRange } from "./commit-checks.mjs";
 import { dirtyLines, statusEntries } from "./dirty.mjs";
 import { reconcile, verifyReplay } from "./expected.mjs";
 import { checkEvidence, phaseFailure } from "./failures.mjs";
@@ -109,7 +118,7 @@ const DEFAULT_TIMEOUT_MINUTES = 15;
 const MAX_REVERSED_FILES = 20;
 
 export const USAGE =
-  'Usage: devkit land [--plan | --dry-run] [--expect <n>] [--no-rebase] [--each "<command>"] [--allow-undo | --allow-undo-commit <sha>...] [--json | --jsonl] [--compact] [--retries <n>] [--timeout <min>] [-- <check command...>]';
+  'Usage: devkit land [--plan | --dry-run] [--expect <n>] [--full] [--also <name>...] [--no-rebase] [--each "<command>"] [--allow-undo | --allow-undo-commit <sha>...] [--json | --jsonl] [--compact] [--retries <n>] [--timeout <min>] [-- <check command...>]';
 
 function parse(argv) {
   const separator = argv.indexOf("--");
@@ -120,6 +129,8 @@ function parse(argv) {
       args: separator === -1 ? argv : argv.slice(0, separator),
       options: {
         plan: { type: "boolean", default: false },
+        full: { type: "boolean", default: false },
+        also: { type: "string", multiple: true, default: [] },
         "dry-run": { type: "boolean", default: false },
         "no-rebase": { type: "boolean", default: false },
         expect: { type: "string" },
@@ -165,6 +176,8 @@ function parse(argv) {
   }
   return {
     check,
+    full: values.full,
+    also: values.also,
     noRebase: values["no-rebase"],
     plan: values.plan,
     dryRun: values["dry-run"],
@@ -375,7 +388,8 @@ function checkDiagnosis(args, { checked, mainBase, cwd }, contextLines) {
 
 // The pipes hide the terminal from the check, so a terminal run keeps
 // its colors through FORCE_COLOR.
-async function runCheck({ check, compact, timeout, metrics, reporter }, context, log, env) {
+async function runCheck(options, context, log, env) {
+  const { check, compact, timeout, metrics, reporter, checkStarted } = options;
   const shell = check.length === 1;
   if (process.stdout.isTTY) env.FORCE_COLOR = "1";
   if (metrics) env.DEVKIT_LAND_METRICS_FILE = metrics.path;
@@ -389,12 +403,12 @@ async function runCheck({ check, compact, timeout, metrics, reporter }, context,
   let result;
   let summary;
   try {
-    const start = performance.now();
+    const start = checkStarted ?? performance.now();
     result = await withLandProgress(
       (checkEnv) =>
         runStep(check[0], check.slice(1), {
           shell,
-          timeoutMs: budgetMs,
+          timeoutMs: checkStarted ? Math.max(1, budgetMs - (performance.now() - start)) : budgetMs,
           stdin: "inherit",
           env: checkEnv,
           onOutput(target, chunk) {
@@ -615,7 +629,7 @@ function fastForwardError(target, checked, merge) {
  * the landed messages close, or null for a plan.
  */
 async function rebaseCheckAndFastForward(options, log, attemptStats) {
-  const { check, each, allowUndo, retries, timeout, branch, target, allow, worktree } = options;
+  const { each, allowUndo, retries, timeout, branch, target, allow, worktree } = options;
   function begin(phase) {
     attemptStats.outcome = phase;
     options.phase(phase);
@@ -647,9 +661,11 @@ async function rebaseCheckAndFastForward(options, log, attemptStats) {
     attemptStats.outcome = "validate";
     options.reporter?.event("phase", { phase: "validate", attempt: attempt + 1 });
     if (base) assertMain(base);
-    guardedBase = base ?? (expected ? currentMain() : undefined);
+    const roundBase = base ?? currentMain();
+    const previous = roundPolicy(roundBase, guardedBase ?? options.start, options);
+    guardedBase = base ?? (expected || options.selecting ? roundBase : undefined);
+    if (options.selecting || expected) assertMergeReady(target);
     if (expected) {
-      assertMergeReady(target);
       if (runGit(["merge-base", "--is-ancestor", expected.base, guardedBase]).status !== 0) {
         throw new MainMovedError(
           "main was rewritten again. Nothing landed. Review the branch and run land again.",
@@ -681,34 +697,44 @@ async function rebaseCheckAndFastForward(options, log, attemptStats) {
     }
 
     begin("pre-commit");
+    const rebased = git(["rev-parse", "HEAD"]);
+    const plan = checkPlan(roundBase, rebased, previous, options);
+    if (plan) {
+      assertMain(roundBase);
+      attemptStats.selection = "selected";
+      await verifySelectedRange(roundBase, rebased, log, timeout).catch(checkFailure);
+    }
     await runPreCommit(timeout, log, phaseEnv("pre-commit"), worktree).catch(checkFailure);
-    assertClean("after the pre-commit steps", allow, worktree);
-    if (base) assertMain(base);
+    assertClean("after the pre-commit steps", plan ? [] : allow, worktree);
+    if (base || plan) assertMain(roundBase);
     const checked = git(["rev-parse", "HEAD"]);
-    if (expected && checked !== tip) {
+    if ((expected && checked !== tip) || (plan && checked !== rebased)) {
       throw new Error(
         "HEAD moved during pre-commit; main unchanged. Review the branch and run land again.",
       );
     }
-    const shadow = options.shadow && shadowComparison(checked, options.shadow);
+    const shadow = !plan && options.shadow && shadowComparison(checked, options.shadow);
     if (shadow) {
       log(`→ shadow (check unchanged): ${shadow.message}`);
       if (shadow.candidate === null) options.comparisons.push(shadow.message);
     }
+    if (plan) explainPlan(plan, options, log);
     if (options.plan) return null;
 
     const mainBase = guardedBase ?? git(["merge-base", checked, "refs/heads/main"]);
-    log(`→ check: ${check.join(" ")}`);
     begin("check");
     let outcome = "failed";
     const started = performance.now();
     try {
-      await runCheck(
-        options,
-        { checked, mainBase, cwd: process.cwd(), common: options.common },
-        log,
-        phaseEnv("check"),
-      ).catch(checkFailure);
+      for (const next of plannedCommands(plan, options, started)) {
+        log(`→ check: ${next.check.join(" ")}`);
+        await runCheck(
+          next,
+          { checked, mainBase, cwd: process.cwd(), common: options.common },
+          log,
+          phaseEnv("check"),
+        ).catch(checkFailure);
+      }
       outcome = "passed";
     } finally {
       attemptStats.checksMs.push(Math.round(performance.now() - started));
@@ -719,7 +745,7 @@ async function rebaseCheckAndFastForward(options, log, attemptStats) {
     if (git(["rev-parse", "HEAD"]) !== checked) {
       throw new Error(`HEAD moved during the check; ${MAIN} unchanged. Run land again.`);
     }
-    assertClean("after the check", allow, worktree);
+    assertClean("after the check", plan ? [] : allow, worktree);
     // Read before the fast-forward, which empties the range.
     const messages = git([
       "log",
@@ -756,7 +782,7 @@ async function rebaseCheckAndFastForward(options, log, attemptStats) {
           )
         : runGit(["-C", target, "merge", "--ff-only", checked]);
     } catch (error) {
-      if (!expected || !(error instanceof MainMovedError)) throw error;
+      if (base || (!expected && !plan) || !(error instanceof MainMovedError)) throw error;
     }
     if (merge?.status === 0) {
       attemptStats.outcome = "landed";
@@ -978,7 +1004,9 @@ async function runLand(options, log, common, stats) {
   stats.worktree = basename(worktree);
   const target = worktreeOf(MAIN);
   if (!target) throw refusal("missing-main", `No worktree has ${MAIN} checked out.`);
-  const allow = defaults["allow-dirty"] ?? [];
+  const start = base ?? currentMain();
+  const selecting = selectionPreflight(start, worktree, target, defaults, options);
+  const allow = selecting ? [] : (defaults["allow-dirty"] ?? []);
   const kept = assertClean("before landing", allow, worktree);
   if (kept.length > 0) {
     log(
@@ -986,7 +1014,6 @@ async function runLand(options, log, common, stats) {
     );
   }
 
-  const start = base ?? currentMain();
   const approved = approvedCommits(options.undoIds, start);
   const head = git(["rev-parse", "HEAD"]);
   const commits = git([
@@ -1001,7 +1028,9 @@ async function runLand(options, log, common, stats) {
   if (options.plan && !base) {
     log(`→ plan: rebase ${branch} for real, but do not fast-forward ${MAIN}.`);
   }
-  if (dryRun || options.plan) log(`→ check (will not run): ${check.join(" ")}`);
+  if (selecting && dryRun)
+    log("→ selection deferred until after rebase under the Land Lock; use --plan.");
+  if (!selecting && (dryRun || options.plan)) log(`→ check (will not run): ${check.join(" ")}`);
   const action = dryRun ? "dry-run" : options.plan ? "plan" : "land";
   const listing = `→ ${action} ${plural(count, "commit")}:\n${indent(commits)}`;
   let expected;
@@ -1102,6 +1131,10 @@ async function runLand(options, log, common, stats) {
             : undefined,
         expected,
         base,
+        selecting,
+        start,
+        replacement: options.check,
+        assertClean,
         check,
         each,
         timeout,

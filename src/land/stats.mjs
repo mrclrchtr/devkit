@@ -74,7 +74,7 @@ function history(common, days) {
       !(row.lockMs === null || duration(row.lockMs)) ||
       !Array.isArray(row.checksMs) ||
       !row.checksMs.every(duration) ||
-      !["configured", "override"].includes(row.selection) ||
+      !["configured", "override", "selected"].includes(row.selection) ||
       typeof row.outcome !== "string" ||
       !/^[a-z-]+$/.test(row.outcome) ||
       typeof row.mainMoved !== "boolean"
@@ -180,7 +180,7 @@ function summarize(entries, attempts) {
     if (typeof name === "string") worktrees.push({ name, elapsedMs: elapsed(rows) });
   }
   const checks = [];
-  for (const selection of ["configured", "override"]) {
+  for (const selection of ["configured", "override", "selected"]) {
     const runs = entries
       .filter((row) => row.selection === selection)
       .flatMap((row) => row.checksMs);

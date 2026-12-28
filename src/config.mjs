@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { parse } from "smol-toml";
 
 import { git } from "./git.mjs";
+import { checkCoverage } from "./land/selection.mjs";
 
 export const CONFIG_FILE = "devkit.toml";
 
@@ -17,6 +18,7 @@ export const SCHEMA = /** @type {const} */ ({
     each: "string",
     "remove-labels": "strings",
     "revert-exclude": "strings",
+    selection: "selection",
     "shadow-path": "string",
     "shadow-steps": "strings",
     timeout: "minutes",
@@ -38,7 +40,9 @@ export const SCHEMA = /** @type {const} */ ({
   },
 });
 
-/** @typedef {{ string: string, strings: string[], boolean: boolean, minutes: number, label: string, phases: Record<string, {cpu: number}> }} ValueTypes */
+/** @typedef {{ run: string, paths?: string[], covers?: string[] }} NamedCheck */
+/** @typedef {{ implementations: string[], inputs: string[], covers: string[], checks: Record<string, NamedCheck> }} Selection */
+/** @typedef {{ string: string, strings: string[], boolean: boolean, minutes: number, label: string, phases: Record<string, {cpu: number}>, selection: Selection }} ValueTypes */
 /**
  * The tables of a `devkit.toml`, each present, with the keys the file sets.
  * @typedef {{ -readonly [T in keyof typeof SCHEMA]: { -readonly [K in keyof (typeof SCHEMA)[T]]?: ValueTypes[(typeof SCHEMA)[T][K]] } }} Config
@@ -47,7 +51,14 @@ export const SCHEMA = /** @type {const} */ ({
 export const isCapacityName = (value) =>
   typeof value === "string" && /^[A-Za-z0-9][A-Za-z0-9_-]{0,47}$/.test(value);
 const isText = (value) => typeof value === "string" && value.trim() !== "";
+const tableType = {
+  valid: (value) =>
+    value && typeof value === "object" && !Array.isArray(value) && !(value instanceof Date),
+  name: "a table",
+};
 const TYPES = {
+  selection: tableType,
+  table: tableType,
   label: {
     valid: isCapacityName,
     name: "a short project or phase name",
@@ -90,6 +101,56 @@ function check(table, keys, values, source) {
   }
 }
 
+function checkPaths(paths, key, source, allowPrefix) {
+  for (const path of paths) {
+    const literal = allowPrefix && path.endsWith("/") ? path.slice(0, -1) : path;
+    if (
+      literal.trim() !== literal ||
+      /^[A-Za-z]:|[\\*?[\]{}]|\p{Cc}/u.test(literal) ||
+      literal.split("/").some((part) => !part || part === "." || part === "..")
+    ) {
+      throw new Error(
+        `${source}: ${key} requires literal repository-relative paths; invalid path ${JSON.stringify(path)}.`,
+      );
+    }
+  }
+}
+
+/** @param {{ check?: string, selection: Selection }} land */
+function checkSelection({ check: full, selection }, source) {
+  if (!full) throw new Error(`${source}: land.selection requires land.check.`);
+  const keys = {
+    implementations: "strings",
+    inputs: "strings",
+    covers: "strings",
+    checks: "table",
+  };
+  check("land.selection", keys, selection, source);
+  for (const key of Object.keys(keys)) {
+    if (!Object.hasOwn(selection, key))
+      throw new Error(`${source}: land.selection.${key} is required.`);
+  }
+  if (!selection.implementations.length) {
+    throw new Error(`${source}: land.selection.implementations must not be empty.`);
+  }
+  if (selection.implementations.includes(CONFIG_FILE))
+    throw new Error(
+      `${source}: land.selection.implementations cannot include ${CONFIG_FILE}; policy edits already require full coverage.`,
+    );
+  checkPaths(selection.implementations, "land.selection.implementations", source, true);
+  checkPaths(selection.inputs, "land.selection.inputs", source, true);
+  for (const [name, fields] of Object.entries(selection.checks)) {
+    if (!isCapacityName(name) || name === "full") {
+      throw new Error(`${source}: invalid or reserved land.selection check name ${name}.`);
+    }
+    const key = `land.selection.checks.${name}`;
+    check(key, { run: "string", paths: "strings", covers: "strings" }, fields, source);
+    if (!Object.hasOwn(fields, "run")) throw new Error(`${source}: ${key}.run is required.`);
+    checkPaths(fields.paths ?? [], `${key}.paths`, source, false);
+  }
+  checkCoverage(selection, source);
+}
+
 /**
  * The tables of a `devkit.toml` text, each present, checked against SCHEMA.
  * `source` names the file in errors.
@@ -112,6 +173,7 @@ export function parseConfig(text, source = CONFIG_FILE) {
       );
     }
     check(table, SCHEMA[table], values, source);
+    if (table === "land" && values.selection) checkSelection(values, source);
     if (table === "capacity") {
       if (!values.project || !values.phases) {
         throw new Error(`${source}: capacity requires project and phases.`);

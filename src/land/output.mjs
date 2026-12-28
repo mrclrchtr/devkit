@@ -8,6 +8,8 @@ const advice = {
   "merge-signatures":
     "Guarded landing cannot enforce merge.verifySignatures. Rebase manually to remove copies, then run Land without --no-rebase.",
   "invalid-options": "Invalid Land options. Nothing changed. Check devkit land --help.",
+  selection:
+    "Cannot establish trusted Land coverage. Check land.selection, runner inputs and overrides.",
   "check-required": "No check configured. Set land.check or pass a command after --.",
   "invalid-branch": "Switch to a worktree branch other than main before landing.",
   "git-config":
@@ -87,15 +89,21 @@ export function landOutput({ json, jsonl, compact }, write) {
   if (!json && !jsonl) return;
   const logs = !json && !compact;
   let phase = "preflight";
+  let selection;
   const warnings = new Map();
   const send = (record) => write(JSON.stringify({ v: 1, ...record }));
   function event(type, fields) {
     if (type === "phase") phase = fields.phase;
+    if (type === "retry") selection = undefined;
     if (!json) send({ type, ...fields });
   }
   return {
     logs,
     event,
+    selection(fields) {
+      selection = fields;
+      event("selection", fields);
+    },
     warn(code, details = {}) {
       if (warnings.has(code)) return;
       const warning = {
@@ -115,6 +123,7 @@ export function landOutput({ json, jsonl, compact }, write) {
       send({
         type: "result",
         ...fields,
+        ...(selection ? { selection } : {}),
         ...(json && warnings.size ? { warnings: [...warnings.values()] } : {}),
       });
     },
