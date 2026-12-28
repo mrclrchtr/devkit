@@ -3,7 +3,7 @@
   "extends": ["github>mrclrchtr/devkit"],
   "packageRules": [
     {
-      "matchManagers": ["npm"],
+      "matchDatasources": ["npm"],
       "matchDepNames": ["renovate"],
       "groupName": null,
       "schedule": ["* 0-5 * * 1"]
