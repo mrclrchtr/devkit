@@ -51,7 +51,12 @@ A directory without a Git repository first gets `git init -b main`; an agreed tr
 
 For each area, apply its changes (including the surveyed pins, affected lockfiles and approved migrations), then run its checks. Stage only that area's changes, including lockfile updates from the checks. For checks that read the index, stage the inputs first. Verify the staged diff before committing. Commit each changed area separately, following the repository's commit conventions. Run checks marked **after commit** before starting the next area. Area 3's install verifies area 2; area 7's CI check waits for a pull request.
 
-If a check or commit fails, stop and report the blocker. If an existing hook needs a later area's changes to pass, ask the maintainer to combine the dependent changes in one checked commit rather than bypassing the hook.
+If a check or commit fails, follow stricter repository retry rules first.
+
+- If the diff confirms an unambiguous mechanical error introduced by the current setup edits (such as accidentally removed test helpers), correct it once. Stage the correction, review the staged diff again and rerun the failing check. Proceed only if it passes.
+- Stop and report the blocker if the cause is unknown, external or unrelated, the retry fails, or the correction needs approval.
+
+Never bypass hooks or weaken checks. If an existing hook needs a later area's changes to pass, ask the maintainer to combine the dependent changes in one checked commit.
 
 Done when each applied pin matches its target and each area and migration passes its checks, or a check cannot run here and is open (step 4).
 
