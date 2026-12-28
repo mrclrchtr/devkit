@@ -104,6 +104,8 @@ Keep the repository's other excludes. Check: area 3 installs the current devkit 
 
 ### 3. `@mrclrchtr/devkit`
 
+**Before upgrading**, if the target CLI removes a `devkit.toml` table or key the repository uses, land the approved migration on local `main` with the current CLI first. Defer the upgrade until that migration has landed. For `land.each` or `--each`, follow “Check scope” in the target version's `docs/reference/land.md`.
+
 Target: a devDependency at the exact current version (`npm view @mrclrchtr/devkit@latest version`). Pass `@mrclrchtr/devkit@<target>` to `pnpm add -D --save-exact`, `bun add -d --exact`, or `npm install -D --save-exact`.
 
 A repository that gets its first `package.json` here pins its runtime and package manager first, in `[tools]` of the mise configuration at what `mise latest <tool>` prints: `node` (26.15.0 or newer) and `pnpm` or `bun`; npm comes with `node`. Then it runs `mise install` and the install command through `mise exec --`. An existing repository keeps how it provides them. If it runs devkit on Node.js, verify that its version satisfies devkit's `engines.node` before installing.
