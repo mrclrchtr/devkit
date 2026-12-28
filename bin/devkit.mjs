@@ -39,11 +39,15 @@ import {
 /** @type {Record<string, [run: (argv: string[]) => unknown, usage: string, help: string]>} */
 const COMMANDS = {
   "capacity run": [capacityRun, RUN, "Reserve capacity for one local phase and run its program."],
-  "capacity status": [capacityStatus, STATUS, "Show machine capacity, holders and queue."],
+  "capacity status": [
+    capacityStatus,
+    STATUS,
+    "Show machine capacity, holders and queue.\nUse --json for structured output.",
+  ],
   "capacity stats": [
     capacityStats,
     STATS,
-    "Compare local capacity profiles over the last N days (default 14).",
+    "Compare local capacity profiles.\n--days sets the lookback (1–30 days, default 14). --purpose filters requests by purpose (default verification). --json prints the report as JSON.",
   ],
   doctor: [
     doctor,
@@ -53,9 +57,13 @@ const COMMANDS = {
   status: [
     statusCommand,
     STATUS_USAGE,
-    "Show local changes, divergence from main, overlapping files and the land lock.",
+    "Show local changes, divergence from main, overlapping files and the land lock.\nUse --json for structured output.",
   ],
-  "worktree list": [listCommand, LIST_USAGE, "List worktrees, branches and local changes."],
+  "worktree list": [
+    listCommand,
+    LIST_USAGE,
+    "List worktrees, branches and local changes.\nUse --json for structured output.",
+  ],
   "worktree setup": [
     setupWorktree,
     SETUP_USAGE,
@@ -79,7 +87,7 @@ const COMMANDS = {
   "land stats": [
     landStats,
     STATS_USAGE,
-    "Summarize local land attempts across worktrees over the last N days (default 14).",
+    "Summarize local land attempts across worktrees.\n--days sets the lookback (default 14). --purpose filters by purpose (default verification). --attempts includes individual invocations. --json prints the report as JSON.",
   ],
   land: [
     land,
@@ -116,7 +124,7 @@ Examples:
   "commits check": [
     commitsCheck,
     COMMITS_CHECK_USAGE,
-    "Check commits after --from through --to (default HEAD). --strict rejects missing history.",
+    "Check commits after --from through --to (default HEAD). --strict rejects missing history.\nUse --json for structured output.",
   ],
   "docs links": [
     docsLinks,
@@ -162,7 +170,7 @@ Examples:
   "github issues publish": [
     async (args) => (await import("../src/github/issues-publish.mjs")).publish(args),
     "Usage: devkit github issues publish <batch.json> [--dry-run | --resume] | --schema",
-    'Publish sub-issues in dependency order. Print the JSON Schema with --schema.\nExample: {"parent":42,"issues":[{"key":"setup","title":"Setup"}]}\nPut each body in <key>.md beside the batch (here setup.md).',
+    'Publish sub-issues in dependency order.\n--dry-run validates and previews the batch without writing. --resume continues a failed batch with the same inputs. --schema prints the JSON Schema.\nExample: {"parent":42,"issues":[{"key":"setup","title":"Setup"}]}\nPut each body in <key>.md beside the batch (here setup.md).',
   ],
   "github run failures": [
     runFailures,
@@ -172,12 +180,12 @@ Examples:
   "github run watch": [
     runWatch,
     RUN_WATCH_USAGE,
-    "Wait for a run by ID or commit (default HEAD, workflow ci.yml). --json prints the result; --jsonl streams progress and the result. Exit 2 if still running at timeout.",
+    "Wait for a run by ID or commit.\nWithout a run ID, watch --workflow (default ci.yml) for --commit (default HEAD). Poll every --interval seconds (default 30). Exit 2 after --timeout minutes (default 30) if still running. --json prints the result; --jsonl streams progress and the result.",
   ],
   "release prepare": [
     releasePrepare,
     PREPARE_USAGE,
-    "Draft version and release notes. --dry-run previews changes without writing files.",
+    "Draft version and release notes.\n--unit selects npm or pkl. --version specifies the release version. --dry-run previews changes without writing files.",
   ],
   "release plan": [
     releasePlanCommand,
@@ -187,12 +195,12 @@ Examples:
   "release create": [
     releaseCreate,
     CREATE_USAGE,
-    "Create the GitHub release for a Release Commit.",
+    "Create the GitHub release for the Release Commit identified by --sha.",
   ],
   "release publish": [
     releasePublish,
     PUBLISH_USAGE,
-    "Publish the packages of a Release Commit. --check validates without publishing.",
+    "Publish the packages of the Release Commit identified by --sha. --check validates without publishing.",
   ],
 };
 

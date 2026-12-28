@@ -39,6 +39,36 @@ describe("help", () => {
     prints(["github", "run", "watch", "7", "--help"], /^Usage: devkit github run watch /);
   });
 
+  it("explains every long option in each command's usage before the examples", () => {
+    const env = isolatedEnv();
+    const overview = devkit(tmpdir(), env, "--help");
+    assertStatus(overview, 0);
+    const options = (text) => text.match(/--[a-z][a-z0-9-]*/g) ?? [];
+    const commands = overview.stdout.match(/^ {2}devkit .+$/gm);
+    assert.ok(commands?.length, "No commands found in --help");
+    const missing = [];
+    for (const usage of commands) {
+      if (!options(usage).length) continue;
+      const name = usage.trim().split(" ").slice(1);
+      const args = name.slice(
+        0,
+        name.findIndex((word) => !/^[a-z][a-z0-9-]*$/.test(word)),
+      );
+      const result = devkit(tmpdir(), env, ...args, "--help");
+      assertStatus(result, 0);
+      const [synopsis, ...body] = result.stdout.split("\n");
+      assert.equal(synopsis, `Usage: ${usage.trim()}`);
+      const description = body.join("\n").split(/^Examples?:/m)[0];
+      // In an option list, a cross-reference is not an entry for that option.
+      const entries = description.match(/^ {2}--[a-z][a-z0-9-]*/gm);
+      const documented = new Set(entries?.map((entry) => entry.trim()) ?? options(description));
+      for (const flag of options(synopsis)) {
+        if (!documented.has(flag)) missing.push(`${args.join(" ")}: ${flag}`);
+      }
+    }
+    assert.deepEqual(missing, [], "Missing option descriptions in --help");
+  });
+
   it("narrows group help and distinguishes previews from real rebases", () => {
     prints(["worktree", "--help"], /devkit worktree add[\s\S]*devkit worktree remove/);
     prints(["github", "run", "-h"], /devkit github run watch/);
