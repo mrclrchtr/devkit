@@ -9,6 +9,145 @@ remains offline. Neither changes the check, standalone verification or CI covera
 [ADR 0006](../adr/0006-land-check-coverage.md) permits a narrower Land check
 only with evidence that this path-only comparison cannot provide.
 
+## Reviewed inputs: cold wins, frequent stops
+
+[Issue #112](https://github.com/mrclrchtr/devkit/issues/112), `9cfb4aa`:
+**retain full verification**. Skipping both suites saved about 100 seconds
+on a cold text edit but nothing on a warm one. The trial policy would have
+stopped 31 of 57 local landings, compared with ten possible shortcuts.
+This is a recommendation, not an activated policy. Earlier experiments below
+predate [reviewed inputs](../adr/0007-reviewed-land-inputs.md).
+
+### Trial boundary and cost
+
+In a disposable clone, append this trial to `devkit.toml` on the base, not
+on the branch under test. Keep the existing full command. Only the two
+runtime suites differ; Terraform, repository-wide links, diagnostics,
+package checks, hooks and secret scans stay in place.
+
+```toml
+[land.selection]
+implementations = ["bin/", "src/", "tools/", "pkl/", "bun.lock", "bunfig.toml", "tsconfig.json"]
+inputs = ["test/", "infra/"]
+covers = ["text"]
+
+[land.selection.checks.text]
+paths = ["AGENTS.md", "docs/benchmarks/local-checks.md", "docs/reference/capacity.md", "docs/reference/land.md", "skills/setup-devkit/SKILL.md"]
+run = "mise exec -- hk check --all --quiet --skip-step test --skip-step test-bun"
+```
+
+Match each successful local Land record from the update to `147dfc8`
+through `9cfb4aa` to the unique `main` reflog update within two seconds
+of completion. Compare the previous and new trees with `--no-renames`.
+Of 57 matches, ten changed only listed files: three each for the skill,
+`AGENTS.md` and the capacity guide, one for the Land guide. One capacity
+edit also changed the benchmark report; none changed just the report.
+The two fastest of the ten checks took 1.8 and 2.0 seconds. These are
+opportunities, not ten proven savings.
+
+Across all 57, 20 left the tracked suite inputs unchanged. Compare the
+paths and blob IDs for the [declared inputs](../../hk.pkl) with previous
+successful tips in this window. Three had a match in the same worktree
+(1.8–3.5 s), nine only elsewhere and eight nowhere (71–250 s across the
+last two groups). This estimates reuse, not observed hits: standalone
+checks, eviction and capacity waits are not controlled. The [hk key](https://hk.jdx.dev/configuration.html#cache)
+includes the working directory. Sharing just the cache directory does not
+solve those nine cases.
+
+Eight landings touched built-in runner files. The trial raises that to 31:
+`bin/devkit.mjs` imports the CLI commands, including Doctor, and launches
+links and capacity; `tools/` runs package and diagnostics checks; Pkl,
+lockfiles and tool configuration affect execution. The directory prefixes
+are conservative, not a claim that every source file is essential. Even
+one approved text path still incurs the runner restrictions. Neither
+`--full` nor a replacement after `--` can bypass them. A runner migration
+requires [removing selection separately](../reference/land.md#reviewed-check-selection),
+then reviewing and restoring it after the migration. The 31 stops are a
+replay with continuous opt-in, not 31 independent migration cycles.
+
+### Paired runs
+
+Use Node 26.15.1, Bun 1.5.0, hk 2.18.0, Pkl 0.33.2 and OpenTofu 1.13.12
+on macOS arm64. Install dependencies, providers and hooks. Mark runs with
+`DEVKIT_CAPACITY_PURPOSE=benchmark`. Warm an isolated `HK_CACHE_DIR` with
+the full command on the trial base. Restore a copy of that snapshot before
+each run. In `AGENTS.md` replace “Work in a numbered” with “Use a numbered”.
+Run `node bin/devkit.mjs land --json --plan` first. All three plans chose
+`text`. For the rebase case, first advance the clone's `main` with two
+comment lines in `src/doctor/standard.mjs`. Use the **post-plan** tip for
+both arms. For the other-worktree case use a second checkout of the same
+base with the first checkout's cache snapshot.
+
+Reset only the disposable clone's branches to the same base and tip between
+attempts. Run Land with selection, then with `--full`, then reverse the order.
+All twelve passed. Seconds below include Land overhead; the separate plan
+is not timed, so the rebase row excludes the rebase itself.
+
+| Text edit | Full Land | Selected Land | Longest capacity wait in full runs |
+| --- | ---: | ---: | ---: |
+| Warm | 4.12 / 4.01 | 5.81 / 4.04 | none |
+| Other worktree | 117.89 / 138.79 | 4.10 / 4.06 | 0.13 / 32.94 |
+| After rebase | 106.31 / 106.70 | 4.12 / 4.11 | 0.14 / 0.08 |
+
+Capture [hk timings](https://hk.jdx.dev/logging.html#a-run-is-slow) in
+separate command replays on the same tips: set `HK_TIMING_JSON` outside
+the checkout, use `--verbose` instead of `--quiet` for text pairs and
+check for `passed before, unchanged`. Nested hooks can overwrite the file;
+keep only outer reports with `docs-links`. Do not add overlapping steps.
+The table shows one outer report per case in seconds, not a breakdown of
+the Land samples above. A dash means intentionally omitted.
+
+| Check | Wall | Node | Bun | Terraform | Links |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Unchanged warm | 1.77 | hit | hit | hit | 0.18 |
+| Warm text | 1.62 | hit | hit | hit | 0.24 |
+| Warm selected | 1.60 | — | — | hit | 0.24 |
+| Other worktree | 96.39 | 35.77 | 96.30 | 1.27 | 0.28 |
+| Other selected | 1.64 | — | — | 0.87 | 0.23 |
+| After rebase | 97.65 | 36.01 | 97.58 | hit | 0.20 |
+| Rebased selected | 1.66 | — | — | hit | 0.22 |
+| Two comment lines | 120.06 | 40.81 | 119.99 | hit | 0.25 |
+| JSON indentation | 103.36 | 39.11 | 103.28 | hit | 0.18 |
+
+For the source controls, independently insert two comment lines before
+`survey` (the original `b42f6b5` comments are already present), or change
+its JSON indentation from two to four spaces. Both plans **stopped** on
+`src/doctor/standard.mjs`. There is no valid reduced run. Full hk wall
+samples were 120.11 / 132.73 and 103.41 / 98.64 seconds respectively;
+the unchanged warm control took 1.82 / 1.82. Actual Land without the trial,
+using a separately warmed snapshot at `9cfb4aa`, passed in 97.72 and
+97.48 seconds. Both suites key `src/**`; Bun spanned nearly the whole
+check. Skipping independent checks would not remove that work. Do not
+classify comments. Consider independently cacheable suites for source
+edits, or investigate safe cross-worktree reuse for text edits separately.
+
+### Failure probes and rollback
+
+The suite readers in `test/reference.test.mjs` and `test/hook-baseline.test.mjs`
+use the configuration and Hook Baseline references, not these five paths.
+Skill tests use fixtures. Neither suite required the five working copies:
+repeat the [reader probe](#probe-for-readers-in-the-four-proposed-omissions)
+with all five unreadable and only `-S test -S test-bun`; both passed with
+`HK_CACHE=0` (95.78 s). That does not exclude Git or optional reads.
+
+| Change in the clone | Observed selection and result |
+| --- | --- |
+| Edit `AGENTS.md` plus `README.md`, or move `AGENTS.md` to `MOVED.md` | Uncovered path forced full; both normal and forced runs passed. |
+| Delete the Land guide or rename its Machine output heading | `text` and forced full both failed `docs-links` on an incoming link from the README or GitHub guide. |
+| Edit policy or a declared infrastructure input alongside text | Both plans required full. Changing `hk.pkl` instead stopped planning. |
+| Advance the input policy during a check | The existing `reselects against the new main` integration test passed: selected first, full on retry. |
+| Add a test requiring `AGENTS.md` to contain “Work in a numbered” | Adding the reader planned full. Both runtimes passed on the base and failed directly after the text edit. With the reader already on the base and stale declarations, `text` landed the broken edit; forced full with no matching suite result rejected it. Moving `AGENTS.md` from `paths` to `inputs` restored a full plan. |
+
+The last case violates the reader-update requirement. On a gap, stop
+using the shortcut, require full verification with `HK_CACHE=0` (full
+alone still reuses passes), and remove the affected selection before
+repairing the runner. Update both the suite cache inputs and Land policy
+with the reader and rerun the failure probes before reconsidering opt-in.
+Do not defer a known gap to CI. CI and standalone verification are unchanged.
+For separate consumer evaluations require the first published Devkit release
+containing `4131637`; no such tag existed at evaluation time (latest
+`v5.3.0`). Verify the released version before adoption.
+
 ## Observed opportunities
 
 Of 29 local Land attempts through `494edfa`, 28 landed and one failed its
