@@ -23,8 +23,6 @@ const advice = {
   overlap: "Local changes block fast-forward. Inspect git status in the main worktree.",
   "capacity-active":
     "Land cannot take the lock inside a capacity reservation. Run it outside the reservation.",
-  "each-without-rebase":
-    "Per-commit checks require rebase. Remove --no-rebase or disable per-commit checks.",
   validate: "Worktree verification failed under the lock. Inspect both worktrees before retrying.",
   preflight: "Preflight failed. Check devkit status, configuration and commit requirements.",
   "no-commits": "No commits ahead of main. Check the branch and commit the intended changes.",

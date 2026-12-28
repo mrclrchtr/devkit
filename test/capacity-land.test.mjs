@@ -149,7 +149,10 @@ it("leaves an inherited progress channel to the outer wrapper", async () => {
 });
 
 it("records capacity waits by Land phase and reserves check metrics for the final check", () => {
-  const { root, main, feature, env, featureGit } = fixture();
+  const { root, main, feature, env, featureGit, mainGit } = fixture();
+  mainGit("commit", "--allow-empty", "-m", "feat: advance main");
+  mainGit("config", "hook.probe.event", "pre-rebase");
+  mainGit("config", "hook.probe.command", "probe rebase");
   writeFileSync(join(feature, "hk.pkl"), "// enable pre-commit\n");
   writeFileSync(
     join(feature, "devkit.toml"),
@@ -197,8 +200,6 @@ it("records capacity waits by Land phase and reserves check metrics for the fina
       DEVKIT_LAND_PHASE: "inherited",
     },
     "land",
-    "--each",
-    "probe rebase",
     "--",
     "probe",
     "check",

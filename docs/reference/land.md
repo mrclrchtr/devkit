@@ -4,7 +4,7 @@ Land the current worktree branch on local `main`, so that `main` only receives
 commits that passed the checks in their final form.
 
 ```sh
-devkit land [--plan | --dry-run] [--expect <n>] [--full] [--also <name>...] [--no-rebase] [--each "<command>"] [--allow-undo | --allow-undo-commit <sha>...] [--json | --jsonl] [--compact] [--retries <n>] [--timeout <min>] [-- <check command...>]
+devkit land [--plan | --dry-run] [--expect <n>] [--full] [--also <name>...] [--no-rebase] [--allow-undo | --allow-undo-commit <sha>...] [--json | --jsonl] [--compact] [--retries <n>] [--timeout <min>] [-- <check command...>]
 ```
 
 ### Machine output
@@ -66,14 +66,10 @@ Dry runs never write these logs.
   Check the log before rewording: the hook may check repository files too.
 - For a stopped rebase, `aborted` reports whether Git successfully aborted.
   Unmerged files appear as up to 20 Git-displayed paths in `files` and
-  an `omittedFiles` count, even if a command caused the conflicts. Land uses
-  Git's `--reschedule-failed-exec` to distinguish a failed `each` command
-  from a failed pick (`conflict`) or a later Git error. If abort fails,
-  inspect the pending rebase before continuing: Git can rerun that command.
-  When available, `commit` is the original conflicting
-  commit, or the replayed HEAD for a failed `each` step. Other steps are
-  `timeout`, `interrupted` and `rebase`. The exit status is Git's, not that
-  of the shell command. Commands and commit subjects stay out of the result.
+  an `omittedFiles` count. For a `conflict`, `commit` identifies the original
+  conflicting commit when available. Other steps are `timeout`, `interrupted`
+  and `rebase`. If abort fails, inspect the pending rebase before continuing.
+  The exit status is Git’s. Commit subjects stay out of the result.
 
 #### Revert guard output
 
@@ -263,7 +259,7 @@ All checks must pass before land updates `main`.
 - **`--dry-run`** previews the commits, rebase, check command and target
   checkout. It checks the local preconditions, including `--expect` and file
   overlaps, without taking the Land Lock, changing either worktree, running
-  hooks, rebasing or executing `--each` or the check. It cannot predict rebase
+  hooks, rebasing or running the check. It cannot predict rebase
   conflicts. Choose either `--dry-run` or `--plan`, not both.
 
   The advisory revert preview uses the unique merge base of `main` and
@@ -273,8 +269,7 @@ All checks must pass before land updates `main`.
   approval. Rebasing can change the diff or shift the 30-commit window.
 - **`--plan`** reproduces the hooks without landing. It lists the commits and
   prints the required check command without running it. **The default rebase is real:**
-  it can rewrite the current branch and runs `--each`, including a command
-  from `devkit.toml`. All the usual safeguards and hooks through the pre-commit
+  it can rewrite the current branch. All the usual safeguards and hooks through the pre-commit
   steps apply. Then land releases the Land Lock and stops without moving
   `main`, switching branches, deleting a branch, or printing issue commands.
   To reproduce a failure in a repository wrapper, use the same runtime and
@@ -302,8 +297,7 @@ All checks must pass before land updates `main`.
   `git rebase --autostash`, which applies their changes again after the rebase
   and also after an abort, without the stash stack that all worktrees share,
   and leaves them in place whatever the outcome. The pre-commit steps and the
-  check run with them in the worktree, and `--each` with the untracked ones
-  only, so list only files that no check reads.
+  check run with them in the worktree, so list only files that no check reads.
   land refuses a landing whose rebase would change one of them, that is when
   the branch or `main` changes the same path, and names it.
 - **`--expect <n>`** defaults to one, except that `--dry-run` previews any
@@ -355,8 +349,7 @@ All checks must pass before land updates `main`.
     (result code `queue`) rather than bypassing FIFO. If the queue is corrupt,
     stop all lands before moving the queue directory aside and retrying.
 - **`--timeout <min>`** (default 15) limits each step that runs while land
-  holds the Land Lock: the rebase (with `--each`, the limit applies once per
-  commit), the repeated range verification with selection, the pre-commit
+  holds the Land Lock: the rebase, the repeated range verification with selection, the pre-commit
   steps, and the final check (one shared deadline for all selected commands).
   A step that runs longer gets
   SIGTERM and, 10 seconds later, SIGKILL; land stops with `main` unchanged and
@@ -383,23 +376,23 @@ All checks must pass before land updates `main`.
   UTF-16 code units or unsupported names). Compact timeout output
   omits the replay command and failure excerpts.
 - **Rebase.** A rebase can flatten merge commits. Use `--no-rebase` to
-  preserve them. It is incompatible with `--each` (including `land.each`),
-  which needs a rebase. A conflict or a failing `--each` aborts the rebase and
-  leaves the branch as it was; the error names the conflicting files or the
-  failing commit. When a commit write fails with a recognized signing
+  preserve them. On conflict, Land names the conflicting files and aborts
+  the rebase to restore the branch. When a commit write fails with a recognized signing
   diagnostic (GPG, 1Password or common SSH key and agent errors), Land reports
   `signing-failed` in the `rebase` phase after a successful abort. An unknown
   signer diagnostic can still appear as a generic rebase failure.
   Check your signing key and agent, then retry Land and approve any
   signing request. Land neither disables signing nor retries it automatically.
-- **`--each "<command>"`** runs a fast check after every rebased commit
-  (`git rebase --exec`), so every landed commit passes it, not only the tip.
-  It runs without the repository-local Git variables
-  (`git rev-parse --local-env-vars`, except the config overrides `GIT_CONFIG_PARAMETERS` and
-  `GIT_CONFIG_COUNT`) that `git rebase --exec`
-  exports in a linked worktree, so a test that runs `git` in a fixture
-  repository does not reach this one. If the check reads installed packages,
-  see [Dependency-sensitive per-commit checks](#dependency-sensitive-per-commit-checks).
+- **Check scope.** Land runs the final check once per attempt on the branch
+  tip, not on intermediate commits. If a retry rebases onto a new `main`,
+  Land checks the new tip again. Without selection, migrate from `--each`
+  or `land.each` by combining the command with the existing final check in
+  `land.check` or after `--`, for example `devkit land -- "pnpm typecheck && pnpm verify"`.
+  With `land.selection`, update both `land.check` and the selected checks
+  that need this coverage. Use `--full` to require the full command.
+  If `main` contains both `land.selection` and `land.each`, land the reviewed
+  migration with the previous devkit version **before upgrading**. The new
+  version rejects the old policy on `main` even if the branch removes the key.
 - **Revert guard.** A branch built on a `main` that moved (for example squashed
   with `git reset --soft main` or amended onto it) carries the reverse of
   `main`'s new commits. If the branch reverses at least 80 % of the lines (at
@@ -462,8 +455,7 @@ All checks must pass before land updates `main`.
   [`cache = true`](https://hk.jdx.dev/configuration.html) (and `cache_inputs`
   for what they read beyond their files), or a script that reruns only what
   did not pass on an unchanged tree. See [Reusing service checks after a rebase](#reusing-service-checks-after-a-rebase).
-- **Defaults.** `--each` and `--timeout` default to the `[land]` table
-  of `devkit.toml`.
+- **Defaults.** `--timeout` defaults to `land.timeout` in `devkit.toml`.
 - **Fast-forward.** `main` moves to the exact commit that was checked, in the
   worktree that has `main` checked out. Immediately before merging, land stops
   if that checkout switched branches or detached HEAD. If local changes in
@@ -513,7 +505,7 @@ Examples:
 ```sh
 devkit land --dry-run --expect 2 -- pnpm verify
 devkit land --plan --expect 2 -- pnpm verify
-devkit land --expect 2 --each "pnpm typecheck" -- pnpm verify
+devkit land --expect 2 -- "pnpm typecheck && pnpm verify"
 devkit land -- "bun run lint && bun run test"
 ```
 
@@ -623,37 +615,6 @@ failures writes nothing. Invalid results, write failures and reports over
 256 KiB leave Land's usual diagnostics available without changing the test
 exit status. Use one run per path: reports are not merged, and the last
 successfully published failure report wins.
-
-## Dependency-sensitive per-commit checks
-
-If a check reads installed packages, run the repository's frozen install
-command before the check **on every commit, including the first**. The Hook
-Baseline's checkout, merge and rewrite hooks do not install before each
-`--each` check. Even if the first commit leaves its parent's lockfile
-unchanged, `node_modules` may still contain a later commit's dependencies.
-
-For example, to check a tracked copy of files from a patched dependency:
-
-```sh
-devkit land --expect 2 --each 'pnpm install --frozen-lockfile && pnpm skills:check'
-```
-
-To make this the default, set `each` in the existing `[land]` table of
-`devkit.toml`:
-
-```toml
-[land]
-each = "pnpm install --frozen-lockfile && pnpm skills:check"
-```
-
-Use `&&` so a failed install skips the check. If either command fails, land
-reports the failing commit and aborts the rebase. Git restores the branch,
-but `node_modules` may still reflect an intermediate commit or a partial
-install. After an abort, rerun the frozen install in the restored worktree
-(`pnpm install --frozen-lockfile` in this example).
-
-For checks that do not need installed packages, pass just the check command.
-Land adds no install step to `--each`.
 
 ## Test a land wrapper
 

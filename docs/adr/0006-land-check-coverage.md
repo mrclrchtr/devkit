@@ -14,7 +14,7 @@ this decision approves no omissions.
 
 - CI keeps the full commit range checks, `hk check --all` and its separate
   jobs. Standalone verification stays unchanged. Land keeps commit checks,
-  secret scans, pre-commit, per-commit commands and Git safeguards regardless
+  secret scans, pre-commit and Git safeguards regardless
   of the final tree diff.
 - For each omission, document the evidence, how new dependencies invalidate
   it and how the policy fares against full checks and deliberate failures. A path match alone is not

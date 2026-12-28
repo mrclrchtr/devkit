@@ -336,7 +336,7 @@ describe("devkit land", () => {
     const { main, feature, git, commit, land, head } = fixture();
     commit(main, "b.txt", "b\n");
     commit(feature, "hk.pkl", "// hooks\n");
-    commit(feature, "devkit.toml", '[land]\ncheck = "touch checked"\neach = "touch each"\n');
+    commit(feature, "devkit.toml", '[land]\ncheck = "touch checked"\n');
     const base = head(main);
     const tip = head(feature);
     const bin = join(main, "..", "bin");
@@ -352,7 +352,7 @@ describe("devkit land", () => {
     assertStatus(preview, 0);
     assert.match(preview.stdout, /dry-run 3 commits:/);
     assert.match(preview.stdout, /check \(will not run\): touch checked/);
-    assert.match(preview.stdout, /would rebase feature onto main with --each "touch each"/);
+    assert.match(preview.stdout, /would rebase feature onto main/);
 
     const mixed = land({ env }, "--dry-run", "--plan");
     assertStatus(mixed, 1);

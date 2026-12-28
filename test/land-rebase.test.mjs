@@ -88,11 +88,6 @@ describe("devkit land rebase", () => {
     const side = git(feature, "commit-tree", "main^{tree}", "-p", base, "-m", "feat: side");
     git(feature, "merge", "--no-ff", "-m", "feat: merge side", side);
     const tip = head(feature);
-    const each = land("--no-rebase", "--expect", "3", "--each", "true", "--", "true");
-    assertStatus(each, 1);
-    assert.match(each.stderr, /cannot run --each/);
-    assert.equal(head(feature), tip);
-    assert.equal(head(main), base);
 
     const result = land(
       "--no-rebase",
@@ -173,14 +168,16 @@ describe("devkit land rebase", () => {
     });
   }
 
-  for (const each of [
+  for (const command of [
     "git reset --hard HEAD^",
-    "echo changed > d.txt && git commit -am changed --amend",
+    "echo changed > d.txt && git commit -am changed --amend --no-post-rewrite",
   ]) {
-    it(`checks the replay before running checks after: ${each}`, () => {
-      const { main, feature, land, head } = rewrittenMain();
+    it(`checks the replay before running checks after: ${command}`, () => {
+      const { main, feature, land, head, git } = rewrittenMain();
       const before = head(main);
-      const result = land("--each", each, "--", "touch ran");
+      git(main, "config", "hook.mutate.event", "post-rewrite");
+      git(main, "config", "hook.mutate.command", `${command}; :`);
+      const result = land("--", "touch ran");
       assertStatus(result, 1);
       assert.match(result.stderr, /Rebase did not preserve/);
       assert.equal(head(main), before);
@@ -290,7 +287,7 @@ describe("devkit land rebase", () => {
         git(main, "config", "gpg.format", "openpgp");
         git(main, "config", "gpg.program", join(tools, "signer"));
       }
-      const run = land(format, "--each", "touch ran", "--", "touch ran");
+      const run = land(format, "--", "touch ran");
       const { result } = landEvents(run, "failed", format === "--jsonl");
       assert.equal(result.phase, "rebase");
       assert.equal(result.code, "signing-failed");
@@ -308,27 +305,6 @@ describe("devkit land rebase", () => {
     assert.equal(git(feature, "config", "commit.gpgsign"), "true");
   });
 
-  it("does not mistake signing diagnostics from a failed --each for a failed replay", () => {
-    const { main, feature, git, land } = fixture();
-    const refs = git(main, "show-ref");
-    const each =
-      "echo 'error: gpg failed to sign the data'; echo 'error: failed to write commit object'";
-    for (const stop of ["exit 1", "echo dirty >> a.txt"]) {
-      const run = land(
-        { env: { LC_ALL: "de_DE.UTF-8" } },
-        "--each",
-        `echo "locale=$LC_ALL"; ${each}; ${stop}`,
-        "--",
-        "true",
-      );
-      assertStatus(run, 1);
-      assert.match(run.stderr, /locale=de_DE.UTF-8\n/);
-      assert.match(run.stderr, /Fix the failing check and run land again/);
-    }
-    assert.equal(git(main, "show-ref"), refs);
-    assert.equal(git(feature, "branch", "--show-current"), "feature");
-  });
-
   it("aborts a conflicting rebase, names the files, and leaves both branches unchanged", () => {
     const { main, feature, git, commit, head } = fixture();
     git(main, "config", "diff.relative", "true");
@@ -338,7 +314,7 @@ describe("devkit land rebase", () => {
     const before = head(feature);
     const mainBefore = head(main);
 
-    const result = devkit(sub, isolatedEnv(), "land", "--each", "true", "--", "true");
+    const result = devkit(sub, isolatedEnv(), "land", "--", "true");
 
     assertStatus(result, 1);
     assert.equal(head(main), mainBefore);
@@ -347,22 +323,5 @@ describe("devkit land rebase", () => {
     assert.match(result.stderr, /Rebase onto main by hand, resolve them, and run land again\.\s*$/);
     assert.equal(head(feature), before);
     assert.equal(git(feature, "status", "--porcelain"), "");
-  });
-
-  it("keeps the check failure when git cannot abort the rebase", () => {
-    const { main, feature, git, land, head } = fixture();
-    const mainBefore = head(main);
-    const before = head(feature);
-    const each = 'touch "$(git rev-parse --git-path index.lock)"; echo broken; exit 1';
-
-    const result = land("--each", each, "--", "true");
-
-    assertStatus(result, 1);
-    assert.match(result.stderr, /\nbroken\n/);
-    assert.match(result.stderr, /git rebase --abort failed:/);
-    assert.match(result.stderr, /Could not abort the rebase\. Run git status/);
-    assert.doesNotMatch(result.stderr, /No rebase is pending/);
-    assert.equal(head(main), mainBefore);
-    assert.equal(git(feature, "rev-parse", "feature"), before);
   });
 });

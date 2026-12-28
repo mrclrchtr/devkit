@@ -97,8 +97,7 @@ const COMMANDS = {
   --dry-run          Preview all reversal matches without locking, rebasing or running hooks or checks.
   --plan             Really rebase unless --no-rebase is set. Run hooks but skip the final check and fast-forward.
   --expect <n>       Expect n intended commits (default 1, unrestricted in --dry-run).
-  --each <command>   Run a command after each rebased commit.
-  --no-rebase        Require current main and stop if it moves. Incompatible with --each.
+  --no-rebase        Require current main and stop if it moves.
   --allow-undo       Permit all reversals of recent main commits.
   --allow-undo-commit <sha>
                      Permit reversing one main commit (unique ID, 4+ hex digits). Repeat per commit.

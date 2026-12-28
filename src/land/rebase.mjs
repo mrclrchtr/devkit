@@ -15,8 +15,7 @@ function signingFailed(output) {
     /^error: (?:gpg failed to sign the data|1Password:|Signing failed:|Load key |Couldn't load public key |.*agent refused operation)/im.test(
       output,
     ) &&
-    // An --each command can print the same diagnostics. Only a stopped replay
-    // has a REBASE_HEAD; an exec failure (including a dirty tree) does not.
+    // Only diagnose a signing failure during a stopped replay.
     runGit(["rev-parse", "--verify", "--quiet", "REBASE_HEAD"]).status === 0
   );
 }
@@ -28,46 +27,19 @@ function rebaseInProgress() {
   );
 }
 
-/**
- * The repository-local variables to unset before `--each`, as git does before it
- * runs a command in another repository: config overrides stay.
- */
-function repositoryVariables() {
-  const kept = new Set(["GIT_CONFIG_PARAMETERS", "GIT_CONFIG_COUNT"]);
-  return git(["rev-parse", "--local-env-vars"])
-    .split("\n")
-    .filter((name) => name && !kept.has(name));
-}
-
-/**
- * Rebase onto `main`; on failure abort the rebase and throw what stopped it.
- * `--each` runs once per commit, so the rebase may take the time limit once per
- * commit.
- */
-export async function rebase(each, timeout, onto, env) {
-  // In a linked worktree `git rebase --exec` exports GIT_DIR, which sends the git
-  // calls of the command, such as a test's `git init` of a fixture, to this
-  // repository. The command runs in the worktree root, so git finds this
-  // repository by discovery without the variables.
-  // Parse Git's diagnostics in English, but keep the caller's locale for checks.
-  const locale =
-    env.LC_ALL === undefined
-      ? "unset LC_ALL"
-      : `export LC_ALL='${env.LC_ALL.replaceAll("'", "'\\''")}'`;
-  const eachCommand = each && `unset ${repositoryVariables().join(" ")}; ${locale}; ${each}`;
-  const exec = eachCommand ? ["--reschedule-failed-exec", "--exec", eachCommand] : [];
-  const limit = each ? timeout * Number(git(["rev-list", "--count", `${MAIN}..HEAD`])) : timeout;
+/** Rebase onto main and abort a stopped replay on failure. */
+export async function rebase(timeout, onto, env) {
   // The worktree is clean but for local-only files. --autostash sets their
   // changes aside in a commit of its own, not on the stash stack that all
   // worktrees share, and applies them again after the rebase and its abort.
-  const result = await runStep("git", ["rebase", "--autostash", onto, ...exec], {
-    timeoutMs: limit * 60_000,
+  const result = await runStep("git", ["rebase", "--autostash", onto], {
+    timeoutMs: timeout * 60_000,
     env: { ...env, LC_ALL: "C" },
   });
   if (result.error) {
     throw new Error(`git could not start: ${result.error.message}; ${MAIN} unchanged.`);
   }
-  const stopped = stopReason(result, each ? `${timeout} min per commit` : `${timeout} min`);
+  const stopped = stopReason(result, `${timeout} min`);
   if (result.status === 0) {
     if (!result.interrupted) return;
     throw new Error(
@@ -83,18 +55,13 @@ export async function rebase(each, timeout, onto, env) {
       failure: { step, message, exitCode: result.status, signal: result.signal },
     });
   }
-  const { details, conflicts } = rebaseFailure(result, eachCommand);
-  const stoppedAt = git(["log", "-1", "--format=%h %s"]);
+  const { details, conflicts } = rebaseFailure(result);
   let cause;
   let advice;
   let diagnosis = "";
   if (stopped) {
-    cause = `${each ? `\`${each}\` after ${stoppedAt}` : "The rebase"} was stopped: ${stopped}.`;
+    cause = `The rebase was stopped: ${stopped}.`;
     advice = result.timedOut ? TIMEOUT_ADVICE : "Run land again.";
-  } else if (details.step === "each") {
-    cause = `\`${each}\` failed after ${stoppedAt}.`;
-    diagnosis = "The --each check failed. ";
-    advice = "Fix the failing check and run land again.";
   } else if (conflicts) {
     cause = `Rebase conflicts in:\n${indent(conflicts)}`;
     advice = `Rebase onto ${MAIN} by hand, resolve them, and run land again.`;

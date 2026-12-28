@@ -101,11 +101,12 @@ describe("devkit land lock", () => {
       commit(cwd, branch, branch);
       return landAsync({ cwd }, "--", "true");
     };
+    commit(main, "other.txt", "new base\n");
+    git(main, "config", "hook.wait.event", "pre-rebase");
+    git(main, "config", "hook.wait.command", "while ! test -f ../rebased; do sleep 0.1; done; :");
     const holder = landAsync(
       "--timeout",
       "0.5",
-      "--each",
-      "while ! test -f ../rebased; do sleep 0.1; done",
       "--",
       "while ! test -f ../finish; do sleep 0.1; done; exit 1",
     );

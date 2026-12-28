@@ -24,33 +24,29 @@
  * stops when uncommitted or untracked files in `main`'s checkout overlap the
  * files the branch changes,
  * because the fast-forward would fail on them after the checks. A failed rebase
- * (a conflict or a failed `--each` command) is aborted, so the branch is left
- * as it was.
- * `--each` runs without the repository-local Git variables, such as `GIT_DIR`,
- * that `git rebase --exec` exports in a linked worktree. After
- * the rebase it refuses a branch that reverts recent commits on `main`, and
+ * is aborted to restore the branch. After the rebase Land refuses a branch
+ * that reverts recent commits on `main`, and
  * names small ones it reverts completely, except those approved individually
  * with `--allow-undo-commit` or together with `--allow-undo`, and
  * runs the read-only steps of the repository's hk `pre-commit` hook on the
  * files the branch changes (commits made with `--no-verify` skipped them too).
  *
  * The check defaults to land.check in devkit.toml. It runs as a shell command for a single argument
- * (`-- "a && b"`), as with `--each`; several arguments run as one program with
+ * (`-- "a && b"`); several arguments run as one program with
  * its arguments, without a shell. A failed check's error summarizes failures
  * and shows how to diagnose the check at the verified revision.
  * The check runs on every landing; land keeps no results to skip it, because
  * only the check knows what it reads besides the tree, so reuse belongs in the
  * check (an hk step with `cache = true`, or a retry script).
  *
- * `--each` and `--timeout` default to `each` and `timeout` in the `[land]` table of the repository's
- * `devkit.toml`.
+ * `--timeout` defaults to `land.timeout` in `devkit.toml`.
  *
  * From the rebase to the fast-forward it holds the Land Lock of the
  * repository, so a second land waits instead of moving `main` under the
  * checks. With --no-rebase the branch must contain the starting main and
  * main must not move. Otherwise land rebases onto new commits and checks
  * again, `--retries <n>` times (default 1), and reports the commits that
- * arrived on `main`. Each step under the lock (the rebase with `--each`, the
+ * arrived on `main`. Each step under the lock (the rebase, the
  * repeated range scan, pre-commit steps, all checks together) stops after
  * `--timeout <min>` minutes (default
  * 15), so a hung step cannot hold the lock forever.
@@ -118,7 +114,7 @@ const DEFAULT_TIMEOUT_MINUTES = 15;
 const MAX_REVERSED_FILES = 20;
 
 export const USAGE =
-  'Usage: devkit land [--plan | --dry-run] [--expect <n>] [--full] [--also <name>...] [--no-rebase] [--each "<command>"] [--allow-undo | --allow-undo-commit <sha>...] [--json | --jsonl] [--compact] [--retries <n>] [--timeout <min>] [-- <check command...>]';
+  "Usage: devkit land [--plan | --dry-run] [--expect <n>] [--full] [--also <name>...] [--no-rebase] [--allow-undo | --allow-undo-commit <sha>...] [--json | --jsonl] [--compact] [--retries <n>] [--timeout <min>] [-- <check command...>]";
 
 function parse(argv) {
   const separator = argv.indexOf("--");
@@ -171,8 +167,10 @@ function parse(argv) {
   ) {
     throw new Error(`--timeout needs a positive number of minutes.\n${USAGE}`);
   }
-  if (values.each !== undefined && !values.each.trim()) {
-    throw new Error(`--each needs a command.\n${USAGE}`);
+  if (values.each !== undefined) {
+    const message =
+      "--each was removed. Land did not update main. Add its command to land.check or the check after --. With land.selection, update both land.check and selected checks before removing the flag.";
+    throw Object.assign(new Error(message), { failure: { message } });
   }
   return {
     check,
@@ -182,7 +180,6 @@ function parse(argv) {
     plan: values.plan,
     dryRun: values["dry-run"],
     expect: values.expect === undefined ? undefined : Number(values.expect),
-    each: values.each,
     undoIds: values["allow-undo-commit"],
     allowUndo: values["allow-undo"],
     retries: Number(values.retries),
@@ -629,7 +626,7 @@ function fastForwardError(target, checked, merge) {
  * the landed messages close, or null for a plan.
  */
 async function rebaseCheckAndFastForward(options, log, attemptStats) {
-  const { each, allowUndo, retries, timeout, branch, target, allow, worktree } = options;
+  const { allowUndo, retries, timeout, branch, target, allow, worktree } = options;
   function begin(phase) {
     attemptStats.outcome = phase;
     options.phase(phase);
@@ -681,10 +678,8 @@ async function rebaseCheckAndFastForward(options, log, attemptStats) {
       begin("rebase");
       const incoming = git(["rev-list", "--count", `HEAD..${MAIN}`]);
       assertKeptUntouched(allow, worktree);
-      log(
-        `→ rebase ${branch} onto ${MAIN} (${plural(Number(incoming), "new commit")} on ${MAIN})${each ? `, running \`${each}\` after each commit` : ""}`,
-      );
-      await rebase(each, timeout, guardedBase ?? MAIN, phaseEnv("rebase"));
+      log(`→ rebase ${branch} onto ${MAIN} (${plural(Number(incoming), "new commit")} on ${MAIN})`);
+      await rebase(timeout, guardedBase ?? MAIN, phaseEnv("rebase"));
       if (expected) {
         tip = git(["rev-parse", "HEAD"]);
         verifyReplay(guardedBase, tip, expected);
@@ -981,7 +976,6 @@ async function runLand(options, log, common, stats) {
     );
   }
   const { dryRun, expect = dryRun ? undefined : 1 } = options;
-  const each = options.each ?? defaults.each;
   const timeout = options.timeout ?? defaults.timeout ?? DEFAULT_TIMEOUT_MINUTES;
   const branch = git(["branch", "--show-current"]);
   if (!branch || branch === MAIN) {
@@ -1056,15 +1050,7 @@ async function runLand(options, log, common, stats) {
       `${branch} does not contain main at ${base}; main and this branch unchanged. Run git rebase main, rerun verification, then run land again.`,
     );
   }
-  if (base) {
-    assertMergeReady(target);
-    if (each) {
-      throw refusal(
-        "each-without-rebase",
-        "--no-rebase cannot run --each or land.each; main and this branch unchanged. Run all checks inside land without --no-rebase.",
-      );
-    }
-  }
+  if (base) assertMergeReady(target);
   if (expected) assertMergeReady(target);
   if (dryRun) previewReversals(start, head, defaults["revert-exclude"], options.reporter, log);
   else checkCommits(log, options.reporter, worktree);
@@ -1084,7 +1070,7 @@ async function runLand(options, log, common, stats) {
     if (!base) assertKeptUntouched(allow, worktree);
     if (base) assertMain(base);
     log(
-      `→ would ${base ? `verify ${branch}` : `rebase ${branch} onto ${MAIN}`}${each ? ` with --each "${each}"` : ""} and fast-forward ${MAIN} in ${target}.`,
+      `→ would ${base ? `verify ${branch}` : `rebase ${branch} onto ${MAIN}`} and fast-forward ${MAIN} in ${target}.`,
     );
     log("✓ Dry run complete. No hooks or checks ran; both worktrees unchanged.");
     return;
@@ -1136,7 +1122,6 @@ async function runLand(options, log, common, stats) {
         replacement: options.check,
         assertClean,
         check,
-        each,
         timeout,
         branch,
         target,

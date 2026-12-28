@@ -157,47 +157,15 @@ describe("devkit land checks", () => {
     assert.equal(head(main), mainBefore);
   });
 
-  it("runs --each after every commit and stops at the first commit that fails it", () => {
-    const { main, feature, git, commit, land, head } = fixture();
-    commit(feature, "bad.txt", "bad\n");
-    commit(feature, "c.txt", "c\n");
-    const mainBefore = head(main);
-    const featureBefore = head(feature);
-    const each = "test ! -f bad.txt || { printf '%1200s\\n' noise; echo 'bad file'; exit 1; }";
-
-    const failed = land("--expect", "3", "--each", each, "--", "true");
-
-    assertStatus(failed, 1);
-    assert.match(failed.stderr, /noise\nbad file/);
-    assert.match(
-      failed.stderr.slice(-950),
-      /failed after \w+ feat: change bad\.txt\.\nRebase onto main aborted; Land did not update main, branch restored to its pre-rebase tip\. No rebase is pending\. Fix the failing check and run land again\.\s*$/,
-    );
-    assert.equal(head(feature), featureBefore);
-    assert.equal(head(main), mainBefore);
-    assert.equal(git(feature, "status", "--porcelain"), "");
-
-    const landed = land("--expect", "3", "--each", "test -f a.txt", "--", "true");
-
-    assert.equal(landed.status, 0, landed.stderr);
-    assert.equal(head(main), head(feature));
-  });
-
-  it("runs --each without the repository variables git exports in a linked worktree", () => {
-    const { main, feature, land, head } = fixture();
-    // Config overrides stay, as when git itself runs a command in another repository.
-    const env = {
-      GIT_CONFIG_COUNT: "1",
-      GIT_CONFIG_KEY_0: "devkit.marker",
-      GIT_CONFIG_VALUE_0: "kept",
-    };
-    const each =
-      'test -z "${GIT_DIR+set}${GIT_PREFIX+set}" && test "$(git config devkit.marker)" = kept';
-
-    const result = land({ env }, "--each", each, "--", "true");
-
-    assert.equal(result.status, 0, result.stderr);
-    assert.equal(head(main), head(feature));
+  it("checks only the final tip after rebasing multiple commits", () => {
+    const { main, feature, commit, land, head, git } = fixture();
+    commit(main, "other.txt", "new base\n");
+    commit(feature, "last.txt", "last\n");
+    const base = head(main);
+    const run = land("--expect", "2", "--", "git rev-parse HEAD >> ../checked");
+    assertStatus(run, 0);
+    assert.equal(git(main, "rev-parse", "HEAD~2"), base);
+    assert.equal(readFileSync(join(main, "..", "checked"), "utf8"), head(main) + "\n");
   });
 
   it("runs the hk pre-commit steps on the changed files and refuses when they fail", () => {
@@ -278,24 +246,30 @@ describe("devkit land checks", () => {
     assert.equal(head(main), head(feature));
   });
 
-  it("takes each from devkit.toml unless the command line sets it", () => {
-    const { main, feature, commit, land, head } = fixture();
-    commit(feature, "devkit.toml", "[land]\neach = 'test ! -f bad.txt'\n");
-    commit(feature, "bad.txt", "bad\n");
-    const mainBefore = head(main);
-
-    const each = land("--expect", "3", "--", "true");
-
-    assertStatus(each, 1);
-    assert.match(each.stderr, /`test ! -f bad\.txt` failed after/);
-
-    assert.equal(head(main), mainBefore);
-
-    const landed = land("--expect", "3", "--each", "true", "--", "true");
-
-    assert.equal(landed.status, 0, landed.stderr);
-    assert.equal(head(main), head(feature));
-  });
+  for (const option of ["--each", "land.each"]) {
+    it(`rejects removed ${option} before rebasing or running checks`, () => {
+      const { main, feature, commit, land, head } = fixture();
+      commit(main, "other.txt", "new base\n");
+      const args = option === "--each" ? ["--each", "touch ran"] : ["--expect", "2"];
+      if (option === "land.each") commit(feature, "devkit.toml", '[land]\neach = "touch ran"\n');
+      const base = head(main);
+      const tip = head(feature);
+      const run = land(...args, "--", "touch ran");
+      assertStatus(run, 1);
+      assert.ok(run.stderr.includes(`${option} was removed`), run.stderr);
+      assert.match(run.stderr, /Land did not update main.*land\.check.*land\.selection/);
+      for (const format of ["--json", "--jsonl"]) {
+        const machine = land(format, ...args, "--", "touch ran");
+        const { result } = landEvents(machine, "failed", format === "--jsonl");
+        assert.ok(result.message.includes(`${option} was removed`), result.message);
+        assert.match(result.message, /Land did not update main.*land\.check.*land\.selection/);
+        assert.doesNotMatch(machine.stdout, /touch ran/);
+      }
+      assert.equal(head(main), base);
+      assert.equal(head(feature), tip);
+      assert.equal(existsSync(join(feature, "ran")), false);
+    });
+  }
 
   it("rejects a devkit.toml with an unknown key", () => {
     const { main, feature, commit, land, head } = fixture();
@@ -307,7 +281,7 @@ describe("devkit land checks", () => {
     assertStatus(result, 1);
     assert.match(
       result.stderr,
-      /devkit\.toml: unknown key land\.ech; known keys: allow-dirty, check, each, /,
+      /devkit\.toml: unknown key land\.ech; known keys: allow-dirty, check, remove-labels, /,
     );
     assert.equal(head(main), mainBefore);
   });

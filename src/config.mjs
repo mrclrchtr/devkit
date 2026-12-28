@@ -15,7 +15,6 @@ export const SCHEMA = /** @type {const} */ ({
   land: {
     "allow-dirty": "strings",
     check: "string",
-    each: "string",
     "remove-labels": "strings",
     "revert-exclude": "strings",
     selection: "selection",
@@ -89,6 +88,11 @@ function check(table, keys, values, source) {
     throw new Error(`${source}: [${table}] must be a table.`);
   }
   for (const [key, value] of Object.entries(values)) {
+    if (table === "land" && key === "each") {
+      const message =
+        "land.each was removed. Land did not update main. Move its command into land.check. With land.selection, update selected checks too and land the migration with the previous devkit version before upgrading.";
+      throw Object.assign(new Error(`${source}: ${message}`), { failure: { message } });
+    }
     if (!Object.hasOwn(keys, key)) {
       throw new Error(
         `${source}: unknown key ${table}.${key}; known keys: ${Object.keys(keys).join(", ")}.`,

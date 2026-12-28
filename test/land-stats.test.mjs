@@ -63,8 +63,6 @@ describe("devkit land stats", () => {
     const { main, land } = fixture();
     const result = land(
       { env: { DEVKIT_LAND_METRICS_FILE: "inherited" } },
-      "--each",
-      'test -z "$DEVKIT_LAND_METRICS_FILE"',
       "--",
       process.execPath,
       "-e",

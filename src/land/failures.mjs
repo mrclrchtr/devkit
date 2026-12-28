@@ -26,47 +26,16 @@ export function phaseFailure(common, reporter, phase, error) {
   return { ...details, log: log.path };
 }
 
-// A normal failure leaves the exec in both done and the rescheduled todo.
-// A group stop can kill Git before rescheduling. In that case done alone
-// identifies the last attempted commit, not the cause of the stop.
-function lastExec(command, stopped) {
-  const dir = runGit(["rev-parse", "--path-format=absolute", "--git-path", "rebase-merge"]);
-  if (dir.status !== 0) return false;
-  const entry = Buffer.from(`exec ${command}\n`);
-  function matches(file, last) {
-    const fd = openSync(
-      join(dir.stdout.trimEnd(), file),
-      constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
-    );
-    try {
-      const stat = fstatSync(fd);
-      if (!stat.isFile() || stat.size < entry.length) return false;
-      const bytes = Buffer.alloc(entry.length);
-      const start = last ? stat.size - entry.length : 0;
-      return readSync(fd, bytes, 0, bytes.length, start) === bytes.length && bytes.equals(entry);
-    } finally {
-      closeSync(fd);
-    }
-  }
-  try {
-    return matches("done", true) && (stopped || matches("git-rebase-todo", false));
-  } catch {
-    return false;
-  }
-}
-
-// Capture the original pick or replayed HEAD before abort discards that state.
-export function rebaseFailure(result, command) {
+// Capture the original pick before abort discards that state.
+export function rebaseFailure(result) {
   const diff = runGit(["diff", "--name-only", "--no-relative", "--diff-filter=U"]);
   // Git quotes embedded newlines. Remove only the final record separator.
   const conflicts = diff.status === 0 ? diff.stdout.replace(/\n$/, "") : "";
-  const each = command && lastExec(command, result.timedOut || result.interrupted);
   let step = "rebase";
   if (result.interrupted) step = "interrupted";
   else if (result.timedOut) step = "timeout";
-  else if (each) step = "each";
   else if (conflicts) step = "conflict";
-  const revision = runGit(["rev-parse", "--verify", "--quiet", each ? "HEAD" : "REBASE_HEAD"]);
+  const revision = runGit(["rev-parse", "--verify", "--quiet", "REBASE_HEAD"]);
   const details = { step, exitCode: result.status, signal: result.signal };
   if (revision.status === 0) details.commit = revision.stdout.trim();
   if (conflicts) {

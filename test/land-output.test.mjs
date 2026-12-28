@@ -73,23 +73,14 @@ describe("devkit land machine output", () => {
     });
   }
 
-  it("reports the conflicting commit and paths even with --each after aborting", () => {
+  it("reports the conflicting commit and paths after aborting", () => {
     const { main, feature, git, commit, land, head } = fixture();
     const file = " notes.txt ";
     commit(main, file, "main\n");
     commit(feature, file, "feature\n");
     const before = head(main);
     const tip = head(feature);
-    const run = land(
-      "--jsonl",
-      "--compact",
-      "--expect",
-      "2",
-      "--each",
-      "echo private-command",
-      "--",
-      "true",
-    );
+    const run = land("--jsonl", "--compact", "--expect", "2", "--", "true");
     const { result } = events(run, "failed");
     assert.equal(result.code, "rebase");
     assert.equal(result.step, "conflict");
@@ -97,46 +88,10 @@ describe("devkit land machine output", () => {
     assert.deepEqual(result.files, [file]);
     assert.match(result.message, /Land did not update main.*branch restored/);
     assert.equal(result.aborted, true);
-    assert.doesNotMatch(run.stdout, /private-command|feat: change/);
+    assert.doesNotMatch(run.stdout, /feat: change/);
     assert.equal(head(main), before);
     assert.equal(head(feature), tip);
     assert.equal(git(feature, "status", "--porcelain"), "");
-  });
-
-  it("attributes conflicts left by --each to the command rather than a replayed pick", () => {
-    const { main, feature, git, land, head } = fixture();
-    const before = head(main);
-    const tip = head(feature);
-    writeFileSync(join(main, "a.txt"), "third version\n");
-    writeFileSync(join(main, "..", "private.patch"), git(main, "diff", "--full-index") + "\n");
-    git(main, "restore", "a.txt");
-    const each = "git apply --3way ../private.patch";
-    const run = land("--json", "--each", each, "--", "true");
-    const { result } = events(run, "failed", false);
-    assert.equal(result.step, "each");
-    assert.equal(result.commit, tip);
-    assert.deepEqual(result.files, ["a.txt"]);
-    assert.doesNotMatch(run.stdout, /private.patch/);
-    assert.ok(
-      readFileSync(join(main, ".git", result.log), "utf8").includes(`\`${each}\` failed after`),
-    );
-    assert.equal(head(main), before);
-    assert.equal(head(feature), tip);
-    assert.equal(git(feature, "status", "--porcelain"), "");
-  });
-
-  it("does not blame a successful --each when Git cannot update the branch ref", () => {
-    const { main, feature, git, land, head, commit } = fixture();
-    commit(main, "other", "other\n");
-    const before = head(main);
-    const tip = head(feature);
-    const each = 'touch "$(git rev-parse --git-path refs/heads/feature.lock)"';
-    const { result } = events(land("--json", "--each", each, "--", "true"), "failed", false);
-    assert.equal(result.step, "rebase");
-    assert.equal(result.commit, undefined);
-    assert.doesNotMatch(result.message, /--each/);
-    assert.equal(head(main), before);
-    assert.equal(git(feature, "rev-parse", "feature"), tip);
   });
 
   for (const exit of [0, 1]) {
@@ -162,34 +117,26 @@ describe("devkit land machine output", () => {
     });
   }
 
-  it("keeps the failed --each command and its output in a private diagnostic", () => {
-    const { main, feature, land, head } = fixture();
+  it("reports when Git cannot abort a conflicting rebase", () => {
+    const { main, feature, git, land, head, commit } = fixture();
+    commit(main, "a.txt", "conflict\n");
     const before = head(main);
     const tip = head(feature);
-    const run = land("--jsonl", "--compact", "--each", "echo private-detail; exit 7", "--", "true");
-    const { result } = events(run, "failed");
-    assert.equal(result.phase, "rebase");
-    assert.equal(result.step, "each");
-    assert.equal(result.commit, tip);
-    assert.equal(result.aborted, true);
-    assert.match(result.message, /--each/);
-    assert.doesNotMatch(run.stdout, /private-detail|feat: change/);
-    assert.match(readFileSync(join(main, ".git", result.log), "utf8"), /private-detail/);
-    assert.equal(head(main), before);
-    assert.equal(head(feature), tip);
-  });
-
-  it("reports when Git could not abort a failed --each rebase", () => {
-    const { main, feature, git, land, head } = fixture();
-    const before = head(main);
-    const tip = head(feature);
-    const each = 'touch "$(git rev-parse --git-path index.lock)"; exit 1';
-    const run = land("--json", "--each", each, "--", "true");
+    const tools = join(main, "..", "tools");
+    standIn(tools, "git", [
+      'if [ "$1 $2" = "rebase --abort" ]; then exit 1; fi',
+      'PATH=${PATH#*:} exec git "$@"',
+    ]);
+    const env = { PATH: `${tools}:${process.env.PATH}` };
+    const run = land({ env }, "--json", "--", "true");
     const { result } = events(run, "failed", false);
     assert.equal(result.aborted, false);
     assert.match(result.message, /abort.*git status/i);
     assert.doesNotMatch(result.message, /main unchanged/i);
-    assert.doesNotMatch(readFileSync(join(main, ".git", result.log), "utf8"), /main unchanged/i);
+    const log = readFileSync(join(main, ".git", result.log), "utf8");
+    assert.match(log, /Rebase conflicts in:[\s\S]*a\.txt/);
+    assert.match(log, /git rebase --abort failed:/);
+    assert.doesNotMatch(log, /main unchanged|No rebase is pending/i);
     assert.equal(head(main), before);
     assert.equal(git(feature, "rev-parse", "feature"), tip);
   });

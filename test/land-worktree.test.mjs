@@ -98,23 +98,25 @@ describe("devkit land worktree", () => {
   });
 
   it("keeps the local-only files in place when the rebase or the check fails", () => {
-    const { main, feature, git, land, head } = localOnlyFixture();
+    const { main, feature, git, land, head, commit } = localOnlyFixture();
+    commit(main, "a.txt", "conflict\n");
     const mainBefore = head(main);
-
-    // A failing --each aborts the rebase, which applies the autostash again.
-    const rebase = land("--each", "false", "--", "true");
+    const rebase = land("--", "true");
     assertStatus(rebase, 1);
     assert.match(
       rebase.stderr,
       /Rebase onto main aborted; Land did not update main, branch restored/,
     );
+    assert.equal(head(main), mainBefore);
     assert.equal(readFileSync(join(feature, "settings.json"), "utf8"), "mine\n");
 
+    git(main, "reset", "--hard", "HEAD^");
+    const base = head(main);
     const result = land("--", "false");
 
     assertStatus(result, 1);
     assert.match(result.stderr, /Check failed \(exit 1\); main unchanged/);
-    assert.equal(head(main), mainBefore);
+    assert.equal(head(main), base);
     assert.equal(readFileSync(join(feature, "settings.json"), "utf8"), "mine\n");
     assert.equal(git(feature, "stash", "list"), "");
   });
@@ -160,7 +162,7 @@ describe("devkit land worktree", () => {
     const current = ({ git, feature }) => git(feature, "branch", "--show-current");
     const exists = ({ git, main }, name) => git(main, "branch", "--list", name) !== "";
 
-    it("--plan rebases with --each and runs hooks without checking or landing", () => {
+    it("--plan rebases and runs hooks without checking or landing", () => {
       const repo = numbered("feature-x");
       const { main, feature, git, commit, land, head } = repo;
       commit(main, "b.txt", "b\n");
@@ -171,22 +173,13 @@ describe("devkit land worktree", () => {
       standIn(bin, "mise", ['echo "$*" >> "$TRACE"']);
       const env = { PATH: `${bin}:${process.env.PATH}`, TRACE: trace };
 
-      const result = land(
-        { env },
-        "--expect",
-        "2",
-        "--plan",
-        "--each",
-        'echo each >> "$TRACE"',
-        "--",
-        "touch ran",
-      );
+      const result = land({ env }, "--expect", "2", "--plan", "--", "touch ran");
 
       assert.equal(result.status, 0, result.stderr);
       assert.match(result.stdout, /feat: add hooks/);
       assert.match(result.stdout, /check \(will not run\): touch ran/);
       assert.doesNotMatch(result.stdout, /gh issue close|main is at/);
-      assert.match(readFileSync(trace, "utf8"), /pre-push.*\neach\neach\n.*pre-commit --check/);
+      assert.match(readFileSync(trace, "utf8"), /pre-push.*\n.*pre-commit --check/);
       assert.equal(existsSync(join(feature, "ran")), false);
       assert.equal(head(main), base);
       assert.equal(git(feature, "rev-parse", "HEAD~2"), base);

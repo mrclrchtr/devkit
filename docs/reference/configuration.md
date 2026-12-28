@@ -10,8 +10,6 @@ error. For local reservations, see [Local check capacity](capacity.md).
 allow-dirty = [".pi/settings.json", ".pi/supi/agents/*/profile.json"]
 # Non-empty shell command for land when no check follows -- on the command line.
 check = "pnpm verify"
-# Default for --each.
-each = "pnpm typecheck"
 # Labels the printed commands remove from the issues the landed commits close.
 remove-labels = ["claimed"]
 # Files the revert guard ignores, even for real reverts (Git globs from the root).

@@ -168,37 +168,33 @@ describe("devkit land process", () => {
     );
   }
 
-  it(
-    "stops an --each command after the timeout of devkit.toml and aborts the rebase",
-    runnerTimeout,
-    () => {
-      const { main, feature, git, commit, land, head } = fixture();
-      commit(main, "b.txt", "b\n");
-      commit(feature, "devkit.toml", "[land]\ntimeout = 0.03\n");
-      const mainBefore = head(main);
-      const featureBefore = head(feature);
+  it("aborts a rebase that times out during checkout", runnerTimeout, () => {
+    const { main, feature, git, commit, land, head } = fixture();
+    commit(main, "b.txt", "b\n");
+    commit(feature, "devkit.toml", "[land]\ntimeout = 0.03\n");
+    const mainBefore = head(main);
+    const featureBefore = head(feature);
 
-      const each = "git rev-parse HEAD > ../active-commit && sleep 300";
-      const run = land("--json", "--expect", "2", "--each", each, "--", "true");
+    git(main, "config", "hook.slow.event", "post-checkout");
+    git(main, "config", "hook.slow.command", "sleep 300; :");
+    const run = land("--json", "--expect", "2", "--", "true");
 
-      const { result } = landEvents(run, "failed", false);
-      assert.equal(result.step, "timeout");
-      assert.equal(result.aborted, true);
-      assert.equal(result.commit, readFileSync(join(main, "..", "active-commit"), "utf8").trim());
-      assert.match(
-        result.message,
-        /Land did not update main.*--timeout or land\.timeout in devkit\.toml/,
-      );
-      assert.doesNotMatch(run.stdout, /sleep 300/);
-      assert.match(
-        readFileSync(join(main, ".git", result.log), "utf8"),
-        /sleep 300` after \w+ feat: change a\.txt was stopped: it did not finish within 0\.03 min per commit\.\nRebase onto main aborted; Land did not update main, branch restored to its pre-rebase tip\. No rebase is pending\. Find what hangs/,
-      );
-      assert.equal(head(main), mainBefore);
-      assert.equal(head(feature), featureBefore);
-      assert.equal(git(feature, "status", "--porcelain"), "");
-    },
-  );
+    const { result } = landEvents(run, "failed", false);
+    assert.equal(result.step, "timeout");
+    assert.equal(result.aborted, true);
+    assert.match(
+      result.message,
+      /Land did not update main.*--timeout or land\.timeout in devkit\.toml/,
+    );
+    assert.doesNotMatch(run.stdout, /sleep 300/);
+    assert.match(
+      readFileSync(join(main, ".git", result.log), "utf8"),
+      /The rebase was stopped: it did not finish within 0\.03 min\.\nRebase onto main aborted; Land did not update main, branch restored to its pre-rebase tip\. No rebase is pending\. Find what hangs/,
+    );
+    assert.equal(head(main), mainBefore);
+    assert.equal(head(feature), featureBefore);
+    assert.equal(git(feature, "status", "--porcelain"), "");
+  });
 
   it("reports a timeout before the pre-rebase hook creates sequencer state", runnerTimeout, () => {
     const { main, feature, git, head, commit, land } = fixture();
