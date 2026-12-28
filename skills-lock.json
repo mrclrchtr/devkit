@@ -43,8 +43,8 @@
       "sourceType": "github"
     },
     "domain-modeling": {
-      "commit": "dd7ad2abfe5a660f0165b994d4417f3aa9543e38",
-      "computedHash": "9f48a0e11d1bda80d981950a5ab3a4affcc333ce2028f66cad2af6addecb6e29",
+      "commit": "23eed01b2259afd17bc88d7a424740b708790eba",
+      "computedHash": "9a3b7037612cb991e0cfccd4188f890bf6480078528f03331117061e1c2c0c88",
       "skillPath": "skills/engineering/domain-modeling/SKILL.md",
       "source": "mrclrchtr/supi",
       "sourceType": "github"
@@ -71,8 +71,8 @@
       "sourceType": "github"
     },
     "implement": {
-      "commit": "dd7ad2abfe5a660f0165b994d4417f3aa9543e38",
-      "computedHash": "1983cb653e8e231f996b79d28e7709967e268f381903cf2a3522f1fa1f022b9f",
+      "commit": "23eed01b2259afd17bc88d7a424740b708790eba",
+      "computedHash": "e890f26dc74263269ea226bd7d0b8b0bcfe208dfe9a6a15b2d6f145674e20f24",
       "skillPath": "skills/engineering/implement/SKILL.md",
       "source": "mrclrchtr/supi",
       "sourceType": "github"
@@ -85,8 +85,8 @@
       "sourceType": "github"
     },
     "improve-codebase-architecture": {
-      "commit": "46dcd1c54521e9353b1b314b57044772b4940a60",
-      "computedHash": "5e25bf47b6704e0d5d7337f8963fe91a6602d446720a5bd6cec00cee894bb2a0",
+      "commit": "23eed01b2259afd17bc88d7a424740b708790eba",
+      "computedHash": "2ebcf5182071f6135ff424e1fe8fe126d85e5a8a656f8434b9745ef54e0b4236",
       "skillPath": "skills/engineering/improve-codebase-architecture/SKILL.md",
       "source": "mrclrchtr/supi",
       "sourceType": "github"
