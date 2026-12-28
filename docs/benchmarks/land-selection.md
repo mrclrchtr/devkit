@@ -303,6 +303,115 @@ the cache input list: `testInputs` also tracks toolchain configuration
 and pins. [Review new readers](../../CODING_STANDARDS.md#tests) when
 they are added. CI runs without cached results.
 
+## Can numbered worktrees share test results?
+
+**Keep the current per-worktree behavior.** In [#202](https://github.com/mrclrchtr/devkit/issues/202),
+sharing saved about two minutes per pair under load, but also hid a real
+failure in a fresh checkout. The nine historical matches above are still
+potential opportunities, not a count of lost hits.
+
+### Compare full Land in two directories
+
+At `6de55f3` use the [paired runs](#paired-runs) toolchain in a disposable
+clone with three numbered worktrees. Give each its own installed dependencies
+and providers. Install hooks, set `DEVKIT_CAPACITY_PURPOSE=benchmark` and
+use a fresh `HK_CACHE_DIR` per variant, shared across its worktrees. Do not
+move or edit result entries.
+
+- **Control:** unmodified `hk.pkl`.
+- **Trial only:** in `test` and `test-bun`, set `dir` to a template rendering
+  the same absolute temporary directory (`"{{ '' }}/absolute/path"`). Prefix
+  each suite command with `cd "$WT_ROOT" && `, exporting `WT_ROOT=$PWD`
+  before invoking hk or Land, not in the step's `env`. Reset it in the
+  nested `test-suite-cache` fixture after entering its scratch repository.
+  Verify the actual working directories with a counting stand-in first.
+  Never use this configuration for verification: the caller can redirect
+  execution without changing the key.
+
+For each variant warm **only** `mise exec -- hk check --all -S test -S test-bun -v`
+in worktree 1. Commit a paragraph in `AGENTS.md` per attempt and run
+`node bin/devkit.mjs land --json` in worktree 2 (control then trial) and 3
+(trial then control). At each switch, commit the variant change on the
+clone's `main` after branching so Land rebases onto it. The resulting
+suite inputs match that variant's warm run. Keep every other check enabled.
+
+| Worktree and variant | Land (s) | Node execution / wait (s) | Bun execution / wait (s) |
+| --- | ---: | ---: | ---: |
+| 2 control | 133.04 | 36.65 / 93.89 | 114.97 / 0.07 |
+| 2 trial, rebased | 3.58 | hit | hit |
+| 3 trial | 3.88 | hit | hit |
+| 3 control, rebased | 159.65 | 40.69 / 116.42 | 115.17 / 0.07 |
+
+All four landed. Match `elapsedMs` and capacity request timestamps in
+`devkit-land.jsonl` under the common Git directory to `executionMs` and
+`waitMs` in [capacity history](../reference/capacity.md#devkit-capacity-stats).
+The controls launched both suites; neither trial reserved capacity. Confirm
+both trial hits in separate verbose suite replays (`skipping, this check
+already passed`). Waits overlap execution: do not sum columns or extrapolate
+these two differences to an idle machine. Warming still took about 109 s
+of Bun execution in each variant.
+
+### A false pass with the real suites
+
+In worktree 2 after the trial, move `node_modules/vitest` outside the tree
+without changing `bun.lock`. Repeat the suite command: **2/2 hits, exit 0**.
+With `HK_CACHE=0` it exited 1: the [Vitest fixture](../../test/vitest.test.mjs)
+links the installed package into a temporary project and could not load
+`vitest/vitest.mjs`. Repeat in a fourth linked worktree at the trial base,
+before any local suite run: again 2/2 hits. Both `node --test test/vitest.test.mjs`
+and `bun test test/vitest.test.mjs` failed there and passed after restoring
+Vitest. These were suite checks, not a claim that every other Land step
+would accept a broken install.
+
+### Separate existing gaps from new ones
+
+Repeat with the `test-suite-cache` stand-in from [hk.pkl](../../hk.pkl)
+in two linked worktrees per variant. Log the suite and current directory
+outside the keyed files. Use `CI=false`, isolated caches and the verbose
+suite command above. For failure probes make the stand-in exit nonzero on
+the specified condition and compare with `HK_CACHE=0`. Except for Vitest
+above these are synthetic readers, not claims about current tests.
+
+| Probe | Control | Trial |
+| --- | --- | --- |
+| Warm A, first identical B | 0/2 hits | 2/2 hits |
+| Edit `AGENTS.md` after warming B | 2/2 | 2/2 |
+| Separately edit a source file, configuration reference or `mise.local.toml`, or rebase onto new source | 0/2 | 0/2 |
+| Require branch `main` in A, then check another branch in B | fails | false pass |
+| Require tool version 1, resolve version 2 from B's `PATH` instead | fails | false pass |
+| After a hit in B, change an ignored dependency, ignored local file or inherited failure flag | false pass | false pass |
+| Fail twice on new inputs, or kill both running checks and retry | both rerun | both rerun |
+| Start cold in both trees concurrently, then repeat B | both run, then 2/2 | both run, then 2/2 |
+| Change keyed source during delayed checks, restore after completion | 0/2 on retry | 0/2 on retry |
+| Change an ignored file after both readers read it but before exit | false pass on retry | false pass on retry |
+
+[hk's runner](https://github.com/jdx/hk/blob/v2.18.0/src/step/runner.rs)
+recomputes the key before recording success. [Atomic publication](https://github.com/jdx/hk/blob/v2.18.0/src/step/result_cache.rs)
+prevents partial entries, not duplicate work or stale reads outside the key.
+The [documented inputs](https://hk.jdx.dev/configuration.html#cache) do not
+verify actual tools, parent or global mise settings, or ignored installations.
+A tracked pin is not evidence that two installations match. Even within one
+worktree, force `HK_CACHE=0` when those assumptions change.
+
+### Why not share yet?
+
+The trial exploits the rendered [step directory](https://hk.jdx.dev/configuration.html#step-dir-string),
+not a supported worktree mode. [hk 2.19.0](https://github.com/jdx/hk/blob/v2.19.0/src/step/result_cache.rs)
+still keys the directory. [Content-based reuse of resolved configuration](https://github.com/jdx/hk/pull/1044)
+is a precedent for falling back when inputs are unknown, not result sharing.
+[Turborepo](https://turborepo.dev/docs/crafting-your-repository/caching#git-worktree-cache-sharing)
+shares local caches natively but adds a second task and input model without
+solving installation drift. A fixed checkout would need isolated staging and
+synchronization and would no longer test the caller's installation. A custom
+cache would duplicate invalidation, concurrency and cleanup logic.
+
+Do not extend [ADR 0006's local trade-off](../adr/0006-land-check-coverage.md)
+to accepting another checkout's installation or trusting arbitrary writers.
+Revisit only with supported opt-in sharing among trusted worktrees of one
+clone, equivalent tools and installations, and reviewed path, Git and
+environment dependencies. Run the suites whenever equivalence is uncertain.
+Keep full Land coverage and uncached CI; no consumer changes.
+
 ## Replay a candidate without skipping checks
 
 Run this Bash probe from the repository root with two committed revisions.
