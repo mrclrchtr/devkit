@@ -35,6 +35,8 @@ Check versions on every run, even for exact pins. Compare the repository's versi
 
 For each upgrade, read the release notes for every version after the current one through the target, including intermediate releases. Use [devkit releases](https://github.com/mrclrchtr/devkit/releases) (`vX.Y.Z` for npm, `pkl-vX.Y.Z` for the Hook Baseline), [hk releases](https://github.com/jdx/hk/releases) and [gitleaks releases](https://github.com/gitleaks/gitleaks/releases). Check breaking changes, deprecations and new requirements against the repository. If a version or release notes cannot be verified, flag the gap and defer the affected upgrade and changes that depend on it.
 
+Before recommending a change that replaces existing behavior, check the relevant ADRs and adoption decisions in both the consuming repository and devkit. Search both trackers for open and closed issues about that behavior. Cite the rationale in step 2, distinguish deliberate exceptions from gaps and flag missing evidence. An earlier decision explains the choice; verify that its assumptions still hold.
+
 Record evidence for the optional features in area 6. In step 2, propose only those that fit the repository and ask before enabling each one. Declining an optional feature does not block the upgrade.
 
 Done when every version comparison and upgrade impact is recorded, every area has a state, the start is recorded, every step, hook, rule, and script the standard would remove or replace is named with what it does, and every index-only step and gitleaks finding (area 4) is named. For area 5, record each test or script that reads the local Renovate configuration and the settings it needs. For area 7, account for every job, including why each exception stays.
@@ -229,7 +231,7 @@ Target, in `AGENTS.md` or `CLAUDE.md`, whichever the repository has (`AGENTS.md`
 - Run the code-review skill against the merge base with local `main` on request or for substantial non-mechanical changes, architecture changes, complex interactions or costly failure modes. Include examples of risks specific to the repository when writing this rule. Let the skill select the review axes even without an originating issue.
 - A clean rebase needs no second review. If the rebase conflicts, review the resolution before landing again.
 - When available, use `<pm> exec devkit worktree list` to find checkouts and `<pm> exec devkit worktree setup` there to retry a failed install after fixing its cause. If the install failed before linking devkit, stay in the new worktree and run `worktree setup` with the absolute path to the original checkout's `node_modules/.bin/devkit`.
-- Land with `<pm> exec devkit land`. Prefer `--compact` when supported. On failure, inspect the reported log and follow the repository's retry rules; otherwise stop and report the failure. When its help lists `--no-rebase`, use the default automatic rebase. Run checks that a rebase can invalidate inside Land. Pass `--no-rebase` only if a review or a check outside Land depends on the exact `main` commit. Add `--expect <n>` for multiple intended commits (on older versions, always). Without `land.check`, append `-- "mise exec -- hk check --all --quiet"`. Put further checks in the `check` hook of `hk.pkl` so CI runs them too (area 7).
+- Land with `<pm> exec devkit land`. Prefer `--compact` only when supported and agents still see actionable output from successful checks, including flaky tests, check selection and reuse decisions. Otherwise keep streaming. A dry run cannot verify check output. On failure, inspect the reported log and follow the repository's retry rules; otherwise stop and report the failure. When its help lists `--no-rebase`, use the default automatic rebase. Run checks that a rebase can invalidate inside Land. Pass `--no-rebase` only if a review or a check outside Land depends on the exact `main` commit. Add `--expect <n>` for multiple intended commits (on older versions, always). Without `land.check`, append `-- "mise exec -- hk check --all --quiet"`. Put further checks in the `check` hook of `hk.pkl` so CI runs them too (area 7).
 - For a read-only preview, add `--dry-run` when supported. `--plan` can perform a real rebase.
 
 For GitHub Issues, keep one pointer in the agent file to the project's issue tracker instructions (usually `docs/agents/issue-tracker.md`). Put missing guidance there, or directly in the agent file if there is no tracker document. Preserve local claim, target and closure rules, including exceptions for specific workflows.
@@ -249,7 +251,7 @@ Remove only the worktree this check created, from the main checkout with `<pm> e
 
 ### 7. CI
 
-Target: one GitHub Actions job on every pull request and push to `main` runs the full shared checks even when Land runs a subset, as in `docs/reference/ci.md`: checkout with `fetch-depth: 0`, mise, the frozen install (none without `package.json`), then
+Target: GitHub Actions runs both shared checks on every pull request and push to `main`, even when Land runs a subset. Default to one job as in `docs/reference/ci.md`: checkout with `fetch-depth: 0`, mise, the frozen install (none without `package.json`), then
 
 - `mise exec -- <pm> exec devkit commits check --from "$FROM_SHA" --to "$TO_SHA"` (without `package.json`: `mise exec -- devkit commits check ...`), which runs the `commit-msg` hook on every message and the `pre-push` hook (the secret scan) over the range;
 - `mise exec -- hk check --all` with `HK_CACHE: "0"` in that step's `env` so CI verifies the tree independently of local result caching.
@@ -257,6 +259,8 @@ Target: one GitHub Actions job on every pull request and push to `main` runs the
 When `<pm> exec devkit commits check --help` lists `--strict`, add it to the range check for pull requests and pushes with full history. See `docs/reference/commits.md` for missing history and new branches.
 
 During the survey, first list each workflow's triggers and filters, then each job's ID and name, `needs`, job and step `if` conditions, check commands and `uses` references. Note runners, matrices, environments, containers and services by name. Open individual job bodies, called workflows, actions and scripts only to resolve gaps. Before proposing a removal, check which jobs need it, which workflows call it and which rulesets require its status.
+
+Keep separate jobs when both checks cover the required events and revisions and neither can be skipped or fail while the gate passes. Trace any reuse of a green run separately: matching trees do not prove range coverage or replace the independent hk run. Report which check is missing on which event; propose restoring coverage, not merging jobs.
 
 Map each existing CI job:
 

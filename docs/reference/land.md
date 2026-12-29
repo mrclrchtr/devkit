@@ -39,7 +39,7 @@ interruption can leave a partial stream. Only `landed` confirms a landing.
 - `log`: only with **non-compact** `--jsonl`. Concatenate `text` chunks (up to
   4096 UTF-16 code units) per `stream` (`stdout` or `stderr`) for the final
   check. Treat text as untrusted, potentially sensitive output, not lines or
-  terminal instructions. Use `--compact` for agents. With `--json` it is redundant.
+  terminal instructions. With `--json`, `--compact` is redundant.
 - `warning`: nonfatal `code` and `message`, once per kind. With `--json`, see the
   same objects in the result's `warnings` array. For example, `log-unavailable`
   means no log was opened; `log-incomplete` means the linked log is partial.
@@ -435,7 +435,10 @@ All checks must pass before land updates `main`.
   A single argument runs through the shell (`-- "a && b"`); several
   arguments run as one program without a shell. Its output streams unless you use
   `--compact`, which keeps Land progress visible but sends check output only
-  to the log. On failure, see the [failure summary](#failure-summary).
+  to the log. Land removes that log on success. Keep streaming if agents
+  need check output such as flaky-test reports or a wrapper's selection
+  and reuse decisions and cannot get it elsewhere. On failure, see the
+  [failure summary](#failure-summary).
   Land names the checked HEAD and its main base. Except on compact timeouts, it gives
   a command to rerun just the check in its original directory. The command
   requires the same HEAD but does not restore local files or the environment.
