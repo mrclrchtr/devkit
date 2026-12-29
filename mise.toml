@@ -11,7 +11,7 @@ node = "26.15.1"
 # Keep the editor's TypeScript version aligned with `bun check`: on each Bun
 # update, set the typescript devDependency to `bun -p process.versions.typescript`.
 bun = "1.5.0"
-opentofu = "1.13.12"
+opentofu = "1.13.13"
 tflint = "0.66.0"
 # 2.16.0 reads HK_QUIET, which quiets the Git hooks for agents (README); pinned
 # before `minimum_release_age` passed, so Renovate takes over from the next release.
